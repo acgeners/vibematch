@@ -1,10 +1,15 @@
 /**
- * Repesca a capa principal das obras cuja capa EXIBIDA está morta — isto é, cujo host
- * RESPONDEU dizendo que ela não serve (403/404, ou corpo que não é imagem).
+ * Repesca a capa principal das obras cuja capa EXIBIDA não carrega para o leitor — porque o
+ * host disse que ela não existe (`morta`) ou porque recusou o pedido (`bloqueada`). Ver o
+ * `EstadoDaCapa` em `lib/server/covers/cover-liveness.ts`.
  *
- * 🔴 Falha de rede (DNS, timeout, conexão recusada) NÃO conta como morta: essa linha já
- * disse "403/404/DNS" e o script agia assim, o que quase custou 98 capas boas. Ver o
- * `EstadoDaCapa`.
+ * 🔴 Falha de rede (DNS, timeout, 5xx) NÃO conta: quase custou 98 capas boas em 08/2026.
+ *
+ * 🔴 A pergunta é feita pelo MESMO caminho que a tela usa: hosts proxied pelo
+ * `/api/image-proxy` do app em produção (`--app=`), os demais direto, como um navegador. Do
+ * Mac e com cabeçalho próprio, a sonda via a Comix viva (ela só bloqueia o Fly) e o MangaDex
+ * morto (ele só recusa aquele cabeçalho) — o inverso do que o leitor vê. Por isso o deploy
+ * que muda `PROXIED_COVER_HOSTS` vem ANTES de rodar isto.
  *
  * 🔴 ALVO: NUVEM — este script GRAVA no catálogo (`work_covers.is_primary`). Rodá-lo contra o
  * local, que é réplica descartável, joga o trabalho fora no próximo `db:pull`.
@@ -15,7 +20,11 @@
  *   # aplica
  *   npx tsx --tsconfig tsconfig.smoke.json --env-file=.env.local scripts/repick-dead-covers.ts --execute
  *
- * ⚠️ US$0: só HTTP contra os CDNs de capa. Nenhuma chamada de modelo.
+ *   # contra outro servidor do app (o proxy dele é quem responde pelos hosts proxied)
+ *   … scripts/repick-dead-covers.ts --app=http://localhost:3001
+ *
+ * ⚠️ US$0: só HTTP contra os CDNs de capa e o proxy do app. Nenhuma chamada de modelo.
+ * Só troca QUAL capa é a principal: nenhuma capa é apagada nem arquivada.
  *
  * ## Por que existe
  *
@@ -26,13 +35,18 @@
  * matado o fetch de reviews da Comix levou as capas junto, e ninguém percebeu porque nada
  * acusa — o `<img>` só não pinta.
  *
- * O `<CoverImage urls>` cai pra próxima capa no `onError`, mas isso conserta uma TELA por vez
- * (34 pontos de uso passam uma URL só). Consertar o DADO conserta as 34 de uma vez.
+ * O `<CoverImage urls>` cai pra próxima capa no `onError`, mas só até a 3ª candidata e uma
+ * TELA por vez. Consertar o DADO conserta todas de uma vez.
+ *
+ * Remedido em 30/11/2026, pelo proxy de produção: **218 obras** com a principal em
+ * `cdn.anime-planet.com`, que o Cloudflare passou a recusar (403 em 30 de 30, também direto
+ * no navegador); 22 delas apareciam com "—".
  */
 import fs from "node:fs"
 import path from "node:path"
 import { createClient } from "@supabase/supabase-js"
-import { sondarCapa } from "@/lib/server/covers/cover-liveness"
+import { APP_DE_PRODUCAO, naoCarrega, sondarCapa } from "@/lib/server/covers/cover-liveness"
+import type { EstadoDaCapa } from "@/lib/server/covers/cover-liveness"
 import { measureCover, scoreCover } from "@/lib/server/covers/measure-cover"
 import { pickCoverUrls } from "@/lib/work-derived"
 // O dono da retenção de `.backups` é ÚNICO — ver scripts/lib/backups-retencao.mjs.
@@ -40,7 +54,12 @@ import { podar } from "./lib/backups-retencao.mjs"
 import { criarFunil } from "./lib/funil.mjs"
 
 const EXECUTAR = process.argv.includes("--execute")
-const CONCORRENCIA = 24
+const APP = (
+  process.argv.find((a) => a.startsWith("--app="))?.slice("--app=".length) ?? APP_DE_PRODUCAO
+).replace(/\/+$/, "")
+// Baixo de propósito: os hosts proxied são perguntados ao servidor do app em produção, que é
+// uma máquina pequena servindo leitores ao mesmo tempo.
+const CONCORRENCIA = 8
 
 const sb = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -91,7 +110,9 @@ async function main() {
     process.exit(1)
   }
   console.log(`alvo: ${process.env.NEXT_PUBLIC_SUPABASE_URL}`)
+  console.log(`capas proxied perguntadas a: ${APP}/api/image-proxy`)
   console.log(EXECUTAR ? "modo: EXECUTAR (grava)\n" : "modo: ensaio (--execute para gravar)\n")
+  const sondar = (u: string) => sondarCapa(u, { app: APP })
 
   const capas = await lerTodasAsCapas()
   const porObra = new Map<string, CoverRow[]>()
@@ -100,7 +121,7 @@ async function main() {
     if (lista) lista.push(c)
     else porObra.set(c.work_id, [c])
   }
-  const funil = criarFunil("repescar capas mortas")
+  const funil = criarFunil("repescar capas que não carregam")
   funil.passo("capas conhecidas", capas.length)
   funil.passo("obras com capa", porObra.size)
   console.log(`${capas.length} capas em ${porObra.size} obras`)
@@ -119,24 +140,38 @@ async function main() {
   const semSaida: { workId: string; titulo: string; capas: number }[] = []
   /** Obras que a rede não deixou avaliar. Nunca viram plano — ver o 🔴 do `EstadoDaCapa`. */
   const indeterminadas: { workId: string; url: string }[] = []
+  /** Capa EXIBIDA que não carrega, por estado e por host: é o host que denuncia a causa. */
+  const exibidaPorHost = new Map<string, Partial<Record<EstadoDaCapa, number>>>()
+  const contarExibida = (url: string, estado: EstadoDaCapa) => {
+    let h = "?"
+    try {
+      h = new URL(url).hostname
+    } catch {}
+    const c = exibidaPorHost.get(h) ?? {}
+    c[estado] = (c[estado] ?? 0) + 1
+    exibidaPorHost.set(h, c)
+  }
+  let exibidasQueNaoCarregam = 0
 
   const trabalho = [...porObra.entries()]
   await emLotes(trabalho, CONCORRENCIA, async ([workId, linhas]) => {
     const urls = pickCoverUrls(linhas)
     if (urls.length === 0) return
-    const exibida = await sondarCapa(urls[0])
-    if (exibida === "viva") return // a capa exibida está viva: nada a fazer
-    if (exibida === "indeterminada") {
-      // Não sabemos se está morta ⇒ não tocamos. Trocar aqui é o caminho pelo qual 98
+    const exibida = await sondar(urls[0])
+    if (exibida === "viva") return // a capa exibida carrega: nada a fazer
+    contarExibida(urls[0], exibida)
+    if (!naoCarrega(exibida)) {
+      // Não sabemos se carrega ⇒ não tocamos. Trocar aqui é o caminho pelo qual 98
       // capas boas quase foram sobrescritas por causa de um DNS local fora do ar.
       indeterminadas.push({ workId, url: urls[0] })
       return
     }
+    exibidasQueNaoCarregam++
 
     const vivas: string[] = []
     let alternativaIncerta = false
     for (const u of urls.slice(1)) {
-      const e = await sondarCapa(u)
+      const e = await sondar(u)
       if (e === "viva") vivas.push(u)
       else if (e === "indeterminada") alternativaIncerta = true
     }
@@ -201,9 +236,28 @@ async function main() {
   }
 
   plano.sort((a, b) => a.titulo.localeCompare(b.titulo))
-  funil.passo("com capa morta e alternativa viva", plano.length)
+  funil.passo("com a capa exibida sem carregar", exibidasQueNaoCarregam)
+  funil.passo("e alternativa que carrega", plano.length)
   funil.relatar()
-  console.log(`\n\n${plano.length} obra(s) com capa morta E alternativa viva:\n`)
+
+  // 🔴 Por HOST e por estado: "bloqueada" concentrada num host é o site recusando (Cloudflare,
+  // IP do Fly), não 200 links quebrados. Foi essa leitura que separou o Anime-Planet (403 em
+  // tudo) do MangaDex (403 só para o cabeçalho errado) em 30/11/2026.
+  if (exibidaPorHost.size) {
+    console.log("\ncapa EXIBIDA que não carrega, por site (morta = 404/410 · bloqueada = recusou):")
+    const linhas = [...exibidaPorHost].sort(
+      (a, b) =>
+        Object.values(b[1]).reduce((s, n) => s + (n ?? 0), 0) -
+        Object.values(a[1]).reduce((s, n) => s + (n ?? 0), 0),
+    )
+    for (const [h, c] of linhas) {
+      const partes = (["morta", "bloqueada", "indeterminada"] as const)
+        .filter((e) => c[e])
+        .map((e) => `${e} ${c[e]}`)
+      console.log(`   ${h.padEnd(34)} ${partes.join(" · ")}`)
+    }
+  }
+  console.log(`\n\n${plano.length} obra(s) com a capa exibida sem carregar E alternativa que carrega:\n`)
   for (const p of plano) {
     console.log(`  ${p.titulo}`)
     console.log(`    de:   ${p.de?.url ?? "(sem primária)"}`)
@@ -212,9 +266,9 @@ async function main() {
     }]`)
   }
   if (semSaida.length) {
-    console.log(`\n${semSaida.length} obra(s) SEM nenhuma capa viva — precisam de capa nova:`)
+    console.log(`\n${semSaida.length} obra(s) SEM nenhuma capa que carregue — precisam de capa nova:`)
     for (const s of semSaida.sort((a, b) => a.titulo.localeCompare(b.titulo))) {
-      console.log(`  ${s.titulo}  (${s.capas} capa(s), todas mortas)`)
+      console.log(`  ${s.titulo}  (${s.capas} capa(s), nenhuma carrega)`)
     }
   }
 
