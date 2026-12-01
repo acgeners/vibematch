@@ -28,7 +28,12 @@
 export type StatusSourceId = "mangaupdates" | "comix"
 
 const KNOWN = new Set(["Completed", "Ongoing", "Hiatus", "Cancelled"])
-const TERMINAL = new Set(["Completed", "Cancelled"])
+/**
+ * Os status que só o MangaUpdates desfaz (regra 2 acima). Exportado para o lote do catálogo avisar
+ * isso ao incluí-los, pela MESMA lista que a regra usa.
+ */
+export const TERMINAL_PUBLICATION_STATUSES: ReadonlySet<string> = new Set(["Completed", "Cancelled"])
+const TERMINAL = TERMINAL_PUBLICATION_STATUSES
 
 function known(status: string | null | undefined): string | null {
   return status != null && KNOWN.has(status) ? status : null

@@ -1,9 +1,16 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Loader2, RefreshCw } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  catalogSyncStatusOptions,
+  defaultCatalogSyncSelection,
+  scopeCatalogSync,
+} from "@/lib/catalog/catalog-sync-scope"
+import type { CatalogSyncStatusKey, CatalogSyncStatusOption } from "@/lib/catalog/catalog-sync-scope"
 import { BatchSizeInput } from "@/components/settings/batch-size-input"
 import { LastRunHint } from "@/components/settings/last-run-hint"
 import { firstN, latestCheck } from "@/lib/catalog/batch-targets"
@@ -55,11 +62,16 @@ function summarize(results: ReadingUpdateResult[], titleById: Map<string, string
   }
 }
 
+function sameSelection(a: ReadonlySet<CatalogSyncStatusKey>, b: readonly CatalogSyncStatusKey[]): boolean {
+  return a.size === b.length && b.every((k) => a.has(k))
+}
+
 /**
- * Lote do catálogo: checa capítulos e status de publicação das obras Ongoing, Hiatus e
- * Unknown (`CATALOG_SYNC_STATUSES`) com a MESMA checagem da `/reading` (`checkReadingUpdates`),
- * e portanto a mesma regra de capítulos (`pickTotalChapters`) e de status
- * (`decidePublicationStatus`). Grava enquanto roda ⇒ tarefa AZUL (pode navegar).
+ * Lote do catálogo: checa capítulos e status de publicação das obras dos status escolhidos
+ * (padrão: Ongoing, Hiatus, Unknown e sem status — `CATALOG_SYNC_DEFAULT_STATUSES`) com a MESMA
+ * checagem da `/reading` (`checkReadingUpdates`), e portanto a mesma regra de capítulos
+ * (`pickTotalChapters`) e de status (`decidePublicationStatus`). Grava enquanto roda ⇒ tarefa AZUL
+ * (pode navegar).
  *
  * ⚠️ Precisa do bypass do Cloudflare (sidecar + FlareSolverr), que só existe no Mac: rode no
  * localhost:3000. Sem ele a obra falha por fonte e nada dela é gravado.
@@ -76,12 +88,31 @@ export function CatalogSyncPanel({
   /** Este servidor tem o contorno do Cloudflare (`hasCfBypassConfigured`)? Sem ele o botão fica desabilitado. */
   available: boolean
 }) {
-  const { targets, neverChecked, checkedLongAgo } = overview
+  const allTargets = overview.targets
   const tasks = useAppTasks()
   const isRunning = tasks.some((t) => t.id === TASK_ID && t.status === "running")
   const [summary, setSummary] = useState<RunSummary | null>(null)
   const [limit, setLimit] = useState<number | null>(null)
+  const [defaultSelection] = useState(defaultCatalogSyncSelection)
+  const [selected, setSelected] = useState<ReadonlySet<CatalogSyncStatusKey>>(() => new Set(defaultSelection))
   const refresh = useRefresh()
+
+  const options = useMemo(() => catalogSyncStatusOptions(allTargets), [allTargets])
+  // Contagens, "N primeiras" e última checagem saem da MESMA lista que o botão percorre.
+  const { targets, neverChecked, checkedLongAgo } = useMemo(
+    () => scopeCatalogSync(allTargets, selected),
+    [allTargets, selected],
+  )
+  const terminalSelected = options.filter((o) => o.terminal && selected.has(o.key))
+
+  const toggle = (key: CatalogSyncStatusKey) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
 
   const handleRun = () => {
     // As N primeiras = as checadas há mais tempo (a lista chega nessa ordem).
@@ -132,9 +163,9 @@ export function CatalogSyncPanel({
         <div className="max-w-2xl space-y-1 text-sm text-muted-foreground">
           <p>
             Atualiza o <strong className="font-semibold text-foreground">último capítulo disponível</strong> e o{" "}
-            <strong className="font-semibold text-foreground">status de publicação</strong> das obras em andamento, em
-            hiato ou sem status, com a mesma checagem da página Acompanhamento (Comix, Mangago e MangaUpdates). Não
-            chama IA.
+            <strong className="font-semibold text-foreground">status de publicação</strong> das obras nos status
+            marcados abaixo, com a mesma checagem da página Acompanhamento (Comix, Mangago e MangaUpdates). Não chama
+            IA.
           </p>
           <p className="text-xs">
             Rode no localhost:3000: Mangago e Comix dependem do bypass do Cloudflare, que só existe no Mac. Leva
@@ -160,10 +191,43 @@ export function CatalogSyncPanel({
         </div>
       </div>
 
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-medium text-muted-foreground">Status incluídos</span>
+          {options.map((o) => (
+            <StatusToggle
+              key={String(o.key)}
+              option={o}
+              on={selected.has(o.key)}
+              disabled={isRunning}
+              onToggle={() => toggle(o.key)}
+            />
+          ))}
+          {!sameSelection(selected, defaultSelection) && (
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => setSelected(new Set(defaultSelection))}
+              className="ml-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
+            >
+              Voltar ao padrão
+            </button>
+          )}
+        </div>
+        {terminalSelected.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {terminalSelected.map((o) => o.label).join(" e ")}: o capítulo é atualizado por qualquer fonte, mas o
+            status só muda pelo MangaUpdates. Obra sem vínculo com o MangaUpdates fica com o status que tem. Pela regra
+            da tradução, obra com capítulos ainda por traduzir passa a Ongoing, mesmo concluída ou cancelada no
+            original.
+          </p>
+        )}
+      </div>
+
       <RunningStrip accent={accent} label="Verificando capítulos e status do catálogo" running={isRunning} />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label="Obras no lote" value={targets.length} hint="em andamento, em hiato ou sem status" />
+        <StatCard label="Obras no lote" value={targets.length} hint="nos status marcados" />
         <StatCard label="Nunca verificadas" value={neverChecked} hint="sem checagem de capítulos" />
         <StatCard label={`Há mais de ${staleDays} dias`} value={checkedLongAgo} hint="última checagem antiga" />
       </div>
@@ -193,5 +257,30 @@ export function CatalogSyncPanel({
         </div>
       )}
     </div>
+  )
+}
+
+function StatusToggle({
+  option,
+  on,
+  disabled,
+  onToggle,
+}: {
+  option: CatalogSyncStatusOption
+  on: boolean
+  disabled: boolean
+  onToggle: () => void
+}) {
+  return (
+    <button type="button" onClick={onToggle} disabled={disabled} aria-pressed={on} className="shrink-0 disabled:opacity-50">
+      <Badge
+        variant={on ? "default" : "outline"}
+        className="cursor-pointer gap-1 rounded-full px-2.5 py-1 text-xs transition-transform hover:-translate-y-px"
+      >
+        {option.symbol && <span aria-hidden>{option.symbol}</span>}
+        {option.label}
+        <span className={on ? "opacity-75" : "text-muted-foreground"}>{option.count}</span>
+      </Badge>
+    </button>
   )
 }

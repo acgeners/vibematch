@@ -113,7 +113,7 @@ describe("/reading — o botão só é oferecido onde a checagem funciona", () =
 describe("painel 'Capítulos e status' — a mesma régua", () => {
   afterEach(cleanup)
 
-  const overview = { targets: [{ id: "c1", title: "Catálogo Um" }] as never, neverChecked: 1, checkedLongAgo: 0 }
+  const overview = { targets: [{ id: "c1", title: "Catálogo Um", checkedAt: null }] }
 
   it("sem contorno: botão desabilitado e aviso visível", () => {
     const view = render(<CatalogSyncPanel accent="cyan" overview={overview} staleDays={7} available={false} />)

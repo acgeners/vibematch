@@ -51,8 +51,6 @@ describe("lote de capítulos e status", () => {
       { id: "w2", title: "Segunda", checkedAt: "2026-10-01T00:00:00Z" },
       { id: "w3", title: "Terceira", checkedAt: "2026-11-16T05:37:00Z" },
     ],
-    neverChecked: 1,
-    checkedLongAgo: 1,
   }
   beforeEach(() => {
     checkReadingUpdates.mockClear()

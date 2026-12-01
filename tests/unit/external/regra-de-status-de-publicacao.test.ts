@@ -8,7 +8,7 @@ import {
 } from "@/lib/external/publication-status-sync"
 import { declaresFinalTotal, mapStatus, originalChaptersFromStatus } from "@/lib/external/mangaupdates"
 import { getPublicationStatusIdByName } from "@/lib/constants/status-lookups"
-import { CATALOG_SYNC_STATUSES } from "@/server/queries/catalog-sync"
+import { CATALOG_SYNC_DEFAULT_STATUSES } from "@/lib/catalog/catalog-sync-scope"
 
 // A regra ÚNICA de status: vale para a /reading, o lote do catálogo e o "Atualizar automático".
 // Desde 2026-11-16 o status é o da TRADUÇÃO disponível. O que cada caso guarda está no nome dele.
@@ -192,13 +192,13 @@ describe("statusBySource", () => {
   })
 })
 
-describe("o universo do lote do catálogo", () => {
-  it("são as obras em andamento, em hiato ou sem status — nunca concluídas ou canceladas", () => {
-    expect([...CATALOG_SYNC_STATUSES].sort()).toEqual(["Hiatus", "Ongoing", "Unknown"])
+describe("o padrão do lote do catálogo", () => {
+  it("abre com as obras em andamento, em hiato ou sem status; concluídas e canceladas são escolha", () => {
+    expect([...CATALOG_SYNC_DEFAULT_STATUSES].sort()).toEqual(["Hiatus", "Ongoing", "Unknown"])
   })
 
-  it("todo status do lote existe no banco (renomear um no Supabase reprova aqui)", () => {
-    for (const status of CATALOG_SYNC_STATUSES) {
+  it("todo status do padrão existe no banco (renomear um no Supabase reprova aqui)", () => {
+    for (const status of CATALOG_SYNC_DEFAULT_STATUSES) {
       expect(getPublicationStatusIdByName(status), status).not.toBeNull()
     }
   })
