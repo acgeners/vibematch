@@ -203,9 +203,13 @@ export async function generateAllWorkData(
     {
       action: "enrich_tags",
       run: async () => {
-        // best-effort por design (nunca lança; no-op sem sinopse utilizável)
-        const n = await inferAndPersistTagsForWork(workId)
-        return { fatal: false, note: `${n} tags` }
+        // Falha é FATAL, como sinopse e digest: o passo seguinte avalia e ACEITA as notas
+        // lendo `work_tags`, e seguir com as tags antigas seria aceitar sem o que ele leria.
+        // Sem sinopse utilizável não é falha: não há o que inferir.
+        const r = await inferAndPersistTagsForWork(workId)
+        if (r.status === "failed") return { fatal: true, error: r.error }
+        if (r.status === "skipped") return { fatal: false, note: "sem sinopse utilizável" }
+        return { fatal: false, note: `${r.added} tags` }
       },
     },
     {

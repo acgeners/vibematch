@@ -13,21 +13,35 @@ const MIN_SYNOPSIS_CHARS = 80
 const MIN_CONFIDENCE = 0.9
 
 /**
+ * O que a inferência de uma obra fez. As três saídas são fatos diferentes, e quem mostra o
+ * resultado na tela precisa distingui-las.
+ *
+ * 🔴 Até 01/12/2026 a função devolvia só um número, e falha virava 0. A tela dizia
+ * "0 tag(s) inferida(s)" para uma chamada que a guarda de chamada paga tinha recusado, e as
+ * obras ficaram sem inferência sem nada acusar.
+ */
+export type TagInferenceOutcome =
+  /** O modelo foi chamado. `added` pode ser 0: leu e não achou tag nova. */
+  | { status: "inferred"; added: number }
+  /** Sem sinopse utilizável: nada foi chamado e nada foi gasto. Não é falha. */
+  | { status: "skipped"; reason: "no_usable_synopsis" }
+  /** Não rodou, ou rodou e não gravou: guarda de chamada paga, provider, banco. */
+  | { status: "failed"; error: string }
+
+/**
  * Infere tags da SINOPSE de uma obra (Haiku) e grava as de alta confiança em
  * `work_tags` com source='ai_inferred' (espelha o que o script de backfill faz).
  *
- * Usa só a sinopse — NÃO depende de reviews/digest, então roda com segurança em
- * background na criação sem corrida com a aquisição assíncrona de reviews
- * (`acquireAndPersistWorkReviews`). Best-effort: nunca lança pro chamador. No-op
- * quando não há sinopse utilizável. Não re-grava tags já presentes na obra.
- *
- * @returns número de tags inferidas efetivamente inseridas (0 se pulou/falhou).
+ * Usa a sinopse (canônica, senão a mais longa) e, quando houver, o resumo/digest das
+ * reviews como contexto. Nunca lança: chamadores em background (criação de obra) não
+ * podem derrubar a task, e os que mostram resultado leem `status`. Não re-grava tags já
+ * presentes na obra.
  */
 export async function inferAndPersistTagsForWork(
   workId: string,
   opts: { supabase?: SupabaseAdmin } = {},
-): Promise<number> {
-  if (!workId) return 0
+): Promise<TagInferenceOutcome> {
+  if (!workId) return { status: "failed", error: "Obra inválida." }
   try {
     const supabase = opts.supabase ?? createAdminClient()
 
@@ -37,39 +51,48 @@ export async function inferAndPersistTagsForWork(
     // (digest → resumo) — reviews puxam tags que a sinopse omite (passada
     // `--with-reviews` validada). Ausente ⇒ roda só com a sinopse (sem corrida:
     // este passo é sequenciado após a aquisição de reviews no create).
-    const { data: work } = await supabase
+    //
+    // Erro de leitura LANÇA: lido como "sem sinopse", ele virava um "pulou" calado.
+    const { data: work, error: workError } = await supabase
       .from("works")
       .select("canonical_synopsis, review_digest, review_summary")
       .eq("id", workId)
       .maybeSingle()
-    let synopsis = ((work?.canonical_synopsis as string | null) ?? "").trim()
+    if (workError) throw new Error(`leitura da obra: ${workError.message}`)
+    if (!work) throw new Error("obra não encontrada")
+    let synopsis = ((work.canonical_synopsis as string | null) ?? "").trim()
     if (synopsis.length < MIN_SYNOPSIS_CHARS) {
-      const { data: rows } = await supabase
+      const { data: rows, error: synopsesError } = await supabase
         .from("work_synopses")
         .select("text")
         .eq("work_id", workId)
+      if (synopsesError) throw new Error(`leitura das sinopses: ${synopsesError.message}`)
       const longest =
         (rows ?? [])
           .map((r) => String((r as { text?: string }).text ?? "").trim())
           .sort((a, b) => b.length - a.length)[0] ?? ""
       if (longest.length > synopsis.length) synopsis = longest
     }
-    if (synopsis.length < MIN_SYNOPSIS_CHARS) return 0
+    if (synopsis.length < MIN_SYNOPSIS_CHARS) return { status: "skipped", reason: "no_usable_synopsis" }
 
-    const reviewContext = buildReviewContext(work?.review_summary, work?.review_digest)
+    const reviewContext = buildReviewContext(work.review_summary, work.review_digest)
     const menu = await buildTagMenu(supabase)
     const proposals = await inferTagsFromText({ supabase, synopsis, menu, reviewContext })
 
     // A inferência RODOU nesta obra (o modelo foi chamado com sinopse utilizável).
     // Marca a flag ANTES de filtrar/retornar — assim "rodou e achou 0" fica
-    // distinguível de "nunca rodou" no sinal de cobertura da página. Best-effort.
-    await supabase
+    // distinguível de "nunca rodou" no sinal de cobertura da página. Best-effort: as
+    // tags abaixo valem mesmo sem a marca, que só faz a obra parecer pendente de novo.
+    const { error: markError } = await supabase
       .from("works")
       .update({ tags_inferred_at: new Date().toISOString() })
       .eq("id", workId)
+    if (markError) {
+      console.warn("[inferAndPersistTagsForWork] tags_inferred_at não gravado:", markError.message)
+    }
 
     const keep = proposals.filter((p) => p.confidence >= MIN_CONFIDENCE)
-    if (keep.length === 0) return 0
+    if (keep.length === 0) return { status: "inferred", added: 0 }
 
     const { ids } = await resolveOrCreateTags(
       supabase,
@@ -78,12 +101,20 @@ export async function inferAndPersistTagsForWork(
     )
     const confByName = new Map(keep.map((p) => [p.name.toLowerCase(), p.confidence]))
 
-    const { data: cur } = await supabase.from("work_tags").select("tag_id").eq("work_id", workId)
+    const { data: cur, error: curError } = await supabase
+      .from("work_tags")
+      .select("tag_id")
+      .eq("work_id", workId)
+    if (curError) throw new Error(`leitura das tags da obra: ${curError.message}`)
     const existing = new Set((cur ?? []).map((r) => r.tag_id as string))
     const newIds = [...new Set(ids)].filter((id) => !existing.has(id))
-    if (newIds.length === 0) return 0
+    if (newIds.length === 0) return { status: "inferred", added: 0 }
 
-    const { data: tagRows } = await supabase.from("tags").select("id, name").in("id", newIds)
+    const { data: tagRows, error: tagsError } = await supabase
+      .from("tags")
+      .select("id, name")
+      .in("id", newIds)
+    if (tagsError) throw new Error(`leitura das tags inferidas: ${tagsError.message}`)
     const insertRows = (tagRows ?? []).map((t) => ({
       work_id: workId,
       tag_id: t.id as string,
@@ -93,18 +124,13 @@ export async function inferAndPersistTagsForWork(
     const { error } = await supabase
       .from("work_tags")
       .upsert(insertRows, { onConflict: "work_id,tag_id", ignoreDuplicates: true })
-    if (error) {
-      console.error("[inferAndPersistTagsForWork] upsert falhou:", error.message)
-      return 0
-    }
+    if (error) throw new Error(`gravação das tags: ${error.message}`)
     // Uma tag FORTE recém-inferida torna a obra 18+ (regra: ≥1 tag forte — lib/tags/adult-classify.ts).
     await recomputeAdultAuto(supabase, workId)
-    return insertRows.length
+    return { status: "inferred", added: insertRows.length }
   } catch (err) {
-    console.error(
-      "[inferAndPersistTagsForWork] falhou:",
-      err instanceof Error ? err.message : err,
-    )
-    return 0
+    const error = err instanceof Error ? err.message : String(err)
+    console.error("[inferAndPersistTagsForWork] falhou:", error)
+    return { status: "failed", error }
   }
 }

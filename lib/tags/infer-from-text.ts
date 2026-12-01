@@ -154,9 +154,10 @@ export async function inferTagsFromText(opts: {
   /** Contexto adicional (resumo/digest de reviews) — usado como evidência extra quando presente. */
   reviewContext?: string
 }): Promise<InferredTag[]> {
+  // Lança em vez de devolver []: lista vazia quer dizer "o modelo leu e não achou tag", e o
+  // chamador grava `tags_inferred_at` em cima dela, o que tira a obra da fila de tags a refazer.
   if (!process.env.ANTHROPIC_API_KEY) {
-    console.warn("[infer-tags] ANTHROPIC_API_KEY ausente; pulando")
-    return []
+    throw new Error("ANTHROPIC_API_KEY ausente: o modelo não foi chamado")
   }
   const { menu, synopsis, reviewContext } = opts
   const userContent = `Sinopse da obra:\n\n${synopsis.trim()}` +
@@ -180,7 +181,8 @@ export async function inferTagsFromText(opts: {
   const toolUse = message.content.find(
     (b): b is Extract<typeof b, { type: "tool_use" }> => b.type === "tool_use",
   )
-  const raw = (toolUse?.input as { tags?: Array<{ tag?: string; confidence?: string; evidence?: string }> })?.tags ?? []
+  if (!toolUse) throw new Error("a resposta do modelo veio sem a ferramenta de tags")
+  const raw = (toolUse.input as { tags?: Array<{ tag?: string; confidence?: string; evidence?: string }> })?.tags ?? []
 
   const out: InferredTag[] = []
   const seen = new Set<string>()

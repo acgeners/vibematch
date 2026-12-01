@@ -50,7 +50,7 @@ export function TagRowAction({
       run={() => inferTagsForWork(workId)}
       formatDone={(r) => {
         const x = r as InferTagsResult
-        return { ok: x.ok, message: x.ok ? `${x.added} tag(s) inferida(s)` : x.message ?? "Falhou" }
+        return { ok: x.ok, message: x.message }
       }}
     />
   )
@@ -79,13 +79,7 @@ export function TagBatchAction({ workIds }: { workIds: string[] }) {
       disabled={workIds.length === 0}
       formatDone={(r) => {
         const x = r as InferTagsBatchResult
-        return {
-          ok: true,
-          message:
-            `${x.processed} obra(s): ${x.added} tag(s)` +
-            (x.failed ? `, ${x.failed} falha(s)` : "") +
-            (x.capped ? ` — limitado a ${BATCH_CAP}, rode de novo` : ""),
-        }
+        return { ok: x.ok, message: x.message }
       }}
     />
   )

@@ -87,7 +87,20 @@ export async function prepareAndEvaluate(
 
   // 3. Tags — só se o contexto de reviews ficou mais novo que a última inferência.
   const depois = await loadEvalPrepForWork(workId)
-  const tagsAdded = depois.needsTagRefresh ? await inferAndPersistTagsForWork(workId) : null
+  const tags = depois.needsTagRefresh ? await inferAndPersistTagsForWork(workId) : null
+
+  // 🔴 Inferência que FALHOU para aqui. Avaliar em cima das tags antigas é o defeito que esta
+  // ação existe para fechar, e a avaliação custaria uma chamada a mais. "Sem sinopse
+  // utilizável" não é falha: não há o que inferir, e a avaliação segue.
+  if (tags?.status === "failed") {
+    revalidatePath("/curation/works")
+    revalidateTag("ai-eval-tab-counts", "max")
+    return {
+      kind: "error",
+      error: `as tags não puderam ser refeitas, então a avaliação não rodou: ${tags.error}`,
+    }
+  }
+  const tagsAdded = tags === null ? null : tags.status === "inferred" ? tags.added : 0
 
   // 4. Avaliação — agora lendo as tags recém-inferidas.
   const result = await triggerAiEvaluation(workId, {
