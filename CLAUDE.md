@@ -3838,8 +3838,18 @@ medida e reprovada em 07/2026 (a ordem por fonte acertava a melhor capa em só 3
 a barra) num JPEG válido, e um `startsWith("image/")` reprovou 2 capas boas na 1ª medição. Do
 outro lado o Cloudflare devolve 403 com `text/html` — então o status também não basta sozinho.
 
-⚠️ **Sobram 7 obras sem NENHUMA capa viva.** Aí o fallback não tem o que escolher: precisam de
-capa nova de alguma fonte — é curadoria, não código.
+⚠️ **Obra sem NENHUMA capa que carregue** o script lista no fim: o fallback não tem o que
+escolher, e é curadoria (capa nova), não código.
+
+🔴 **"Não carrega" ≠ link quebrado.** `sondarCapa` (`lib/server/covers/cover-liveness.ts`) tem 4
+estados: `morta` só com 404/410; 403, Cloudflare e 200 com HTML são `bloqueada` (troca a principal,
+NUNCA arquiva: bloqueio volta); rede e 5xx são `indeterminada` (não toca). Ele pergunta pelo
+caminho da TELA: host proxied pelo `/api/image-proxy` de PRODUÇÃO. Direto do Mac a Comix parecia
+viva (ela só bloqueia o IP do Fly) e o MangaDex morto (ele só recusa outro cabeçalho).
+
+⚠️ **Proxy só serve se o FLY consegue buscar a capa.** `static.comix.to` está fora de
+`PROXIED_COVER_HOSTS` (o navegador busca direto) e dentro de `isAllowedCoverHost`, que é guarda de
+SSRF do fetch de SERVIDOR (capa pro modelo, medição): tirar um host do proxy não pode tirá-lo dali.
 
 ### O fallback foi LIGADO nas telas de maior tráfego (2026-08-21)
 

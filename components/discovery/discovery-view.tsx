@@ -1204,10 +1204,9 @@ function Cover({ work, className }: { work: DiscoveryWork; className: string }) 
   }
   return (
     <Image
-      // ⚠️ `getCoverImageSrc` e não a URL crua: 201 das 980 obras têm a primária em
-      // `cdn.anime-planet.com`, que recusa hotlink (403 ao browser, 200 ao servidor).
-      // Sem isso, 1 em cada 5 linhas caía no placeholder abaixo tendo capa perfeitamente
-      // viva — e como o placeholder é neutro, nada denunciava.
+      // ⚠️ `getCoverImageSrc` e não a URL crua: ele sabe quais hosts recusam hotlink e
+      // só carregam pelo proxy (ex.: MangaDex). Sem isso, a linha caía no placeholder
+      // abaixo tendo capa viva — e como o placeholder é neutro, nada denunciava.
       //
       // Aqui é `getCoverImageSrc` avulso, e não o `<CoverImage>`: o placeholder desta lista
       // é escolha registrada (quadrado neutro, sem o traço "—"), e o CoverImage traria o

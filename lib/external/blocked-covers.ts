@@ -1,14 +1,17 @@
 // CDNs de fontes externas que ficam atrás de bot protection (Cloudflare) e
-// OSCILAM entre servir 200 e dar 403 (challenge) — mesmo via /api/image-proxy o
-// servidor bate na mesma proteção. Quando bloqueado, descartamos a cover na
-// SELEÇÃO (pra não persistir URL broken em work_covers) e caímos pra cover de
-// outra fonte cruzada via crossIds.
+// OSCILAM entre servir 200 e dar 403 (challenge) ao SERVIDOR. Quando bloqueado,
+// descartamos a cover na SELEÇÃO (pra não persistir URL broken em work_covers) e
+// caímos pra cover de outra fonte cruzada via crossIds.
+//
+// ⚠️ Desde 30/11/2026 `static.comix.to` não passa mais pelo /api/image-proxy (a Comix
+// bloqueia o IP do Fly e serve o navegador do leitor). Quem alimenta este estado é o
+// fetch de servidor feito no Mac: capa enviada ao modelo e o resolvedor da Comix.
 //
 // `static.comix.to` é o caso vivo: a Cloudflare do comix abre e fecha de um dia
 // pro outro. Em vez de manter uma lista hardcoded (que exigia editar à mão toda
 // vez que o CDN oscilava — ver histórico), o estado é DINÂMICO: aprendemos com o
 // desfecho real do fetch. Modelo OTIMISTA: liberado por padrão; um erro/403
-// (image-proxy em tráfego real ou canário "Testar agora") bloqueia por uma
+// (fetch de servidor ou canário "Testar agora") bloqueia por uma
 // janela; um 200 limpa o bloqueio na hora. Assim, com o CDN de pé, obras novas
 // já persistem a capa do Comix na criação; quando o CF re-fecha, o 1º fetch que
 // falha re-bloqueia e cai pro fallback cross-source.

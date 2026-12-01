@@ -7,9 +7,20 @@ import { PROXIED_COVER_HOSTS } from "@/lib/image-proxy"
 // fonte de verdade compartilhada pelo proxy de imagem (cards) e pelo pré-fetch da
 // capa enviada ao modelo (avaliação IA).
 
-/** Allowlist de hosts de capa (reusa a do image-proxy). */
+/**
+ * Hosts que o NAVEGADOR busca direto (fora de `PROXIED_COVER_HOSTS`), mas que o
+ * servidor também precisa buscar: capa enviada ao modelo e medição de resolução.
+ *
+ * ⚠️ Tirar um host do proxy NÃO pode tirá-lo daqui sem decisão: esta allowlist é guarda
+ * de SSRF, não política de proxy. `static.comix.to` saiu do proxy porque a Comix
+ * bloqueia o IP do Fly; do Mac, de onde a avaliação de IA roda, o fetch funciona.
+ */
+const DIRECT_COVER_HOSTS_SERVER_MAY_FETCH = new Set(["static.comix.to"])
+
+/** Allowlist de hosts de capa que o servidor pode buscar. */
 export function isAllowedCoverHost(host: string): boolean {
-  return PROXIED_COVER_HOSTS.has(host.toLowerCase())
+  const h = host.toLowerCase()
+  return PROXIED_COVER_HOSTS.has(h) || DIRECT_COVER_HOSTS_SERVER_MAY_FETCH.has(h)
 }
 
 // Referer por host: anime-planet exige o www; os demais CDNs liberam com a

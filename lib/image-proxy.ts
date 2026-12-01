@@ -3,6 +3,11 @@
 // /api/image-proxy (servidor busca e serve same-origin) pra carregarem nos cards.
 // myanimelist e anilist carregam direto no browser — ficam de fora pra evitar
 // proxy desnecessário.
+//
+// 🔴 Proxy só serve se o FLY consegue buscar a capa. `static.comix.to` saiu daqui
+// em 30/11/2026: a Comix bloqueia o IP do Fly (403 pelo proxy de produção) e serve
+// a mesma capa ao navegador do leitor (Chromium com a origem do app, 6 de 6).
+// Passando pelo proxy, ela quebrava em produção e funcionava no Mac.
 export const PROXIED_COVER_HOSTS = new Set([
   "cdn.anime-planet.com",
   "www.anime-planet.com",
@@ -10,7 +15,6 @@ export const PROXIED_COVER_HOSTS = new Set([
   "uploads.mangadex.org",
   "mangadex.org",
   "media.kitsu.app",
-  "static.comix.to",
   "cdn.mangaupdates.com",
 ])
 
