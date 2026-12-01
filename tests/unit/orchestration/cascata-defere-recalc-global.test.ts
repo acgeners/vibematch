@@ -36,7 +36,9 @@ vi.mock("@/lib/ai-recommendation/consolidate-for-work", () => ({
 }))
 vi.mock("@/lib/orchestration/integrations/reviews", () => ({ ensureReviewSummary: vi.fn(async () => ({})) }))
 vi.mock("@/server/actions/review-digest", () => ({ generateWorkReviewDigest: vi.fn(async () => ({})) }))
-vi.mock("@/lib/tags/auto-infer", () => ({ inferAndPersistTagsForWork: vi.fn(async () => ({})) }))
+vi.mock("@/lib/tags/auto-infer", () => ({
+  inferAndPersistTagsForWork: vi.fn(async () => ({ status: "inferred", added: 0 })),
+}))
 vi.mock("@/server/actions/ai", () => ({
   // Forma REAL que `runAiEvaluationStep` consome: { data: { evaluation: { id, ai_evaluation_scores[] } } }.
   triggerAiEvaluation: vi.fn(async () => ({

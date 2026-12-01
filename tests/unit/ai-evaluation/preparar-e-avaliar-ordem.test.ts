@@ -14,9 +14,14 @@ const digest = vi.fn(async () => {
   chamadas.push("generate_review_digest")
   return { ok: true, status: "generated" as const }
 })
-const inferTags = vi.fn(async () => {
+type TagOutcome =
+  | { status: "inferred"; added: number }
+  | { status: "skipped"; reason: "no_usable_synopsis" }
+  | { status: "failed"; error: string }
+let tagOutcome: TagOutcome = { status: "inferred", added: 3 }
+const inferTags = vi.fn(async (): Promise<TagOutcome> => {
   chamadas.push("infer_tags")
-  return 3
+  return tagOutcome
 })
 const trigger = vi.fn(async () => {
   chamadas.push("run_ai_evaluation")
@@ -59,6 +64,7 @@ const TAGS_VELHAS = { blocked: false, missingSources: [], needsTagRefresh: true 
 beforeEach(() => {
   chamadas.length = 0
   prepPorChamada = []
+  tagOutcome = { status: "inferred", added: 3 }
   vi.clearAllMocks()
 })
 
@@ -103,6 +109,29 @@ describe("a ordem dos passos", () => {
     // `tagsAdded: null` distingue "não precisou" de "rodou e achou 0" — o resumo do
     // lote imprime as duas coisas, e colapsá-las esconderia inferência sem resultado.
     expect(res.kind === "evaluated" && res.prep.tagsAdded).toBe(null)
+  })
+})
+
+describe("quando a inferência de tags não roda", () => {
+  it("🔴 falha nas tags PARA antes da avaliação e devolve o motivo", async () => {
+    // Avaliar em cima das tags antigas é o defeito que a ação existe pra fechar, e custaria
+    // uma chamada a mais. Em 01/12/2026 a recusa da guarda virava "+0 tags" e seguia.
+    prepPorChamada = [PRONTA, TAGS_VELHAS]
+    tagOutcome = { status: "failed", error: "Chamada paga RECUSADA antes do provider" }
+    const res = await prepareAndEvaluate("w1")
+    expect(res.kind).toBe("error")
+    expect(res.kind === "error" && res.error).toContain("RECUSADA")
+    expect(trigger).not.toHaveBeenCalled()
+    expect(chamadas).toEqual(["acquire_reviews", "generate_review_digest", "infer_tags"])
+  })
+
+  it("sem sinopse utilizável não é falha: a avaliação segue", async () => {
+    prepPorChamada = [PRONTA, TAGS_VELHAS]
+    tagOutcome = { status: "skipped", reason: "no_usable_synopsis" }
+    const res = await prepareAndEvaluate("w1")
+    expect(res.kind).toBe("evaluated")
+    expect(res.kind === "evaluated" && res.prep.tagsAdded).toBe(0)
+    expect(trigger).toHaveBeenCalledTimes(1)
   })
 })
 

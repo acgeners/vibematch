@@ -74,30 +74,47 @@ export async function acquireReviewsForWorks(workIds: string[]): Promise<Acquire
 export interface InferTagsResult {
   ok: boolean
   added: number
-  message?: string
+  /** O texto do aviso, pronto para a tela: o botão não reescreve, só mostra. */
+  message: string
 }
 
 /**
  * Infere + grava tags (Haiku, alta confiança) de UMA obra a partir da sinopse +
  * contexto de reviews (digest/resumo) quando houver. Marca recalc pendente se
  * adicionou — as features de tag entram nas notas no próximo recalc.
+ *
+ * 🔴 Falha devolve `ok: false` com o motivo. Antes ela saía como "0 tag(s) inferida(s)",
+ * que é o resultado legítimo de quando o modelo leu e não achou nada.
  */
 export async function inferTagsForWork(workId: string): Promise<InferTagsResult> {
   const gate = await ensureAdmin()
   if (!gate.ok) return { ok: false, added: 0, message: gate.error }
   if (!workId) return { ok: false, added: 0, message: "Obra inválida." }
-  const added = await inferAndPersistTagsForWork(workId)
-  if (added > 0) await markRecalcPending("infer_tags_ai_eval")
+  const outcome = await inferAndPersistTagsForWork(workId)
   revalidatePath("/curation/works")
   revalidateTag("ai-eval-tab-counts", "max")
-  return { ok: true, added, message: `${added} tag(s) inferida(s)` }
+  if (outcome.status === "failed") {
+    return { ok: false, added: 0, message: `A inferência de tags não rodou: ${outcome.error}` }
+  }
+  if (outcome.status === "skipped") {
+    return { ok: true, added: 0, message: "Sem sinopse utilizável: nada a inferir" }
+  }
+  if (outcome.added > 0) await markRecalcPending("infer_tags_ai_eval")
+  return { ok: true, added: outcome.added, message: `${outcome.added} tag(s) inferida(s)` }
 }
 
 export interface InferTagsBatchResult {
+  /** false quando alguma obra falhou. */
+  ok: boolean
+  /** Obras em que o modelo foi chamado. */
   processed: number
   added: number
+  /** Obras sem sinopse utilizável: nada chamado. */
+  skipped: number
   failed: number
   capped: boolean
+  /** O texto do aviso, pronto para a tela. */
+  message: string
 }
 
 /** Lote de inferência de tags (sequencial, teto TAGS_BATCH_CAP). */
@@ -107,20 +124,32 @@ export async function inferTagsForWorks(workIds: string[]): Promise<InferTagsBat
   const ids = (workIds ?? []).slice(0, TAGS_BATCH_CAP)
   let processed = 0
   let added = 0
+  let skipped = 0
   let failed = 0
+  let firstError: string | null = null
   for (const id of ids) {
-    try {
-      added += await inferAndPersistTagsForWork(id)
-      processed += 1
-    } catch (err) {
+    const outcome = await inferAndPersistTagsForWork(id)
+    if (outcome.status === "failed") {
       failed += 1
-      console.error("[inferTagsForWorks] falha em", id, err instanceof Error ? err.message : err)
+      firstError ??= outcome.error
+      console.error("[inferTagsForWorks] falha em", id, outcome.error)
+    } else if (outcome.status === "skipped") {
+      skipped += 1
+    } else {
+      processed += 1
+      added += outcome.added
     }
   }
   if (added > 0) await markRecalcPending("infer_tags_ai_eval_batch")
   revalidatePath("/curation/works")
   revalidateTag("ai-eval-tab-counts", "max")
-  return { processed, added, failed, capped: (workIds ?? []).length > TAGS_BATCH_CAP }
+  const capped = (workIds ?? []).length > TAGS_BATCH_CAP
+  const message =
+    `${processed} obra(s): ${added} tag(s)` +
+    (skipped ? `, ${skipped} sem sinopse utilizável` : "") +
+    (failed ? `, ${failed} falha(s): ${firstError}` : "") +
+    (capped ? ` — limitado a ${TAGS_BATCH_CAP}, rode de novo` : "")
+  return { ok: failed === 0, processed, added, skipped, failed, capped, message }
 }
 
 export interface RegenerateSynopsisResult {

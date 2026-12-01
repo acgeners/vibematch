@@ -1502,9 +1502,12 @@ export async function createWork(
       )
       await consolidateSynopsisForWork(workId)
     }
+    // Em background, sem tela: a falha já sai no log com o motivo (`[inferAndPersistTagsForWork]`).
     const { inferAndPersistTagsForWork } = await import("@/lib/tags/auto-infer")
-    const added = await inferAndPersistTagsForWork(workId)
-    if (added > 0) await markRecalcPending("ai_inferred_tags_on_create")
+    const outcome = await inferAndPersistTagsForWork(workId)
+    if (outcome.status === "inferred" && outcome.added > 0) {
+      await markRecalcPending("ai_inferred_tags_on_create")
+    }
   }
 
   // Descoberta do hid da Comix ANTES da aquisição de reviews. O `acquire` lê

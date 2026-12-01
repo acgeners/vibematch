@@ -3372,6 +3372,9 @@ do recálculo, pelo MESMO predicado (`isCanonicalCheckout`, `lib/ai/git-probe.mj
 "Versões da obra…" reconcilia a inferência estrutural na hora, por um caminho fora da guarda do recálculo.
 ⚠️ Só o lançador: o Fly roda `node server.js` direto (imagem sem `.git`), e o `npm run dev` NÃO tem esta
 guarda (a dele é de alvo do banco).
+🔴 **`git fetch` que adianta o `origin/main` faz a 3000 JÁ NO AR recusar toda chamada paga e o recálculo**
+(a guarda compara com a ref local a cada chamada). Depois de mergear: atualizar o checkout, `npm run build`,
+reiniciar. Sintoma: "a IA parou de fazer X"; prova: `grep RECUSADA ~/Library/Logs/satoria-npm-start.log`.
 
 🔴 **`npm run deploy` CONFERE o que subiu, e o `/api/health` sozinho não serve.** Em
 19/08/2026 um deploy levou 90 PRs ao ar e a **`/ranking` subiu quebrada** — HTTP 200, erro de
@@ -5134,6 +5137,11 @@ duas vezes.
 
 ⚠️ **A prontidão é reclassificada DEPOIS do passo 2**, nunca reusada da tela: adquirir reviews
 pode ter regerado o digest, e é justamente esse caso que torna a inferência necessária.
+
+🔴 **A inferência de tags devolve o que houve, e falha nunca vira 0** (`TagInferenceOutcome`:
+inferiu · sem sinopse utilizável · falhou com o motivo; dono `lib/tags/auto-infer.ts`). "0 tags
+inferidas" é resultado legítimo e escondia a recusa da guarda de chamada paga. Falha nas tags para o
+"Preparar e avaliar" e a cascata "Gerar tudo" ANTES da avaliação; sem sinopse não para.
 
 🔴 **A régua tem dono único e é PURA: `lib/ai-evaluation/eval-readiness.ts`** (`classifyEvalPrep`).
 Dela saem as três coisas que a tela promete — o rótulo do botão, o chip de bloqueio e quantas
