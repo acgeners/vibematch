@@ -213,7 +213,7 @@ describe("painel 'Capítulos e status' do catálogo — a mesma lista, com motiv
     const view = render(
       <CatalogSyncPanel
         accent="cyan"
-        overview={{ targets: [{ id: "c1", title: "Catálogo Um" }, { id: "c2", title: "Catálogo Dois" }] as never, neverChecked: 2, checkedLongAgo: 0 }}
+        overview={{ targets: [{ id: "c1", title: "Catálogo Um", checkedAt: null }, { id: "c2", title: "Catálogo Dois", checkedAt: null }] }}
         staleDays={7}
         available
       />,

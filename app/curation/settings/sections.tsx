@@ -163,8 +163,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: "Capítulos e status",
         panelTitle: "Capítulos e status do catálogo",
         description:
-          "Atualiza o último capítulo disponível e o status de publicação das obras em andamento, em hiato ou sem status.",
-        help: "A página Acompanhamento só verifica as obras que você está lendo; o resto do catálogo ficava com capítulos e status da época em que foi cadastrado. Este lote usa a mesma checagem (Comix, Mangago e MangaUpdates) nas obras Ongoing, Hiatus e Unknown. Concluídas e canceladas ficam de fora: o status delas nunca é desfeito, e um capítulo a mais numa obra concluída que ninguém acompanha não muda nada. Não chama IA.",
+          "Atualiza o último capítulo disponível e o status de publicação das obras nos status que você escolher.",
+        help: "A página Acompanhamento só verifica as obras que você está lendo; o resto do catálogo ficava com capítulos e status da época em que foi cadastrado. Este lote usa a mesma checagem (Comix, Mangago e MangaUpdates) nas obras dos status marcados. Por padrão: Ongoing, Hiatus, Unknown e sem status. Concluídas e canceladas podem ser incluídas para corrigir erro de fonte: o status delas só muda pelo MangaUpdates. Não chama IA.",
         icon: RefreshCw,
         chips: [
           { kind: "cost", tier: "free", label: "Grátis" },
