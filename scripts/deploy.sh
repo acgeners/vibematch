@@ -71,7 +71,10 @@ trap cleanup EXIT
 
 git worktree add --quiet --detach "$WT" origin/main
 echo "▶ worktree limpo em $WT"
-( cd "$WT" && flyctl deploy --app "$APP" )
+# O commit vai como argumento de build: a imagem não leva o .git, e sem isto as chamadas pagas feitas
+# em produção não diriam de qual código vieram (lib/ai/code-provenance.ts → readFlyBuild).
+TARGET_SHA="$(git -C "$WT" rev-parse HEAD)"
+( cd "$WT" && flyctl deploy --app "$APP" --build-arg GIT_SHA="$TARGET_SHA" )
 
 echo
 echo "✅ publicado. Conferindo o que subiu…"
@@ -100,7 +103,7 @@ echo
 # (origin/main) e o que EXECUTA (o checkout de quem digitou o comando) são coisas
 # diferentes, e só a primeira estava sob controle. Verificar o que subiu com o script de
 # outra versão é verificar outra coisa.
-node "$WT/scripts/smoke-producao.mjs" --base="https://$APP.fly.dev"
+node "$WT/scripts/smoke-producao.mjs" --base="https://$APP.fly.dev" --sha="$TARGET_SHA"
 
 # ── smoke de BROWSER: HTML completo também não basta ──────────────────────────
 #

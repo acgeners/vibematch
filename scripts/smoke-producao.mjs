@@ -38,6 +38,13 @@ const BASE = (args.find((a) => a.startsWith("--base="))?.split("=")[1] ?? "https
   /\/$/,
   "",
 )
+/**
+ * O commit que acabou de ser publicado (o `deploy.sh` passa `--sha=`). Com ele, o health tem de
+ * dizer ESSE commit: um 200 de uma máquina que ainda serve a imagem anterior passaria em todas as
+ * outras checagens e afirmaria que o deploy novo está são. Sem `--sha` (o `npm run smoke` avulso),
+ * o commit não é conferido.
+ */
+const SHA = (args.find((a) => a.startsWith("--sha="))?.split("=")[1] ?? "").trim().toLowerCase() || null
 
 /**
  * O que cada rota precisa TRAZER para ser considerada viva.
@@ -52,7 +59,11 @@ const BASE = (args.find((a) => a.startsWith("--base="))?.split("=")[1] ?? "https
  * é isso que prova que o gate está de pé. Trocar por 200 aqui esconderia o gate caindo.
  */
 const ROTAS = [
-  { rota: "/api/health", status: 200, json: (j) => j?.ok === true && j?.works > 0 },
+  {
+    rota: "/api/health",
+    status: 200,
+    json: (j) => j?.ok === true && j?.works > 0 && (SHA === null || j?.sha === SHA),
+  },
   { rota: "/", status: 200, marca: /data-slot="/g, min: 10 },
   { rota: "/catalog", status: 200, marca: /data-slot="table-row"/g, min: 10, o: "linhas de obra" },
   { rota: "/ranking", status: 200, marca: /<tr\b/g, min: 5, o: "linhas de obra" },

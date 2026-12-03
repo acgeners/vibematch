@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { readFlyBuild } from "@/lib/ai/code-provenance"
 
 /**
  * Healthcheck que EXERCITA O BANCO.
@@ -50,7 +51,10 @@ export async function GET() {
       )
     }
 
-    return NextResponse.json({ ok: true, works: count, ms: Date.now() - t0 })
+    // O commit publicado (o `deploy.sh` o passa ao build). É o que deixa o smoke do deploy conferir que
+    // o que está no ar é o que acabou de ser publicado. `null` fora do Fly ou em `flyctl deploy` direto.
+    // O repositório é público, então o SHA não expõe nada.
+    return NextResponse.json({ ok: true, works: count, sha: readFlyBuild().sha, ms: Date.now() - t0 })
   } catch (e) {
     console.error("[health] exceção:", e instanceof Error ? e.message : e)
     return NextResponse.json(
