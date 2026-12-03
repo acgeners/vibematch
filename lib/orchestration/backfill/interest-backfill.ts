@@ -388,8 +388,12 @@ export async function planInterestBackfill(deps: PlanInterestBackfillDeps = {}):
     if ((j.status === "queued" || j.status === "running")) {
       const ref = j.startedAt ?? j.createdAt
       const ageMs = ref ? now() - new Date(ref).getTime() : 0
-      if (j.action === "predict_interest_potential" && j.workId) activePredictWorkIds.add(j.workId)
-      if (ageMs >= ABANDONED_JOB_THRESHOLD_MS) {
+      const abandonado = ageMs >= ABANDONED_JOB_THRESHOLD_MS
+      // Abandonado NÃO conta como "processando": ninguém está trabalhando nele. Contá-lo deixava o
+      // número preso para sempre (medido em 03/12/2026: 2 previsões em `running` desde 17/08) e o
+      // relatório dizendo "1 em andamento" sem nada em andamento. Ele segue no aviso abaixo.
+      if (j.action === "predict_interest_potential" && j.workId && !abandonado) activePredictWorkIds.add(j.workId)
+      if (abandonado) {
         abandonedJobs.push({ action: j.action, workId: j.workId, status: j.status, ageMs, dedupKey: j.dedupKey })
       }
     } else if (j.status === "failed" && j.action === "predict_interest_potential" && j.workId) {

@@ -2,7 +2,7 @@
 
 import { revalidatePath, revalidateTag } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { AI_EVAL_REVIEW_CAPS, requestAiEvaluation } from "@/lib/ai-evaluation/service"
+import { AI_EVAL_REVIEW_CAPS, PROMPT_VERSION, requestAiEvaluation } from "@/lib/ai-evaluation/service"
 import {
   buildCandidateFromExternalIds,
   fetchExternalEvaluationContextForCandidate,
@@ -563,10 +563,23 @@ export async function triggerAiEvaluation(workId: string, opts: TriggerAiEvaluat
     return { data: { evaluation: completedEvaluation as AiEvaluation, currentScores, currentEvaluation, reviewsUsed: response.reviewsUsed } }
   } catch (err) {
     if (evaluationId) {
-      await supabase
+      // A versão do prompt que esta tentativa usaria. Sem ela, a linha `failed` não dizia de que régua
+      // era — e falhas de versões diferentes ficavam indistinguíveis numa consulta por `prompt_version`.
+      // Se o banco recusar a versão (o contrato canônico só aceita as da lista — o caso de um checkout
+      // fora da main), grava só o status: o que importa é a linha não ficar presa em `processing`.
+      const { error: failedError } = await supabase
         .from("ai_evaluations")
-        .update({ status: "failed" })
+        .update({ status: "failed", prompt_version: PROMPT_VERSION })
         .eq("id", evaluationId)
+      if (failedError) {
+        const { error: statusOnlyError } = await supabase
+          .from("ai_evaluations")
+          .update({ status: "failed" })
+          .eq("id", evaluationId)
+        if (statusOnlyError) {
+          console.error(`[ai-eval] avaliação ${evaluationId} ficou em processing: ${statusOnlyError.message}`)
+        }
+      }
     }
     return { error: err instanceof Error ? err.message : "Erro desconhecido" }
   }

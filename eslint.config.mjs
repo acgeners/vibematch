@@ -13,6 +13,9 @@ const eslintConfig = defineConfig([
     // Sidecar comix-render: subprojeto isolado com toolchain própria (module
     // NodeNext, tsconfig próprio). Não é lintado pela config do app.
     "services/**",
+    // Experimentos locais, fora do git (.gitignore). Não é código do app; lintá-los fazia o
+    // `npm run lint` do checkout acusar erro em arquivo que nenhum PR toca.
+    ".local-experiments/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",
