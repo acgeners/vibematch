@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.geners.animedb-capas</string>
+
+  <!-- Verificação SEMANAL das capas (scripts/capas-semanal.ts): troca a capa principal que não
+       carrega, arquiva a que deu 404 em duas rodadas, devolve a que voltou e avisa quais obras
+       ficaram sem capa. US$0.
+
+       Instalar (depois de o script estar no main e o checkout canônico atualizado):
+         cp scripts/launchd/com.geners.animedb-capas.plist ~/Library/LaunchAgents/
+         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.geners.animedb-capas.plist
+       Remover:
+         launchctl bootout gui/$(id -u)/com.geners.animedb-capas
+
+       O alvo é FIXO (.env.supabase-cloud, no npm script), pelo mesmo motivo do backup: o
+       .env.local é um interruptor (db:local/db:cloud). -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/npm</string>
+    <string>run</string>
+    <string>--silent</string>
+    <string>capas:semanal:agente</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/geners/Code/VibeMatch/animedb</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <!-- Domingo 05:30, depois do backup das 04:00. Com o Mac dormindo, roda quando ele acordar. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key><integer>0</integer>
+    <key>Hour</key><integer>5</integer>
+    <key>Minute</key><integer>30</integer>
+  </dict>
+
+  <key>RunAtLoad</key><false/>
+
+  <key>StandardOutPath</key><string>/Users/geners/Library/Logs/animedb-capas.log</string>
+  <key>StandardErrorPath</key><string>/Users/geners/Library/Logs/animedb-capas.log</string>
+</dict></plist>

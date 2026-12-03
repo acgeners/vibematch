@@ -636,18 +636,25 @@ export async function getWorkExternalIds(workId: string): Promise<Record<string,
  */
 export async function getArchivedCovers(
   workId: string,
-): Promise<Array<{ url: string; source: string | null }>> {
+): Promise<Array<{ url: string; source: string | null; automatic: boolean }>> {
   const supabase = createAdminClient()
+  // `select("*")` e não a lista de colunas: `archived_by` só existe depois da migration 229, e
+  // pedir uma coluna ausente faria a query FALHAR — com o fail-soft abaixo, a lista viria vazia
+  // e o próximo salvamento do formulário desarquivaria tudo.
   const { data, error } = await supabase
     .from("work_cover_archive")
-    .select("url, source")
+    .select("*")
     .eq("work_id", workId)
     .order("archived_at", { ascending: false })
   if (error) {
     console.error("[getArchivedCovers] failed:", error.message)
     return []
   }
-  return (data ?? []).map((r) => ({ url: r.url as string, source: (r.source as string) ?? null }))
+  return (data ?? []).map((r) => ({
+    url: r.url as string,
+    source: (r.source as string) ?? null,
+    automatic: r.archived_by === "automatico",
+  }))
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

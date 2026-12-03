@@ -338,7 +338,11 @@ export function CoversManager({
                     <div
                       key={entry.url}
                       className="w-14 overflow-hidden rounded border opacity-60 transition-opacity hover:opacity-100"
-                      title={`${entry.source || "sem fonte"} — arquivada`}
+                      title={
+                        entry.automatic
+                          ? `${entry.source || "sem fonte"} — arquivada automaticamente: o link deixou de existir (404). Volta sozinha se o link voltar.`
+                          : `${entry.source || "sem fonte"} — arquivada`
+                      }
                     >
                       <div className="aspect-[2/3] bg-muted">
                         {failed ? (
