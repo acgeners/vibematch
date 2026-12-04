@@ -718,10 +718,18 @@ export function varrerWorksOwner(arquivos: string[], ler: Ler): Varredura {
       registrar(idx, linha, `${m[1]}()`, strings.flatMap(colunasDoSelect))
     }
 
+    // A lista de views que o BACKUP pula (`scripts/backup-db.mjs`): nomeia a view para NÃO lê-la.
+    // Estreito de propósito — só o literal `const VIEWS = new Set([...])`, que o teste
+    // `backup-pula-views` confere contra as migrations. Não abre a porta para string qualquer.
+    const listasDeViews = [...src.matchAll(/const\s+VIEWS\s*=\s*new Set\(\[[^\]]*\]\)/g)].map(
+      (v) => [v.index!, v.index! + v[0].length] as const,
+    )
+
     // O que sobrou: ou é consumo do RESULTADO, ou é forma nova — e forma nova reprova.
     for (const m of src.matchAll(/works_owner/g)) {
       const idx = m.index!
       if (classificadas.has(idx)) continue
+      if (listasDeViews.some(([ini, fim]) => idx >= ini && idx < fim)) continue
       const antes = src.slice(Math.max(0, idx - 2), idx)
       const depois = src.slice(idx + "works_owner".length)
       if (antes.endsWith(".")) continue // r.works_owner — consumo do embed

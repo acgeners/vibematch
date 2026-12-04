@@ -65,8 +65,11 @@ if (/127\.0\.0\.1|localhost/.test(URL_)) {
 }
 const sb = createClient(URL_, KEY, { auth: { persistSession: false } })
 
-// Views: não têm o que restaurar (derivam de tabelas). Pular evita backup redundante.
-const VIEWS = new Set(["latest_ai_evaluation_per_work"])
+// Views: não têm o que restaurar (derivam de tabelas). Pular evita backup redundante. O PostgREST
+// lista view junto com tabela, então a lista é escrita aqui — e um teste a confere contra as views
+// criadas nas migrations (tests/unit/orchestration/backup-pula-views.test.ts), senão a próxima view
+// entra no backup sem ninguém decidir. `works_owner` (migration 152) duplicava `works` inteira.
+const VIEWS = new Set(["latest_ai_evaluation_per_work", "works_owner"])
 
 const PAGE = 1000
 

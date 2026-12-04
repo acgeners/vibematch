@@ -151,6 +151,20 @@ describe("planner — assinatura e estados", () => {
     expect(plan.fresh).toBe(1)
   })
 
+  it("6a) job abandonado em running NÃO conta como processando — segue no aviso", async () => {
+    const agora = Date.parse("2026-12-03T12:00:00Z")
+    const gw = new PlanGateway(); gw.works = [work("w1"), work("w2")]
+    gw.jobs = [
+      // preso desde agosto: o claim() o retoma; ninguém está trabalhando nele
+      { action: "predict_interest_potential", workId: "w1", status: "running", dedupKey: "k1", createdAt: "2026-08-17T23:50:09Z", startedAt: "2026-08-17T23:50:09Z" },
+      // em voo de verdade: começou há 2 min
+      { action: "predict_interest_potential", workId: "w2", status: "running", dedupKey: "k2", createdAt: "2026-12-03T11:58:00Z", startedAt: "2026-12-03T11:58:00Z" },
+    ]
+    const plan = await planInterestBackfill({ gateway: gw, now: () => agora })
+    expect(plan.processing).toBe(1)
+    expect(plan.warnings.some((w) => w.includes("possivelmente abandonados"))).toBe(true)
+  })
+
   it("6b) regressão (bug do digest): obra com digest, previsão feita COM o digest, fica fresh", async () => {
     // O predict path real injeta o review_digest na input_signature (extraSources).
     // A classificação do planner PRECISA incluir o digest também — senão TODA obra

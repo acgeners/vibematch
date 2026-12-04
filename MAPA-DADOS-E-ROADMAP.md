@@ -89,12 +89,14 @@ flowchart TD
 - **Qual é "mais preciso"?** Depende da pergunta: para **estimar a nota absoluta**, Nota Prevista (é literalmente treinada nisso). Para **separar obras parecidas e explicar**, Veredito IA (empiricamente forte só no topo). **Alinhamento** é o mais fraco como diferenciador (quase constante no catálogo atual, std ≈ 0,06) — serve como filtro transparente e insumo do Veredito, não como ranker.
 
 ### Alinhamento (personal_fit) — detalhe
-Determinístico, 0–1, computado no recalc. Combina:
-1. **40% tags** — soma da `strength` das tags amadas presentes na obra vs. máximo possível, menos 1,5× as evitadas presentes.
-2. **30% faixas de critério** — quanto os 9 `category_scores` caem dentro das faixas ideais do perfil (cai linearmente fora da faixa).
-3. **30% consistência** — fração das tags da obra que são amadas menos as evitadas.
+Determinístico, computado no recalc, **só por tags** (`netNameOverlap` em
+`lib/ai-recommendation/personal-fit.ts`): soma da `strength` das tags amadas presentes na obra menos
+1,5× a das evitadas presentes, casando pelo nome. O número da tela é o percentil dessa soma no
+catálogo. Critério e gênero **não** entram.
 
-Retorna `null` se o perfil é stub. **Não é previsão de qualidade** (isso é a Nota Prevista) — é "quanto bate com a sua impressão digital de gosto".
+⚠️ Esta seção descrevia uma fórmula 40% tags + 30% faixas de critério + 30% consistência. Ela foi
+aposentada em 27/06/2026 e virou código morto; o detalhe vigente, com as medições, está no
+`CLAUDE.md` ("Alinhamento é SÓ TAG"). **Não é previsão de qualidade** (isso é a Nota Prevista) — é "quanto bate com a sua impressão digital de gosto".
 
 ---
 
