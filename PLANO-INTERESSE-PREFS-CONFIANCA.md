@@ -327,7 +327,29 @@ faixa/justificativa/confiança coerentes.
 
 ---
 
-## 15. Medida temporária — Shadow A/B (✅ IMPLEMENTADA 2026-07-01)
+## 15. Medida temporária — Shadow A/B (✅ IMPLEMENTADA 2026-07-01 · ⏹ ENCERRADA 2026-12-04, sem trocar)
+
+> **Resultado (medido em 2026-12-04, 113 obras com previsão dos dois arms E nota manual):**
+>
+> | | arm A (v4, ativo) | arm B (v5s) |
+> |---|---|---|
+> | erro médio (MAE, em corações) | 0,593 | 0,540 |
+> | viés (previsto − manual) | **−0,451** | −0,274 |
+> | mais perto da sua nota | 11 obras | 17 obras (85 empates) |
+> | obras amadas previstas abaixo | 41 | 31 |
+> | precisão de ♥♥♥♥ | 0,67 (3 previstas) | 0,55 (11 previstas) |
+>
+> Teste de sinal **p = 0,345** e precisão de ♥♥♥♥ **pior** no B: a régua de decisão abaixo não foi
+> atingida, então a versão ativa continua a A. A vantagem do B era quase toda **viés menor**, e o
+> achado que sobra é esse: **a versão ativa prevê o Interesse ~0,45 coração abaixo da sua nota**.
+> Isso é candidato a calibração na próxima revisão da previsão — não é motivo para trocar de bloco.
+>
+> **Removido no encerramento** (seguindo "Como remover" abaixo): S1, S3, S4, S5 (`getShadowComparisonRows`),
+> S6, o toggle de `/curation/settings` e a env `INTEREST_SHADOW`. **Ficaram, de propósito:** o
+> `declaredTags` do preditor (S2, sem chamador), as métricas de `getSynopsisVersionComparison`, a
+> coluna `user_settings.interest_shadow_on_create` (sem leitor; apagar exige migration) e as
+> linhas `prompt_version='v5s'` no banco — são o registro do experimento e não aparecem em tela
+> nenhuma (`pickActiveRaw` prefere a versão ativa).
 
 Em vez do golden ($1–2) + re-backfill ($5), roda os **dois arms em paralelo** só nas
 previsões **novas** (create/update) e acumula comparação vs. a sua nota manual, organicamente.

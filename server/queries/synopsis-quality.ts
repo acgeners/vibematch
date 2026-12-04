@@ -2,7 +2,7 @@ import "server-only"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllRows } from "@/lib/supabase/paginate"
 import { getInterestReader } from "@/server/queries/user-interest"
-import { resolveInterestPromptVersion, COMPILED_PREFERENCES_V4_SHADOW } from "@/lib/ai-evaluation/compiled-preferences"
+import { resolveInterestPromptVersion } from "@/lib/ai-evaluation/compiled-preferences"
 import { SYNOPSIS_QUALITIES } from "@/types/domain"
 import type { SynopsisQuality } from "@/types/domain"
 import { computeInterestAccuracy } from "@/lib/ai-evaluation/interest-accuracy"
@@ -443,93 +443,6 @@ export async function getSynopsisVersionComparison(
     highPrecPrevious: pred4P > 0 ? tp4P / pred4P : null,
     signP: binomialTwoSidedP(better, worse),
   }
-}
-
-// ============================================================================
-// MEDIDA TEMPORÁRIA — shadow A/B: linhas por-obra com os DOIS arms + confiança.
-// ============================================================================
-
-export interface ShadowCompareRow {
-  workId: string
-  title: string
-  armA: { quality: string | null; confidence: number | null }
-  armB: { quality: string | null; confidence: number | null }
-  manual: string | null
-  /** true quando as faixas previstas diferem (o que carrega sinal). */
-  discordant: boolean
-}
-
-/**
- * Obras com previsão dos DOIS arms (A = versão ativa; B = "v5s"). Bounded pelo
- * tamanho do arm B (só obras previstas desde que o shadow foi ligado) — busca o
- * arm B primeiro (pequeno), depois o arm A só desses work_ids. Discordantes 1º.
- */
-export async function getShadowComparisonRows(): Promise<ShadowCompareRow[]> {
-  const armAVer = resolveInterestPromptVersion()
-  const armBVer = COMPILED_PREFERENCES_V4_SHADOW.promptVersion
-  const supabase = createAdminClient()
-
-  // O manual (`synopsis_quality`) é dado PESSOAL do DONO → vem do espelho via a view
-  // `works_owner`, não da linha compartilhada de `works` (que vai perder essa coluna).
-  let bRows: Array<Record<string, unknown>>
-  try {
-    bRows = await fetchAllRows<Record<string, unknown>>(
-      () =>
-        supabase
-          .from("synopsis_quality_predictions")
-          .select("work_id, predicted_quality, confidence, works_owner!work_id(title, synopsis_quality)")
-          .eq("prompt_version", armBVer),
-      { orderBy: ["id"], label: "getShadowComparisonRows.armB" },
-    )
-  } catch (e) {
-    console.warn("[shadow] getShadowComparisonRows (arm B) falhou:", (e as Error).message)
-    return []
-  }
-  const bByWork = new Map<string, { quality: string | null; confidence: number | null; title: string; manual: string | null }>()
-  for (const row of bRows ?? []) {
-    const r = row as { work_id: string; predicted_quality: string | null; confidence: number | null; works_owner: { title: string | null; synopsis_quality: string | null } | { title: string | null; synopsis_quality: string | null }[] | null }
-    const w = Array.isArray(r.works_owner) ? r.works_owner[0] : r.works_owner
-    bByWork.set(r.work_id, {
-      quality: r.predicted_quality,
-      confidence: r.confidence != null ? Number(r.confidence) : null,
-      title: w?.title ?? "(sem título)",
-      manual: w?.synopsis_quality ?? null,
-    })
-  }
-  const workIds = [...bByWork.keys()]
-  if (workIds.length === 0) return []
-
-  const { data: aRows, error: aErr } = await supabase
-    .from("synopsis_quality_predictions")
-    .select("work_id, predicted_quality, confidence")
-    .eq("prompt_version", armAVer)
-    .in("work_id", workIds)
-  if (aErr) {
-    console.warn("[shadow] getShadowComparisonRows (arm A) falhou:", aErr.message)
-    return []
-  }
-  const aByWork = new Map<string, { quality: string | null; confidence: number | null }>()
-  for (const row of aRows ?? []) {
-    const r = row as { work_id: string; predicted_quality: string | null; confidence: number | null }
-    aByWork.set(r.work_id, { quality: r.predicted_quality, confidence: r.confidence != null ? Number(r.confidence) : null })
-  }
-
-  const out: ShadowCompareRow[] = []
-  for (const [workId, b] of bByWork) {
-    const a = aByWork.get(workId)
-    if (!a) continue // precisa dos DOIS arms
-    out.push({
-      workId,
-      title: b.title,
-      armA: { quality: a.quality, confidence: a.confidence },
-      armB: { quality: b.quality, confidence: b.confidence },
-      manual: b.manual,
-      discordant: a.quality !== b.quality,
-    })
-  }
-  // Discordantes primeiro; depois por título.
-  out.sort((x, y) => (Number(y.discordant) - Number(x.discordant)) || x.title.localeCompare(y.title))
-  return out
 }
 
 /** Marca a previsão de UMA obra como desatualizada (ex.: sinopse canônica mudou). */

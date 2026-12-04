@@ -282,28 +282,6 @@ export async function setTagInferenceOnCreate(enabled: boolean) {
 }
 
 /**
- * Liga/desliga o arm B (shadow A/B) da Previsão de Interesse na criação
- * (migration 128) — DOBRA o custo do Interesse quando ligado. Persiste em
- * user_settings (singleton). Default false; soma-se à env INTEREST_SHADOW no
- * caminho automático (lib/ai-evaluation/synopsis-quality-runner.ts).
- */
-export async function setInterestShadowOnCreate(enabled: boolean) {
-  const supabase = createAdminClient()
-  const settingsId = await getCurrentUserSettingsId()
-  if (!settingsId) return { error: "user_settings sem linha pro usuário atual (rode a migration 074)" }
-
-  const { error } = await supabase
-    .from("user_settings")
-    .update({ interest_shadow_on_create: enabled })
-    .eq("id", settingsId)
-
-  if (error) return { error: error.message }
-
-  revalidatePath("/curation/settings")
-  return { error: null }
-}
-
-/**
  * Liga/desliga a cascata "Gerar todos os dados" na criação de obras (migration
  * 130). Persiste em user_settings (singleton). Default false (opt-in). Gate lido
  * em server/actions/works.ts (createWork).

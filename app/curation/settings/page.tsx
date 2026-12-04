@@ -43,7 +43,6 @@ import { ReviewSummaryEnabledToggle } from "@/components/settings/review-summary
 import { ReviewDigestEnabledToggle } from "@/components/settings/review-digest-enabled-toggle"
 import { ScoreWeightsAutoToggle } from "@/components/settings/score-weights-auto-toggle"
 import { TagInferenceOnCreateToggle } from "@/components/settings/tag-inference-on-create-toggle"
-import { InterestShadowOnCreateToggle } from "@/components/settings/interest-shadow-on-create-toggle"
 import { GenerateAllOnCreateToggle } from "@/components/settings/generate-all-on-create-toggle"
 import {
   TagConsolidationTool,
@@ -57,7 +56,6 @@ import {
   getSynopsisCanonicalOnCreate,
   getReviewSynthesisToggles,
   getTagInferenceOnCreate,
-  getInterestShadowOnCreate,
   getGenerateAllOnCreate,
 } from "@/server/queries/current-user"
 import {
@@ -494,7 +492,6 @@ async function ItemBody({
         synopsisCanonicalOnCreate,
         tagInferenceOnCreate,
         reviewToggles,
-        interestShadowOnCreate,
         generateAllOnCreate,
         weightsConfigRes,
       ] = await Promise.all([
@@ -502,7 +499,6 @@ async function ItemBody({
         getSynopsisCanonicalOnCreate(),
         getTagInferenceOnCreate(supabase),
         getReviewSynthesisToggles(supabase),
-        getInterestShadowOnCreate(supabase),
         getGenerateAllOnCreate(supabase),
         supabase
           .from("formula_config")
@@ -541,13 +537,6 @@ async function ItemBody({
           <div className="py-4">
             <p className="mb-1.5 text-sm font-semibold text-foreground">Digest de reviews</p>
             <ReviewDigestEnabledToggle initialEnabled={reviewToggles.digestEnabled} />
-          </div>
-          <div className="py-4">
-            <p className="mb-1.5 text-sm font-semibold text-foreground">
-              Previsão de Interesse — shadow A/B{" "}
-              <span className="text-xs font-normal text-muted-foreground">(dev · dobra custo)</span>
-            </p>
-            <InterestShadowOnCreateToggle initialEnabled={interestShadowOnCreate} />
           </div>
           <div className="pt-4">
             <p className="mb-1.5 text-sm font-semibold text-foreground">Pesos automáticos dos atributos</p>

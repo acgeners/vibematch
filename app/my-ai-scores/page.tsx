@@ -20,9 +20,7 @@ import type { ReactNode } from "react"
 import { EvalTabLink } from "@/components/ai-evaluation/eval-tab-link"
 import { StaleRerankPanel } from "@/components/ranking/stale-rerank-panel"
 import { SynopsisPredictPanel } from "@/components/titles/synopsis-predict-panel"
-import { ShadowComparePanel } from "@/components/titles/shadow-compare-panel"
 import { PredictionDiagnosticsPopover } from "@/components/titles/prediction-diagnostics-popover"
-import { isInterestShadowEnabled } from "@/lib/ai-evaluation/compiled-preferences"
 import { getAlignmentQueueWorks, getSynopsisQueueWorks, getSynopsisPredictionVersions, getUntrackedWorks } from "@/server/queries/recommendations"
 import type { AlignmentQueueWork, SynopsisQueueWork, UntrackedWork } from "@/server/queries/recommendations"
 import { UntrackedStatusPanel } from "@/components/ai-evaluation/untracked-status-panel"
@@ -168,13 +166,12 @@ function SynopsisTab({
   return (
     <div className="space-y-4">
       <PaidActionNotice isPaid={isPaid} />
-      {/* Diagnóstico da previsão (confiança/versões/Shadow A/B) fora do topo: pílula
-          discreta que abre um popover. O Shadow é server-only → passado como prop. */}
+      {/* Diagnóstico da previsão (confiança/versões) fora do topo: pílula discreta
+          que abre um popover. */}
       <div className="flex justify-start">
         <PredictionDiagnosticsPopover
           accuracy={accuracy}
           comparison={comparison}
-          shadow={isInterestShadowEnabled() ? <ShadowComparePanel comparison={comparison} /> : null}
         />
       </div>
       <AiEvaluationFilters
