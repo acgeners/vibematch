@@ -84,6 +84,29 @@ export interface CodeProvenance {
   canonical: boolean | null
   override_reason?: string
   git_error?: string
+  /** Só no Fly: a imagem que o Fly diz estar rodando (`FLY_IMAGE_REF`). */
+  image?: string
+}
+
+/**
+ * O que o processo no Fly sabe sobre o próprio build. A imagem não tem `.git` (o `.dockerignore` o
+ * exclui), então o commit só existe se o deploy o passou: `scripts/deploy.sh` manda
+ * `--build-arg GIT_SHA=<origin/main>` e o Dockerfile o grava em `ENV GIT_SHA`. Um `flyctl deploy`
+ * digitado direto não passa nada, e aí `sha` fica `null` — que é a verdade: ninguém sabe o que subiu.
+ */
+export interface FlyBuild {
+  sha: string | null
+  image: string | null
+}
+
+/** Lê o build do ambiente do Fly. SHA fora do formato vira `null` (nunca um texto qualquer no log). */
+export function readFlyBuild(env: Record<string, string | undefined> = process.env): FlyBuild {
+  const sha = (env.GIT_SHA ?? "").trim().toLowerCase()
+  const image = (env.FLY_IMAGE_REF ?? "").trim()
+  return {
+    sha: /^[0-9a-f]{7,40}$/.test(sha) ? sha : null,
+    image: image.length > 0 ? image : null,
+  }
 }
 
 /** A decisão de uma operação sensível contra a nuvem (chamada paga ou recálculo). */
@@ -108,10 +131,12 @@ export function decidePaidCloudCall(input: {
   /** Só é consultada quando a regra entra (fora do Fly + nuvem). */
   git: GitProbe | null
   override: string | null
+  /** Só é consultado no Fly. Não muda a decisão: só diz no log de qual build veio a chamada. */
+  flyBuild?: FlyBuild | null
 }): PaidCallDecision {
   const target = input.localDb ? "local" : "cloud"
   if (input.onFly) {
-    return { allow: true, basis: "fly", provenance: vazio("fly", target) }
+    return { allow: true, basis: "fly", provenance: flyProvenance(target, input.flyBuild) }
   }
   if (input.localDb) {
     return { allow: true, basis: "local_db", provenance: vazio("local", target) }
@@ -146,10 +171,11 @@ export function decideRecalcCloudRun(input: {
   localDb: boolean
   git: GitProbe | null
   override: string | null
+  flyBuild?: FlyBuild | null
 }): CodeGateDecision {
   const target = input.localDb ? "local" : "cloud"
   if (input.onFly) {
-    return { allow: true, basis: "fly", provenance: vazio("fly", target) }
+    return { allow: true, basis: "fly", provenance: flyProvenance(target, input.flyBuild) }
   }
   if (input.localDb) {
     return { allow: true, basis: "local_db", provenance: input.git ? provenanceFromGit(input.git, target) : vazio("local", target) }
@@ -166,6 +192,18 @@ export function decideRecalcCloudRun(input: {
 
 function vazio(runtime: CodeRuntime, target: "cloud" | "local"): CodeProvenance {
   return { runtime, target, sha: null, branch: null, dirty: null, in_origin_main: null, at_origin_main: null, canonical: null }
+}
+
+/**
+ * Proveniência no Fly. `canonical` segue `null` de propósito: o SHA diz o que o `deploy.sh` publicou,
+ * e ele publica `origin/main` daquele instante — não prova que é a ponta de hoje. Quem decide no Fly
+ * continua sendo "produção só recebe `origin/main`", não esta linha.
+ */
+function flyProvenance(target: "cloud" | "local", build: FlyBuild | null | undefined): CodeProvenance {
+  const p = vazio("fly", target)
+  if (build?.sha) p.sha = build.sha
+  if (build?.image) p.image = build.image
+  return p
 }
 
 /** Proveniência de um processo LOCAL a partir da sonda. Git indeterminado ⇒ `canonical: null` (fail closed). */

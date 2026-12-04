@@ -7,8 +7,7 @@ import { modelRejectsSampling } from "./models"
 import { computeCostUsd } from "./pricing"
 import type { UsageTokens } from "./pricing"
 import { getSessionUserId } from "@/server/queries/current-user"
-import { isLocalSupabaseUrl } from "@/lib/db-target"
-import { OVERRIDE_ENV, decidePaidCloudCall, normalizeOverride, probeGit } from "./code-provenance"
+import { PaidCallBlockedError, assertPaidCallAllowed } from "./paid-call-guard"
 import type { CodeProvenance } from "./code-provenance"
 import { classifyAiError } from "@/lib/ai-observability/classify-error"
 import { AI_OPERATIONS } from "@/lib/ai-observability/types"
@@ -218,39 +217,8 @@ function sanitizeParamsForModel(
   return { ...rest, thinking: rest.thinking ?? { type: "disabled" } }
 }
 
-/** Chamada paga recusada pela guarda de código canônico, ANTES do provider (nada foi cobrado). */
-export class PaidCallBlockedError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "PaidCallBlockedError"
-  }
-}
-
-/**
- * Guarda de código canônico (regra e motivo em lib/ai/code-provenance.ts): fora do Fly e com o
- * banco na NUVEM, só paga a partir de checkout limpo contido em `origin/main`, salvo override
- * explícito com motivo. Lança `PaidCallBlockedError`; devolve a proveniência para o log.
- */
-export function assertPaidCallAllowed(): CodeProvenance {
-  const onFly = Boolean(process.env.FLY_APP_NAME)
-  const localDb = isLocalSupabaseUrl()
-  const override = normalizeOverride(process.env[OVERRIDE_ENV])
-  const decision = decidePaidCloudCall({
-    onFly,
-    localDb,
-    git: !onFly && !localDb ? probeGit() : null,
-    override,
-  })
-  if (!decision.allow) throw new PaidCallBlockedError(decision.message)
-  if (decision.basis === "override") {
-    const p = decision.provenance
-    console.warn(
-      `[ai-guard] chamada paga NÃO CANÔNICA liberada por ${OVERRIDE_ENV} ("${p.override_reason}") — ` +
-        `${p.branch ?? "(detached)"} @ ${p.sha?.slice(0, 7) ?? "?"} · dirty=${p.dirty} · at_origin_main=${p.at_origin_main} · in_origin_main=${p.in_origin_main}`,
-    )
-  }
-  return decision.provenance
-}
+// A guarda mora em ./paid-call-guard (vale também para a OpenAI); os nomes seguem exportados daqui.
+export { PaidCallBlockedError, assertPaidCallAllowed }
 
 export async function createLoggedMessage(
   client: Anthropic,

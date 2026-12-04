@@ -7,6 +7,11 @@ import {
 } from "@/lib/ml/embedding-failure"
 import { embedTexts, OpenAIEmbeddingsError } from "@/lib/ml/embeddings"
 
+// Estes casos são sobre o que o cliente faz com a RESPOSTA da OpenAI. A guarda de chamada paga
+// que roda antes do fetch tem teste próprio (tests/unit/ai/guarda-openai-e-versao-no-fly.test.ts);
+// aqui ela liberaria ou recusaria conforme o checkout de quem roda a suíte.
+vi.mock("@/lib/ai/paid-call-guard", () => ({ assertPaidCallAllowed: () => ({}) }))
+
 /**
  * O motivo de uma falha de embedding tem que chegar classificado — e os corpos de
  * erro aqui são os MEDIDOS contra a API em 2026-11-11, não os supostos.

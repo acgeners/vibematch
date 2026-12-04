@@ -1,5 +1,5 @@
 import "server-only"
-import { decideRecalcCloudRun, normalizeOverride, probeGit } from "@/lib/ai/code-provenance"
+import { decideRecalcCloudRun, normalizeOverride, probeGit, readFlyBuild } from "@/lib/ai/code-provenance"
 import type { CodeGateDecision } from "@/lib/ai/code-provenance"
 import { isLocalSupabaseUrl } from "@/lib/db-target"
 
@@ -47,6 +47,8 @@ export type RecalcCodeProvenance = {
   /** Só quando o override foi de fato usado. */
   override_reason?: string
   git_error?: string
+  /** Só no Fly: a imagem em execução (`FLY_IMAGE_REF`). */
+  image?: string
 }
 
 export type RecalcCodeCheck =
@@ -61,6 +63,7 @@ export function checkRecalcCode(): RecalcCodeCheck {
     localDb: isLocalSupabaseUrl(),
     git: onFly ? null : probeGit(),
     override: normalizeOverride(process.env[RECALC_OVERRIDE_ENV]),
+    flyBuild: onFly ? readFlyBuild() : null,
   })
   const provenance = toJobProvenance(decision)
   return decision.allow ? { allow: true, provenance } : { allow: false, message: decision.message, provenance }
@@ -100,5 +103,6 @@ function toJobProvenance(decision: CodeGateDecision): RecalcCodeProvenance {
   }
   if (overrideUsed && p.override_reason) out.override_reason = p.override_reason
   if (p.git_error) out.git_error = p.git_error
+  if (p.image) out.image = p.image
   return out
 }

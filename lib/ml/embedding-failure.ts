@@ -25,6 +25,7 @@ export type EmbeddingFailureKind =
   | "limite_de_ritmo"
   | "rede"
   | "gravacao"
+  | "codigo_nao_canonico"
   | "desconhecido"
 
 /** Um motivo de falha e quantas obras caíram por ele. Serializável (volta da server action). */
@@ -82,6 +83,12 @@ function readErrorFields(err: unknown): OpenAIErrorFields | null {
  */
 export function classifyEmbeddingError(err: unknown): Omit<EmbeddingFailure, "works"> {
   const detail = err instanceof Error ? err.message : String(err)
+
+  // A guarda de chamada paga (lib/ai/paid-call-guard.ts) recusou ANTES do fetch: nada foi cobrado.
+  // Lido pelo NOME, não por `instanceof`, pelo mesmo motivo dos campos abaixo — importar a guarda
+  // levaria código de servidor para o painel.
+  if (err instanceof Error && err.name === "PaidCallBlockedError") return { kind: "codigo_nao_canonico", detail }
+
   const f = readErrorFields(err)
 
   if (f) {
@@ -104,7 +111,12 @@ export function classifyEmbeddingError(err: unknown): Omit<EmbeddingFailure, "wo
  * lotes para aqui em vez de bater na API de novo pra receber a mesma recusa.
  */
 export function isAccountWideFailure(kind: EmbeddingFailureKind): boolean {
-  return kind === "sem_credito" || kind === "chave_recusada" || kind === "chave_ausente"
+  return (
+    kind === "sem_credito" ||
+    kind === "chave_recusada" ||
+    kind === "chave_ausente" ||
+    kind === "codigo_nao_canonico"
+  )
 }
 
 /** O motivo em português, como aparece no aviso. */
@@ -122,6 +134,9 @@ export function describeEmbeddingFailure(f: Pick<EmbeddingFailure, "kind" | "det
       return "não foi possível falar com a OpenAI (rede) — tente de novo"
     case "gravacao":
       return `a gravação no banco falhou: ${f.detail}`
+    case "codigo_nao_canonico":
+      // O texto da guarda já diz o motivo e a saída; nada foi cobrado.
+      return f.detail
     case "desconhecido":
       return f.detail
   }

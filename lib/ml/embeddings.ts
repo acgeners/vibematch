@@ -7,6 +7,8 @@
  * e não repete — ver `isOutOfCredit`.
  */
 
+import "server-only"
+import { assertPaidCallAllowed } from "@/lib/ai/paid-call-guard"
 import { isOutOfCredit } from "@/lib/ml/embedding-failure"
 import type { OpenAIErrorFields } from "@/lib/ml/embedding-failure"
 
@@ -155,6 +157,16 @@ async function callOpenAIBatch(texts: string[]): Promise<EmbeddingBatchResult> {
  */
 export async function embedTexts(texts: string[]): Promise<EmbeddingBatchResult> {
   if (texts.length === 0) return { vectors: [], tokensUsed: 0 }
+
+  // 🔴 A mesma guarda das chamadas à Anthropic, ANTES de qualquer fetch: fora do Fly e contra o
+  // banco da nuvem, só paga código canônico. Até 12/2026 esta era a única chamada paga sem ela.
+  // Lança `PaidCallBlockedError`, que `classifyEmbeddingError` reconhece e trata como motivo que
+  // vale para a conta inteira (o lote para em vez de tentar as obras seguintes).
+  //
+  // ⚠️ O gasto NÃO vai para `ai_api_calls`, de propósito: o saldo da Anthropic em
+  // /curation/ai-usage soma tudo o que está lá desde o último valor informado, e somar a OpenAI
+  // (outra conta, outra fatura) faria o saldo da Anthropic cair por um gasto que não é dela.
+  assertPaidCallAllowed()
 
   const allVectors: number[][] = []
   let totalTokens = 0
