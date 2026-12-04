@@ -207,12 +207,6 @@ export async function getTagInferenceOnCreate(_admin?: AdminClient): Promise<boo
   return (row?.tag_inference_on_create as boolean | undefined) ?? true
 }
 
-// Toggle "shadow A/B da Previsão de Interesse na criação" (migration 128). Default false.
-export async function getInterestShadowOnCreate(_admin?: AdminClient): Promise<boolean> {
-  const row = await getCurrentUserSettingsRow()
-  return (row?.interest_shadow_on_create as boolean | undefined) ?? false
-}
-
 // Toggle "gerar TODOS os dados na criação" (migration 130). Default false (opt-in).
 export async function getGenerateAllOnCreate(_admin?: AdminClient): Promise<boolean> {
   const row = await getCurrentUserSettingsRow()

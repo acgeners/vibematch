@@ -26,8 +26,8 @@ export const E1_SYSTEM_ADDENDUM =
   "Além da sinopse, você recebe um RESUMO AGREGADO DE REVIEWS de leitores (consenso, divergências, traços recorrentes e avisos). Use-o como sinal COMPLEMENTAR ao julgamento — a SINOPSE segue dominante. Se não houver contexto de leitores, ignore esta parte."
 
 /**
- * Item A — tags declaradas do usuário (shadow arm B). Só entra quando `declaredTags`
- * é passado (o arm A não passa). Instrui a pesá-las ACIMA do perfil inferido.
+ * Item A — tags declaradas do usuário (sem uso desde o fim do A/B, 04/12/2026). Só entra quando `declaredTags`
+ * é passado — e nada passa desde que o A/B acabou. Instrui a pesá-las ACIMA do perfil inferido.
  */
 export const DECLARED_TAGS_SYSTEM_ADDENDUM =
   "As TAGS DECLARADAS PELO USUÁRIO (no bloco do perfil) são preferências EXPLÍCITAS — alta convicção; pesam ACIMA dos loved/avoided inferidos do perfil. Tag EVITADA presente na obra puxa a faixa pra BAIXO; tag AMADA presente reforça pra CIMA; quando o mesmo traço também aparece no perfil, convicção MÁXIMA. Ausência de tag declarada NÃO penaliza nem promove."
@@ -137,7 +137,7 @@ ${JSON.stringify(profile, null, 2)}`
   if (compiledPreferences) {
     profileBlock += `\n\n${compiledPreferences.compiledBlock}`
   }
-  // Item A (shadow arm B): tags declaradas anexadas ao bloco cacheado do perfil.
+  // Item A (sem chamador desde o fim do A/B, 04/12/2026): tags declaradas anexadas ao bloco cacheado do perfil.
   const declaredBlock = declaredTags ? formatDeclaredTags(declaredTags) : null
   if (declaredBlock) {
     profileBlock += `\n\n${declaredBlock}`
@@ -194,7 +194,7 @@ export interface PredictSynopsisQualityArgs {
    * system, e a previsão é carimbada com `compiledPreferences.promptVersion` (v4).
    */
   compiledPreferences?: CompiledPreferences | null
-  /** Item A (shadow arm B): tags declaradas do usuário. Ausente ⇒ não injeta. */
+  /** Item A (sem chamador desde o fim do A/B, 04/12/2026): tags declaradas do usuário. Ausente ⇒ não injeta. */
   declaredTags?: DeclaredTagForPrompt[] | null
 }
 
@@ -225,7 +225,7 @@ export async function predictSynopsisQuality(
   // Peça 2: addendum de preferências como bloco de system NÃO cacheado (mesmo
   // padrão do E1_SYSTEM_ADDENDUM), depois do prompt-base cacheado.
   if (compiled) system.push({ type: "text", text: compiled.systemAddendum })
-  // Item A (shadow arm B): addendum de peso das tags declaradas (só quando há).
+  // Item A (sem chamador desde o fim do A/B, 04/12/2026): addendum de peso das tags declaradas (só quando há).
   if (declaredTags && declaredTags.length > 0) {
     system.push({ type: "text", text: DECLARED_TAGS_SYSTEM_ADDENDUM })
   }

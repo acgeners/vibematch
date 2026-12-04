@@ -40,19 +40,15 @@ function Tile({ k, children }: { k: string; children: ReactNode }) {
 
 /**
  * Gatilho discreto (pílula "Confiança: alta") + popover com o diagnóstico da
- * previsão de Interesse — confiança/métricas, comparação de versões e o Shadow
- * A/B (passado como `shadow`, pois é server component). Substitui as faixas fixas
- * que ficavam no topo da aba "Interesse na Obra".
+ * previsão de Interesse — confiança/métricas e comparação de versões. Substitui as
+ * faixas fixas que ficavam no topo da aba "Interesse na Obra".
  */
 export function PredictionDiagnosticsPopover({
   accuracy,
   comparison,
-  shadow,
 }: {
   accuracy: SynopsisPredictionAccuracy
   comparison?: SynopsisVersionComparison | null
-  /** ShadowComparePanel já renderizado (server). `null`/`undefined` = oculto. */
-  shadow?: ReactNode
 }) {
   const { n, meanDelta, mae, exactRate, within1Rate, appliedExcluded } = accuracy
   const level = confidenceOf(mae, n)
@@ -174,9 +170,6 @@ export function PredictionDiagnosticsPopover({
               </div>
             )
           })()}
-
-        {/* Shadow A/B (server component) */}
-        {shadow && <div className="border-t border-border/50 p-3.5">{shadow}</div>}
       </PopoverContent>
     </Popover>
   )
