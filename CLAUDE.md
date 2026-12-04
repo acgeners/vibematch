@@ -5680,8 +5680,7 @@ vence", em silêncio.
 **nada avisa**. Um bloco 🔴 desatualizado é pior que ausência de bloco, porque ele é lido como
 verdade conferida. Ao anotar pendência aqui, escreva a **data** e a **forma de conferir**
 ([[project-conferir-migration-na-nuvem]]) — e apague o aviso no mesmo PR que aplica.
-- `enforceR19AdultContentRule`: raises `adult_content` to ≥ 7.0 if R19 marker detected anywhere in input
-- `enforceExternalContentRatingRule`: raises `adult_content` to a floor from the accepted external sources' content rating (MangaDex `contentRating` / ComicK `content_rating`) — `suggestive`→5, `erotica`→7, `pornographic`→8. Chained with the R19 rule; both are monotonic so the effective floor is the max of whichever triggered.
+- `enforceAdultContentBounds` (via `aplicarLimiteAdulto`, `lib/ai-evaluation/adult-content-apply.ts`): piso/teto de `adult_content` por procedência — tags com `adult_score_tier` e a classificação das fontes externas aceitas (`CONTENT_RATING_BOUNDS`: `suggestive` 5, `erotica` 7, `pornographic` 9 = `EXPLICIT_FLOOR`). Substituiu as antigas regras de R19 e de classificação externa (removidas na v22).
 - ~~`enforceNeutralCoupleDynamicsWhenNoRomance`~~: **removido na v23** (2026-08-09). Forçava `couple_dynamics = 5.0` quando `romance ≤ 3`, partindo de "sem romance, não há dinâmica" — premissa que morreu com a ampliação do critério pra vínculos centrais. Travava **17 das 18** obras sem romance. Quem decide "não aplicável" agora é o prompt, por ausência de VÍNCULO — não de romance. ⚠️ As ~31 justificativas que ele reescreveu seguem no banco (ver `lib/criteria/justification.ts`)
 - `enforceAuditableReviewUsage`: **non-fatal since v20 (2026-06-27)** — generic review citation is accepted ("algumas reviews apontam…"), so it no longer requires/validates specific review IDs (`R1`, `R2`…) nor throws. It only records an informational `reviewAudit` (`required` = "havia reviews no prompt"; `usedReviewIds` = whatever IDs the model happened to cite, often empty with generic citation). `review_usage` is now an OPTIONAL tool/schema field. (Earlier behavior: threw + retried when IDs weren't cited — removed because a citation slip discarded otherwise-valid evals.)
 
@@ -7108,7 +7107,7 @@ que adotar a conveniente ([[gotcha-doc-afirma-correcao-revertida]]).
 
 ## Tests
 
-`npm run test` → **3.758 passando · 1 FALHANDO · +24 pulados em 356 arquivos**; remedido em
+`npm run test` → **suíte inteira passando** (6.540 testes em 565 arquivos em 03/12/2026; o número muda a cada PR). O histórico abaixo foi remedido em
 2026-09-23, depois do fast-forward para `cab6511` (o rollout dos 11, que trouxe **6 arquivos de
 teste**) e do hardening de alvo/diagnóstico (**+1 arquivo**,
 `orchestration/recalc-scores-alvo-explicito`, e +7 casos em `criterios-existem-antes-de-pagar`).
@@ -7133,12 +7132,6 @@ chegou a **3.507 em 335** (a rede dos workflows, **+5 casos e +1 arquivo**,
 336** — deixando a frase dizer "= **334**" ao lado de "336 arquivos" — e o `6a590cb`, ao reescrever
 o bloco, apagou as duas do histórico. É a régua de sempre desta linha em outra forma: reescrever
 de cabeça em vez de acrescentar ao que estava lá. As duas voltaram para o `Antes:` abaixo.
-
-🔴 **A falha é PRÉ-EXISTENTE e foi conferida em worktree LIMPO do HEAD**:
-`tests/unit/ui/hiato-tipo-no-badge.test.ts` → *"o tipo é ignorado quando a publicação não está em
-hiato"* espera `uptodate` e recebe `hiatus`. Reproduz sem nenhuma mudança aplicada ⇒ é defeito
-aberto do `classifyPace`, não regressão. ⚠️ **Não a trate como flakiness** — ela reproduz
-isolada, ao contrário da queda de carga descrita abaixo.
 
 ⚠️ **O `git add -N` mudou DOIS números do CLAUDE.md, e é o mecanismo funcionando:** as varreduras
 derivam de `git ls-files`, então o script novo só entrou nelas depois do índice — e aí
