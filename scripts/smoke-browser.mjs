@@ -36,6 +36,7 @@ import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { MARCA_DO_PROXY, classificarResposta } from "./lib/smoke-respostas.mjs"
 
 const args = process.argv.slice(2)
 const arg = (n) => args.find((a) => a.startsWith(`--${n}=`))?.split("=").slice(1).join("=")
@@ -131,8 +132,10 @@ function pularComAviso(motivo, onde) {
  * | 403 `/api/image-proxy`, ERR_ABORTED | 10 | 10 ← piso de ruído   |
  */
 
-/** Qualquer resposta 5xx. Medido: **zero** em 9 rotas de produção; 1 na quebrada. */
-const STATUS_QUE_REPROVA = (s) => s >= 500
+/**
+ * Qualquer resposta 5xx do APP. Medido: **zero** em 9 rotas de produção; 1 na quebrada. A exceção
+ * é o 5xx que o `/api/image-proxy` marca como falha do site de origem — ver `smoke-respostas.mjs`.
+ */
 
 /**
  * ⚠️ 4xx e `net::ERR_*` são o PISO DE RUÍDO desta aplicação, não saúde: `/api/image-proxy`
@@ -223,7 +226,11 @@ async function abrir(page, rota, r) {
   }
   const onPageError = (e) => js.push(`EXCEÇÃO NÃO TRATADA: ${String(e).split("\n")[0].slice(0, 200)}`)
   const onResponse = (resp) => {
-    if (STATUS_QUE_REPROVA(resp.status())) servidor.push(`${resp.status()} ${new URL(resp.url()).pathname.slice(0, 60)}`)
+    const pathname = new URL(resp.url()).pathname
+    const veredito = classificarResposta({ status: resp.status(), pathname, marca: resp.headers()[MARCA_DO_PROXY] })
+    // O `ruido` não é descartado calado: o navegador loga o recurso que falhou ("Failed to load
+    // resource"), e é por esse console que ele entra na contagem de falhas de recurso.
+    if (veredito === "reprova") servidor.push(`${resp.status()} ${pathname.slice(0, 60)}`)
   }
   page.on("console", onConsole)
   page.on("pageerror", onPageError)

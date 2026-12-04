@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { classificarResposta } from "@/scripts/lib/smoke-respostas.mjs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -138,7 +139,12 @@ describe("o smoke de browser", () => {
     // literalmente lançava na hidratação: o React 19 engole a exceção, cai para render no
     // cliente e nada chega ao `window.onerror`. O que separou os dois estados, medido:
     // resposta 5xx (1 × 0) e esqueleto sobrando depois de hidratar (28 × 0 em 9 rotas sãs).
-    expect(SMOKE, "sumiu a checagem de 5xx, que é o sinal que de fato separou").toMatch(/>= 500/)
+    // O limiar do 5xx mora no classificador (`scripts/lib/smoke-respostas.mjs`, que separa o 5xx do
+    // site de origem das capas): confere-se que o smoke o USA para reprovar e que ele reprova 5xx do app.
+    expect(SMOKE, "sumiu a checagem de 5xx, que é o sinal que de fato separou").toMatch(
+      /classificarResposta\([\s\S]*?\)[\s\S]{0,200}=== "reprova"\) servidor\.push/,
+    )
+    expect(classificarResposta({ status: 500, pathname: "/_next/static/chunks/a.js", marca: null })).toBe("reprova")
     expect(
       SMOKE,
       "sumiu a checagem de esqueleto — é o sinal GERAL, o único que não precisa de número por rota",
