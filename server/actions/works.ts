@@ -532,8 +532,11 @@ async function getArchivedCoverUrls(
 /**
  * Persiste a lista de capas arquivadas do formulário (migration 163).
  *
- * Replace-all, igual a `syncWorkCovers`: o formulário é a fonte da verdade —
- * restaurar uma capa é simplesmente ela sumir desta lista.
+ * O formulário é a fonte da verdade — restaurar uma capa é ela sumir desta lista —, mas a gravação
+ * é por DIFERENÇA, não apaga-e-regrava: só sai do arquivo o que sumiu da lista e só entra o que é
+ * novo. Desde a migration 229 a linha carrega QUEM arquivou (`archived_by`); regravar tudo a cada
+ * salvamento transformaria a capa arquivada pela verificação semanal em "curadoria", e ela nunca
+ * mais voltaria sozinha quando o link voltasse.
  */
 async function syncArchivedCovers(
   supabase: SupabaseAdminClient,
@@ -542,27 +545,35 @@ async function syncArchivedCovers(
 ): Promise<{ error: string | null }> {
   if (archived === undefined) return { error: null }
 
-  const { error: deleteError } = await supabase
+  const { data: existentes, error: readError } = await supabase
     .from("work_cover_archive")
-    .delete()
+    .select("url")
     .eq("work_id", workId)
-  if (deleteError) return { error: `Falha ao limpar capas arquivadas: ${deleteError.message}` }
+  if (readError) return { error: `Falha ao ler capas arquivadas: ${readError.message}` }
+  const jaArquivadas = new Set((existentes ?? []).map((r) => r.url as string))
 
-  if (archived.length === 0) return { error: null }
-
-  // Dedup por URL: o UNIQUE (work_id, url) rejeitaria o INSERT INTEIRO — e as
-  // arquivadas já teriam sido apagadas acima, desarquivando tudo em silêncio.
-  const seen = new Set<string>()
-  const rows: Array<{ work_id: string; url: string; source: string | null }> = []
+  // Dedup por URL: o UNIQUE (work_id, url) rejeitaria o INSERT INTEIRO.
+  const naLista = new Set<string>()
+  const novas: Array<{ work_id: string; url: string; source: string | null }> = []
   for (const entry of archived) {
-    if (!entry.url || seen.has(entry.url)) continue
-    seen.add(entry.url)
-    rows.push({ work_id: workId, url: entry.url, source: entry.source || null })
+    if (!entry.url || naLista.has(entry.url)) continue
+    naLista.add(entry.url)
+    if (!jaArquivadas.has(entry.url)) novas.push({ work_id: workId, url: entry.url, source: entry.source || null })
   }
-  if (rows.length === 0) return { error: null }
 
-  const { error } = await supabase.from("work_cover_archive").insert(rows)
-  if (error) return { error: `Falha ao salvar capas arquivadas: ${error.message}` }
+  const restauradas = [...jaArquivadas].filter((u) => !naLista.has(u))
+  if (restauradas.length > 0) {
+    const { error } = await supabase
+      .from("work_cover_archive")
+      .delete()
+      .eq("work_id", workId)
+      .in("url", restauradas)
+    if (error) return { error: `Falha ao restaurar capas arquivadas: ${error.message}` }
+  }
+  if (novas.length > 0) {
+    const { error } = await supabase.from("work_cover_archive").insert(novas)
+    if (error) return { error: `Falha ao salvar capas arquivadas: ${error.message}` }
+  }
   return { error: null }
 }
 

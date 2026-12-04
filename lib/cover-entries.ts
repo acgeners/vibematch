@@ -9,6 +9,8 @@ export interface CoverEntry {
 export interface ArchivedCoverEntry {
   url: string
   source?: string | null
+  /** Arquivada pela verificação semanal (link morto), não pela curadoria. Só para a tela. */
+  automatic?: boolean
 }
 
 export interface CoverLists {

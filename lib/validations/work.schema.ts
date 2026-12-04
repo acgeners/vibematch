@@ -44,6 +44,9 @@ const coverEntrySchema = z.object({
 const archivedCoverEntrySchema = z.object({
   url: z.string().url(),
   source: z.string().trim().max(80).nullable().optional(),
+  // Só para a tela: arquivada pela verificação semanal (link morto), não pela curadoria. O
+  // servidor não grava isto — a marca mora em `work_cover_archive.archived_by` (migration 229).
+  automatic: z.boolean().optional(),
 })
 
 const synopsisEntrySchema = z.object({

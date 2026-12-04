@@ -1,7 +1,7 @@
 "use client"
 /* eslint-disable @next/next/no-img-element -- ponto único de <img> de capa, com fallback/proxy próprios; next/image não cabe (urls externas variadas + unoptimized) */
 
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { getCoverImageSrc } from "@/lib/image-proxy"
 import { cn } from "@/lib/utils"
 
@@ -47,6 +47,31 @@ export function CoverImage({
   const [idx, setIdx] = useState(0)
   const src = candidates[idx]
 
+  // Avança só se a capa que falhou ainda é a da vez: o `onError` e a checagem do ref abaixo podem
+  // falar da MESMA falha, e avançar duas vezes pularia uma candidata boa.
+  const falhou = useCallback(
+    (srcQueFalhou: string) => setIdx((i) => (candidates[i] === srcQueFalhou ? i + 1 : i)),
+    [candidates],
+  )
+
+  /**
+   * 🔴 A capa que falha ANTES da hidratação não dispara `onError` nenhum. A página chega pronta do
+   * servidor e o navegador já busca a imagem; se ela falha antes de o React assumir o elemento, o
+   * evento passa sem ninguém escutando, e a capa fica quebrada sem cair para a próxima candidata.
+   * Visto em produção em 30/11/2026 na capa grande da página da obra (Anime-Planet, 403): o
+   * `currentSrc` seguia na capa recusada.
+   *
+   * ⚠️ Ao montar, `complete` com `naturalWidth` zero SUGERE esse caso, mas não o prova: uma imagem
+   * `loading="lazy"` ainda fora da tela pode ser reportada assim em alguns navegadores. Por isso não
+   * se avança direto — isso trocaria capas boas fora da tela. Reatribuir o `src` pede a imagem de
+   * novo: quebrada, o erro dispara outra vez, agora com o `onError` escutando; adiada, segue adiada.
+   */
+  const verificarAoMontar = useCallback((img: HTMLImageElement | null) => {
+    if (!img || !img.complete || img.naturalWidth !== 0) return
+    const atual = img.getAttribute("src")
+    if (atual) img.setAttribute("src", atual)
+  }, [])
+
   if (!src) {
     return (
       <div
@@ -71,7 +96,8 @@ export function CoverImage({
       // sem risco de CLS: o espaço já é reservado pelo container/className do caller.
       decoding="async"
       className={className}
-      onError={() => setIdx((i) => i + 1)}
+      ref={verificarAoMontar}
+      onError={() => falhou(src)}
     />
   )
 }

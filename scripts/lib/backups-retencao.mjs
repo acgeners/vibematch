@@ -161,6 +161,20 @@ export const FAMILIAS = [
     env: "FIX_IDS_KEEP",
   },
   {
+    id: "capas-semanal",
+    dono: "capas-semanal.ts",
+    // Um diretório por rodada `--execute` da verificação semanal, com o relatório: o estado ANTES de
+    // gravar (trocas, arquivamentos, restaurações) e as capas mortas da rodada. A rodada seguinte LÊ
+    // estas mortas para confirmar o arquivamento (404 em duas rodadas com 5+ dias entre elas), então
+    // o keep precisa cobrir mais de uma semana. Poucos KB cada.
+    oQueE: "relatório da verificação semanal de capas (estado anterior + mortas da rodada)",
+    casa: (n) => /^capas-semanal-\d{4}/.test(n),
+    exemplo: "capas-semanal-2026-12-07T08-30-00-000Z",
+    copiaLocal: true, // é a única forma de desfazer e o que confirma a rodada seguinte
+    keepPadrao: 8,
+    env: "CAPAS_SEMANAL_KEEP",
+  },
+  {
     id: "repick-cover",
     dono: "repick-dead-covers.ts",
     // Datado, como o `fix-external-ids`: um diretório por execução com o estado ANTERIOR
