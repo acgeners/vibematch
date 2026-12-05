@@ -31,6 +31,9 @@ describe("autorDaNota", () => {
 
   it("credita a curadoria, a auditoria e o limite", () => {
     expect(autorDaNota({ ...base, exibida: 8, source: "ai_edited" })).toBe("curadoria")
+    // A correção com motivo (migration 230) é a mesma autoria: as 76 notas `ai_edited` viraram
+    // `curator_corrected` e não podem perder o crédito "Ajustada por você" na página.
+    expect(autorDaNota({ ...base, exibida: 8, source: "curator_corrected" })).toBe("curadoria")
     expect(autorDaNota({ ...base, exibida: 8, source: "ai_calibrated" })).toBe("auditoria")
     expect(autorDaNota({ ...base, exibida: 8, limiteExplica: true })).toBe("limite")
   })

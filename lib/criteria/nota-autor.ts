@@ -15,7 +15,7 @@
 export type AutorDaNota =
   /** A nota é a que o modelo propôs. */
   | "modelo"
-  /** A curadora trocou o número (`ai_edited`). */
+  /** A curadora trocou o número (`ai_edited` na revisão antiga, `curator_corrected` com motivo). */
   | "curadoria"
   /** A auditoria de calibração reescreveu (`ai_calibrated`). */
   | "auditoria"
@@ -34,6 +34,20 @@ export type AutorDaNota =
    * modelo a produziu para este critério: é cópia do `fantasy_nobility` da obra.
    */
   | "legado"
+
+/**
+ * Origens em que a CURADORIA decidiu o número, contra a sugestão da IA: `ai_edited` (nota mantida
+ * na revisão antiga) e `curator_corrected` (correção com motivo, migration 230).
+ *
+ * 🔴 Dono único: quem pula nota decidida por humano (o texto do limite de `adult_content`, o
+ * realinhamento da faixa citada) pergunta aqui. Com a lista escrita em cada script, a origem nova
+ * entraria só em parte deles, e o resto passaria a reescrever a prosa de uma decisão humana.
+ */
+export const CURATOR_DECIDED_SOURCES: ReadonlySet<string> = new Set(["ai_edited", "curator_corrected"])
+
+export function isCuratorDecidedScore(source: string | null | undefined): boolean {
+  return source != null && CURATOR_DECIDED_SOURCES.has(source)
+}
 
 /** Diferença mínima para dizer que alguém MOVEU a nota (as notas andam de 0,5 em 0,5). */
 const EPSILON = 0.05
@@ -70,7 +84,7 @@ export function autorDaNota(args: {
    * mesmo número que o limite imporia — aconteceu em 2 obras —, nenhum dado distingue quem
    * decidiu, e creditar a máquina por uma decisão dela é o mais caro dos dois erros.
    */
-  if (source === "ai_edited") return "curadoria"
+  if (isCuratorDecidedScore(source)) return "curadoria"
   if (source === "ai_calibrated") return "auditoria"
   if (limiteExplica) return "limite"
 

@@ -31,6 +31,7 @@ import { podar } from "./lib/backups-retencao.mjs"
 // `--heal` inerte reportando "nada a gravar". Ver scripts/lib/funil.mjs.
 import { criarFunil } from "./lib/funil.mjs"
 import { aplicarLimiteAdulto } from "@/lib/ai-evaluation/adult-content-apply"
+import { isCuratorDecidedScore } from "@/lib/criteria/nota-autor"
 import {
   computeAdultContentBounds,
   clampAdultContentScore,
@@ -296,7 +297,7 @@ async function main() {
      * Love* tem a IA em 6,0, o piso em 7,0 e a persistida em 7,0 com `source: ai_edited`. As
      * duas causas dão o mesmo número, e por isso nenhum dado distingue quem decidiu.
      */
-    const editadaPorHumano = row.source === "ai_edited"
+    const editadaPorHumano = isCuratorDecidedScore(row.source)
     if (!editadaPorHumano && evalRow?.id && evalRow.justification && baselineTexto != null) {
       const r = aplicarLimiteAdulto(baselineTexto, evalRow.justification, bounds)
       if (r.justification !== evalRow.justification) {
