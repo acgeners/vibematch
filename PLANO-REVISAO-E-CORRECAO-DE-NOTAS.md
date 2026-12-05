@@ -106,11 +106,16 @@ estava errado.
 
 1. ✅ **Migration 230** (#663): tabela de correções, CHECK ampliado, passivo das 76, e a proteção contra
    sobrescrita é um gatilho no banco (vale para todo escritor de `category_scores`).
-2. **Correção na página da obra** (#664): corrigir e retirar, crédito e motivo na tela.
-3. **Aceite automático**, "Desfazer esta avaliação" e sinais informativos; aposentar a escolha por
-   critério. ⚠️ `review_pending` deixa de ser produzido, e isso toca a fila "IA Atributos", o badge da
-   curadoria (`lib/ai-evaluation/attr-eval-filters.ts`, `decision-queues.ts`) e o gatilho
-   `trg_enforce_work_ai_eval_pending_reality`.
+2. ✅ **Correção na página da obra** (#664, no ar em 05/12): corrigir e retirar, crédito e motivo na
+   tela.
+3. **Aceite automático e "Desfazer esta avaliação"** (#665, migration 231): a avaliação concluída
+   entra inteira por gatilho no banco (nota `manual` não muda; correção vence), `review_pending` vira
+   `done`, e desfazer volta à anterior inteira (sem anterior, a obra fica sem notas da IA). Decisões
+   de 05/12: as 10 obras em `review_pending` são aceitas no deploy; o desfazer aparece também nas 389
+   obras com uma avaliação só. A migration sobe ANTES do código.
+   3b. **Sinais informativos** ("leu menos de 4 reviews úteis", "confiança baixa", "leu bem menos
+   reviews que a anterior") na página e num filtro da curadoria: separados do #665 para ele caber
+   numa revisão.
 4. **Instrumentos:** `gold-mae.ts` e `coherence-audit.ts --tela` passam a ler a sugestão e a conhecer o
    autor novo.
 
