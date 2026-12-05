@@ -1,6 +1,7 @@
 # Revisão e correção das notas da IA — proposta
 
-**Estado:** proposta de 05/12/2026, aguardando decisão da curadora. Nada implementado.
+**Estado:** decidido em 05/12/2026 (as três decisões no fim: sim). **PR 1 no ar** (#663, migration 230
+aplicada na nuvem em 05/12); **PR 2 aberto** (#664); PRs 3 e 4 por fazer.
 **Escopo:** as notas dos atributos (`category_scores`) que a avaliação de IA produz, e o que a curadoria
 pode fazer com elas. Não muda o prompt nem a régua: isso é a frente de qualidade da IA (P1–P5).
 
@@ -94,15 +95,18 @@ estava errado.
   IA no momento, e se está ativa. Retirar não apaga a linha: o histórico é o registro de erros da IA.
 - `category_scores.source` ganha `curator_corrected` (o CHECK `category_scores_source_valid` é lista
   fechada; a última versão está na migration 197).
-- **Passivo:** as 122 notas humanas viram correções ativas com o motivo "registrada antes do motivo
-  obrigatório", para a passada única pós-revisão do prompt não apagá-las em silêncio. A curadora decide,
-  uma a uma, se mantém (escrevendo o motivo) ou retira.
+- **Passivo (feito na migration 230):** as **76** notas `ai_edited` viraram correções ativas de origem
+  `revisao_antiga`, sem mudar valor, para a passada única pós-revisão do prompt não apagá-las em silêncio.
+  A curadora pode retirá-las quando quiser. As **46** `manual` **não** viraram correção: estão em obras
+  sem avaliação da IA em vigor (não há nota da IA a corrigir), e travá-las bloquearia o formulário, que é
+  o único jeito de dar nota a essas obras. Quem as protege é o PR 3: o aceite automático não sobrescreve
+  nota `manual`.
 
 ## Ordem de implementação
 
-1. **Migration** (aplicar na nuvem com OK): tabela de correções, CHECK ampliado, passivo das 122 notas.
-2. **Correção na página da obra**, crédito na tela e proteção contra sobrescrita em todo escritor de
-   `category_scores` (`submitAiReview`, `generateAllWorkData`, `triggerAiEvaluation`, recálculo).
+1. ✅ **Migration 230** (#663): tabela de correções, CHECK ampliado, passivo das 76, e a proteção contra
+   sobrescrita é um gatilho no banco (vale para todo escritor de `category_scores`).
+2. **Correção na página da obra** (#664): corrigir e retirar, crédito e motivo na tela.
 3. **Aceite automático**, "Desfazer esta avaliação" e sinais informativos; aposentar a escolha por
    critério. ⚠️ `review_pending` deixa de ser produzido, e isso toca a fila "IA Atributos", o badge da
    curadoria (`lib/ai-evaluation/attr-eval-filters.ts`, `decision-queues.ts`) e o gatilho
@@ -117,4 +121,5 @@ Custo: US$0. Nenhuma chamada paga.
 1. Aceite automático para todas as avaliações? Recomendado: sim. As discordâncias medidas não seguem nem
    "obra lida" nem os sinais automáticos.
 2. Motivo obrigatório na correção? Recomendado: sim. Sem ele a correção não serve para medir a IA.
-3. As 122 notas humanas antigas viram correções retiráveis? Recomendado: sim.
+3. As notas humanas antigas viram correções retiráveis? Decidido: sim. Na implementação, só as 76
+   `ai_edited` (ver Persistência).
