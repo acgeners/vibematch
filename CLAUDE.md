@@ -278,6 +278,12 @@ virada, não do regime — o regime novo nasceu em 10/08 às 17:43 e ainda não 
 
 ## Desenvolver contra o Supabase LOCAL
 
+🔴 **Desde 04/11/2026 o stack local NÃO EXISTE** (apagado por falta de disco). Tudo nesta seção que
+aponta para `127.0.0.1` falha na conexão até ele ser recriado: os scripts com `.env.analysis`, o
+`contracts`, os `test:db-*` e o `smoke:logado`. Recriar: `supabase start` → `npm run db:pull` →
+`npm run db:analysis-env`. A decisão (recriar ou apontar os de leitura para a nuvem) está no backlog.
+Para rodar um script de LEITURA sem isso, passe só o `.env.local` (alvo nuvem).
+
 ```bash
 supabase start                 # stack local: API 54321, Postgres 54322, Studio 54323
 npm run db:pull                # pg_dump da nuvem → local (DESTRÓI public/bkp do local)
@@ -3842,7 +3848,10 @@ a barra) num JPEG válido, e um `startsWith("image/")` reprovou 2 capas boas na 
 outro lado o Cloudflare devolve 403 com `text/html` — então o status também não basta sozinho.
 
 ⚠️ **Obra sem NENHUMA capa que carregue** o script lista no fim: o fallback não tem o que
-escolher, e é curadoria (capa nova), não código.
+escolher, e é curadoria (capa nova), não código. Capa do Anime-Planet nunca serve de principal: o
+Cloudflare de lá exige um navegador que resolva o desafio, e a imagem passa pelo nosso servidor. A
+saída de 05/12 (as 9 obras): a capa da AniList (`s4.anilist.co`, carrega direto no navegador) ou da
+Comix (`fetchComixById` + `comixCoverUrl`) das fontes já vinculadas.
 
 🔴 **"Não carrega" ≠ link quebrado.** `sondarCapa` (`lib/server/covers/cover-liveness.ts`) tem 4
 estados: `morta` só com 404/410; 403, Cloudflare e 200 com HTML são `bloqueada` (troca a principal,
@@ -5491,6 +5500,8 @@ trabalho. Eram DUAS cópias do mesmo `if`: esta fila e o card de cobertura do Co
 "pendente" enquanto a outra dizia "resolvida". ⚠️ Rejeitado COM id volta pra `gap` de
 propósito: descartar um candidato não nega a obra na fonte.
 
+**Código nosso que diverge da página da Comix (`conferir-links-comix.ts`, "vínculos certos com outro código divergindo") se decide pela API pública da fonte, nunca pelo título:** na AniList, o formato (`ONE_SHOT` × `MANGA`) e o título; no MangaUpdates, ano e título. Em 05/12/2026, das 17: 8 só no MangaDex (duplicatas), 7 com a página da Comix errada (inclusive obras homônimas de anos diferentes) e 2 com o nosso AniList errado (corrigidos com cópia em `Auditoria/codigos-externos-2026-12/`).
+
 **Desde a migration 222 há um 4º estado, `dead`: código vinculado que devolveu 404 (`not_found_external_id = external_id`).** Ele aparece no painel da Comix ("Código não funciona (404)", fora do "Funcionando") e na aba Fontes como "Comix (404)", e pode ser declarado ausente. A marca só vale para o código que deu 404 (colar um novo a desfaz sozinho), indisponível nunca marca, e a prontidão para avaliar não seleciona a coluna, então código morto **não** bloqueia a avaliação. Quem grava é `recordSourceLinkStatus` (`lib/external/link-status.ts`), chamado pela checagem de capítulos, pelo lote de reviews e por `scripts/conferir-links-comix.ts`.
 
 🔴 **O universo de fontes é `SELECTABLE_EXTERNAL_SOURCES`** (derivado da tabela `source`), que
@@ -7116,7 +7127,7 @@ que adotar a conveniente ([[gotcha-doc-afirma-correcao-revertida]]).
 
 ## Tests
 
-`npm run test` → **suíte inteira passando** (6.540 testes em 565 arquivos em 03/12/2026; o número muda a cada PR). O histórico abaixo foi remedido em
+`npm run test` → **suíte inteira passando** (6.629 testes em 582 arquivos em 05/12/2026, 24 pulados; o número muda a cada PR). O histórico abaixo foi remedido em
 2026-09-23, depois do fast-forward para `cab6511` (o rollout dos 11, que trouxe **6 arquivos de
 teste**) e do hardening de alvo/diagnóstico (**+1 arquivo**,
 `orchestration/recalc-scores-alvo-explicito`, e +7 casos em `criterios-existem-antes-de-pagar`).

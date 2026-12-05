@@ -74,7 +74,9 @@ export const DECISION_QUEUES: readonly DecisionQueue[] = [
     // avaliação (paga), não uma revisão.
     unit: { one: "decisão esperando", other: "decisões esperando" },
     title: "Avaliar atributos",
-    description: "obras sem os 9 critérios de IA, ou com avaliação aguardando revisão",
+    // Até a migration 231 incluía "ou com avaliação aguardando revisão"; a avaliação passou a
+    // entrar inteira e esse estado deixou de existir.
+    description: "obras ainda não avaliadas pela IA",
     accent: "violet",
   },
   {
