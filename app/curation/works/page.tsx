@@ -50,6 +50,12 @@ import type { EvalPrep } from "@/lib/ai-evaluation/eval-readiness"
 import { parseAttrEvalFilters } from "@/lib/ai-evaluation/attr-eval-filters"
 import type { AttrEvalFilter } from "@/lib/ai-evaluation/attr-eval-filters"
 import { selectReadyToEvaluate } from "@/lib/ai-evaluation/eval-evidence"
+import {
+  DEFAULT_LOW_CONFIDENCE_THRESHOLD,
+  hasFewReviews,
+  hasLowConfidence,
+  readFewerThanPrevious,
+} from "@/lib/ai-evaluation/eval-signals"
 import { DECISION_QUEUES, decisionHint } from "@/lib/curation/decision-queues"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
 
@@ -57,7 +63,6 @@ export type EvaluationFilter = AttrEvalFilter
 const parseFilters = parseAttrEvalFilters
 // O ponto da aba conta a mesma coisa que o badge da sidebar, e se explica com a mesma frase.
 const CURADORIA_DECISION_QUEUE = DECISION_QUEUES.find((q) => q.key === "curadoria")!
-const DEFAULT_LOW_CONFIDENCE_THRESHOLD = 0.8
 
 interface EligibleWork {
   id: string
@@ -126,6 +131,10 @@ interface LatestEvalRow {
   prompt_version: string | null
   updated_at: string | null
   created_at: string | null
+  /** Reviews úteis que esta avaliação leu (migration 232). `null` = contexto não gravado. */
+  useful_reviews_read: number | null
+  /** As mesmas, da avaliação concluída ANTERIOR — só no mapa completo (`loadLatestEvalsMap`). */
+  previous_useful_reviews_read?: number | null
 }
 
 /**
@@ -151,7 +160,7 @@ async function loadLatestEvalsMap(
     () =>
       supabase
         .from("ai_evaluations")
-        .select("work_id, confidence, model_name, prompt_version, created_at, updated_at")
+        .select("work_id, confidence, model_name, prompt_version, created_at, updated_at, useful_reviews_read")
         .eq("status", "completed"),
     {
       // `created_at` não é único: `id` desempata, senão a paginação não é estável.
@@ -163,9 +172,17 @@ async function loadLatestEvalsMap(
     },
   )
 
+  // A primeira de cada obra é a em vigor; a segunda é a anterior, de que o sinal "leu bem menos
+  // que a anterior" (`eval-signals.ts`) precisa.
   const latest = new Map<string, LatestEvalRow>()
+  const comAnterior = new Set<string>()
   for (const row of data) {
-    if (!latest.has(row.work_id)) latest.set(row.work_id, row)
+    const atual = latest.get(row.work_id)
+    if (!atual) latest.set(row.work_id, { ...row, previous_useful_reviews_read: null })
+    else if (!comAnterior.has(row.work_id)) {
+      atual.previous_useful_reviews_read = row.useful_reviews_read
+      comAnterior.add(row.work_id)
+    }
   }
   return latest
 }
@@ -188,7 +205,7 @@ async function loadLatestEvalsForIds(
   const { data, error } = await chunkedInQuery<LatestEvalRow>(ids, chunkSize, (chunk) =>
     supabase
       .from("ai_evaluations")
-      .select("work_id, confidence, model_name, prompt_version, created_at, updated_at")
+      .select("work_id, confidence, model_name, prompt_version, created_at, updated_at, useful_reviews_read")
       .eq("status", "completed")
       .in("work_id", chunk)
       .order("created_at", { ascending: false })
@@ -237,7 +254,7 @@ async function getEligibleWorks(
   // Carrega o mapa de últimas avaliações uma vez se algum filtro precisar dele.
   // Bem mais rápido que 3 chamadas separadas à view.
   const needsLatestEvals =
-    filters.includes("low-confidence") || filters.includes("outdated-model")
+    filters.includes("low-confidence") || filters.includes("outdated-model") || filters.includes("few-reviews")
   const latestEvalsPromise = needsLatestEvals ? loadLatestEvalsMap(supabase) : null
 
   // Os filtros baseados na última avaliação (low-confidence / outdated-model)
@@ -304,11 +321,29 @@ async function getEligibleWorks(
         const ids = new Set<string>()
         for (const [workId, row] of latest) {
           if (skipped.has(workId)) continue
-          if (row.confidence != null && Number(row.confidence) < lowConfidenceThreshold) {
+          if (hasLowConfidence(row.confidence == null ? null : Number(row.confidence), lowConfidenceThreshold)) {
             ids.add(workId)
           }
         }
         return { filter: "low-confidence" as const, ids }
+      })()
+    )
+  }
+
+  if (filters.includes("few-reviews")) {
+    queries.push(
+      (async () => {
+        // "Leu poucas reviews": a avaliação em vigor leu menos de 4 úteis, ou bem menos que a
+        // anterior. Mesma régua do sinal na página da obra (`eval-signals.ts`).
+        const [latest, skipped] = await Promise.all([latestEvalsPromise!, skippedIdsPromise!])
+        const ids = new Set<string>()
+        for (const [workId, row] of latest) {
+          if (skipped.has(workId)) continue
+          const lidas = row.useful_reviews_read == null ? null : Number(row.useful_reviews_read)
+          const anterior = row.previous_useful_reviews_read == null ? null : Number(row.previous_useful_reviews_read)
+          if (hasFewReviews(lidas) || readFewerThanPrevious(lidas, anterior)) ids.add(workId)
+        }
+        return { filter: "few-reviews" as const, ids }
       })()
     )
   }

@@ -848,6 +848,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
           // "Prontas para avaliar" é um recorte de "Sem avaliação": o mesmo chip.
           const isPending = work.matchedFilters?.some((f) => f === "pending" || f === "ready")
           const isLowConf = work.matchedFilters?.includes("low-confidence")
+          const isFewReviews = work.matchedFilters?.includes("few-reviews")
           const isOutdatedModel = work.matchedFilters?.includes("outdated-model")
           const isOutdatedReviews = work.matchedFilters?.includes("outdated-reviews")
 
@@ -872,7 +873,11 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
               // card — e a versão que sobrasse num futuro ajuste seria sorte, não escolha.
               : isLowConf
                 ? { label: "Confiança baixa", tone: "amber" }
-                : isPending
+                // Mesmo tom do "Confiança baixa": os dois falam da evidência da avaliação (a paleta
+                // do card ainda não segue a régua de estado — pendência registrada no CLAUDE.md).
+                : isFewReviews
+                  ? { label: "Leu poucas reviews", tone: "amber" }
+                  : isPending
                   ? { label: "Nunca avaliada pela IA", tone: "slate" }
                   : null
 

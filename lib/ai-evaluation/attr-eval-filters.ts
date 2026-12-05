@@ -22,6 +22,9 @@ export const ATTR_EVAL_FILTERS = [
   // obra recém-lançada entra em `pending` e só passa para cá quando o lote de reviews a encorpa.
   "ready",
   "low-confidence",
+  // "Leu poucas reviews": a avaliação em vigor leu menos de 4 úteis, ou bem menos que a anterior
+  // (`eval-signals.ts`, PR 3b). Fora do padrão: é recorte de investigação, não fila de trabalho.
+  "few-reviews",
   "outdated-model",
   "outdated-reviews",
 ] as const
