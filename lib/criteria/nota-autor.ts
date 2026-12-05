@@ -90,3 +90,27 @@ export function autorDaNota(args: {
 
   return "orfa"
 }
+
+/**
+ * A nota DA IA de um critério do catálogo, para medir a IA (PLANO-REVISAO-E-CORRECAO-DE-NOTAS.md,
+ * seção 3: "qualidade da IA lê a sugestão").
+ *
+ * 🔴 `category_scores` mistura autores desde a migration 230: a correção da curadoria vence a
+ * sugestão. Medir a IA por ela faria toda correção MELHORAR a IA — o instrumento creditando ao
+ * modelo o acerto da curadora. Então:
+ *  · decidida pela curadoria (`isCuratorDecidedScore`) → a sugestão da avaliação vinculada;
+ *  · `manual` → não há nota da IA (`null`);
+ *  · o resto → a nota do catálogo, que é a da IA (com o limite de `adult_content` já aplicado).
+ */
+export function notaDaIa(
+  linha: { score: number | string | null; source: string | null | undefined; ai_evaluation_id: string | null; criterion_slug: string },
+  sugestao: (avaliacaoId: string, slug: string) => number | null | undefined,
+): number | null {
+  if (linha.source === "manual") return null
+  if (isCuratorDecidedScore(linha.source)) {
+    if (!linha.ai_evaluation_id) return null
+    const s = sugestao(linha.ai_evaluation_id, linha.criterion_slug)
+    return s == null ? null : Number(s)
+  }
+  return linha.score == null || linha.score === "" ? null : Number(linha.score)
+}

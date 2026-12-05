@@ -1,6 +1,10 @@
 /**
  * Acurácia do prompt de avaliação contra o GOLD SET — a régua certa.
  *
+ * A referência ao lado do prompt testado é a SUGESTÃO da IA em vigor (desde 05/12/2026), não
+ * `category_scores`: lá a correção da curadoria vence a sugestão (migration 230), e o gold mede
+ * exatamente o julgamento dela. No JSON de saída a coluna se chama `iaEmVigor` (era `catalogo`).
+ *
  * O gold (`.gold/gold-FILLED.csv`) são 29 obras que a curadora leu e avaliou nos 9
  * critérios **às cegas**, sem ver a nota da IA (construído em 2026-07-28/29). Ele mede
  * ACURÁCIA (distância até o julgamento humano). Não confundir com o piloto
@@ -156,13 +160,29 @@ async function carregar(workId: string) {
   }
 }
 
-async function notasCatalogo(ids: string[]) {
+/**
+ * A referência: o que a IA EM VIGOR sugeriu para cada obra (a avaliação concluída mais recente).
+ *
+ * 🔴 Não é `category_scores`. Desde a migration 230 a correção da curadoria vence a sugestão ali,
+ * e a referência passaria a carregar o julgamento dela — exatamente o que o gold mede. Toda
+ * correção deixaria a "IA em vigor" artificialmente perto do gold, e o prompt novo pareceria pior.
+ * A desfeita (231) não conta: só `completed`.
+ */
+async function sugestaoEmVigor(ids: string[]) {
   const out = new Map<string, Record<string, number>>()
-  const { data } = await supabase.from("category_scores").select("work_id, criterion_slug, score").in("work_id", ids)
-  for (const r of (data ?? []) as Array<{ work_id: string; criterion_slug: string; score: string }>) {
-    const rec = out.get(r.work_id) ?? {}
-    rec[r.criterion_slug] = Number(r.score)
-    out.set(r.work_id, rec)
+  const { data, error } = await supabase
+    .from("ai_evaluations")
+    .select("id, work_id, created_at, ai_evaluation_scores(criterion_slug, suggested_score)")
+    .in("work_id", ids)
+    .eq("status", "completed")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+  if (error) throw new Error(`ai_evaluations: ${error.message}`)
+  for (const ev of (data ?? []) as Array<{ work_id: string; ai_evaluation_scores?: Array<{ criterion_slug: string; suggested_score: number | string | null }> }>) {
+    if (out.has(ev.work_id)) continue // a primeira de cada obra é a em vigor
+    const rec: Record<string, number> = {}
+    for (const s of ev.ai_evaluation_scores ?? []) if (s.suggested_score != null) rec[s.criterion_slug] = Number(s.suggested_score)
+    out.set(ev.work_id, rec)
   }
   return out
 }
@@ -176,7 +196,7 @@ async function custoDesde(iso: string) {
 
 // ── MAE ────────────────────────────────────────────────────────────────────────
 
-interface Amostra { gold: number; catalogo?: number; v: number }
+interface Amostra { gold: number; emVigor?: number; v: number }
 
 function mae(pares: Array<{ ref: number; est: number | undefined }>) {
   const v = pares.filter((p) => p.est != null)
@@ -187,7 +207,7 @@ function pad(s: string, n: number) { return s.length >= n ? s : s + " ".repeat(n
 
 function relatorio(dados: Map<string, Amostra[]>) {
   console.log(`\n${"=".repeat(84)}\nMAE POR CRITÉRIO — contra o gold (menor = mais perto do seu julgamento)\n${"=".repeat(84)}`)
-  console.log(pad("critério", 20) + pad("peso", 8) + pad("catálogo", 11) + pad(PROMPT_VERSION, 11) + "veredito")
+  console.log(pad("critério", 20) + pad("peso", 8) + pad("IA em vigor", 13) + pad(PROMPT_VERSION, 11) + "veredito")
 
   let somaCat = 0, somaV = 0, n = 0
   let pondCat = 0, pondV = 0, pesoTotal = 0
@@ -195,7 +215,7 @@ function relatorio(dados: Map<string, Amostra[]>) {
   for (const slug of CRITERION_SLUGS) {
     const arr = dados.get(slug) ?? []
     if (!arr.length) continue
-    const mCat = mae(arr.map((a) => ({ ref: a.gold, est: a.catalogo })))
+    const mCat = mae(arr.map((a) => ({ ref: a.gold, est: a.emVigor })))
     const mV = mae(arr.map((a) => ({ ref: a.gold, est: a.v })))
     const p = PESO[slug] ?? 0
     if (!Number.isNaN(mCat)) { somaCat += mCat; pondCat += mCat * p }
@@ -203,17 +223,17 @@ function relatorio(dados: Map<string, Amostra[]>) {
     pesoTotal += p; n++
     const d = mV - mCat
     const verd = Math.abs(d) < 0.05 ? "empate" : d < 0 ? `MELHOROU ${Math.abs(d).toFixed(2)}` : `piorou ${d.toFixed(2)}`
-    console.log(pad(slug, 20) + pad(`${(p * 100).toFixed(1)}%`, 8) + pad(mCat.toFixed(2), 11) + pad(mV.toFixed(2), 11) + verd)
+    console.log(pad(slug, 20) + pad(`${(p * 100).toFixed(1)}%`, 8) + pad(mCat.toFixed(2), 13) + pad(mV.toFixed(2), 11) + verd)
   }
 
   const geralCat = somaCat / n, geralV = somaV / n
   const wCat = pondCat / pesoTotal, wV = pondV / pesoTotal
   console.log(`\n${"-".repeat(84)}`)
-  console.log(pad("MAE GERAL", 28) + pad(geralCat.toFixed(2), 11) + pad(geralV.toFixed(2), 11) +
-    (geralV < geralCat ? `✅ ${PROMPT_VERSION} mais perto` : `❌ catálogo mais perto`))
-  console.log(pad("MAE PONDERADO (produto)", 28) + pad(wCat.toFixed(2), 11) + pad(wV.toFixed(2), 11) +
-    (wV < wCat ? `✅ ${PROMPT_VERSION} mais perto` : `❌ catálogo mais perto`))
-  console.log(`\nbaseline de 2026-07-29 nas mesmas obras: catálogo 0.77 geral / 0.64 ponderado`)
+  console.log(pad("MAE GERAL", 28) + pad(geralCat.toFixed(2), 13) + pad(geralV.toFixed(2), 11) +
+    (geralV < geralCat ? `✅ ${PROMPT_VERSION} mais perto` : `❌ IA em vigor mais perto`))
+  console.log(pad("MAE PONDERADO (produto)", 28) + pad(wCat.toFixed(2), 13) + pad(wV.toFixed(2), 11) +
+    (wV < wCat ? `✅ ${PROMPT_VERSION} mais perto` : `❌ IA em vigor mais perto`))
+  console.log(`\nbaseline de 2026-07-29 nas mesmas obras (medido sobre category_scores): catálogo 0.77 geral / 0.64 ponderado`)
   console.log(`(v24-pesada 0.82 · v23 0.87 · v24-cirúrgica 0.89 — nenhuma bateu o catálogo)`)
 }
 
@@ -234,7 +254,7 @@ async function main() {
   }
 
   const inicio = new Date().toISOString()
-  const catalogo = await notasCatalogo(gold.map((g) => g.workId))
+  const emVigor = await sugestaoEmVigor(gold.map((g) => g.workId))
   const dados = new Map<string, Amostra[]>()
   const bruto: unknown[] = []
 
@@ -257,19 +277,19 @@ async function main() {
       const novo: Record<string, number> = {}
       const justs: Record<string, string> = {}
       for (const s of resp.scores) { novo[s.criterionSlug] = s.suggestedScore; justs[s.criterionSlug] = s.justification }
-      const cat = catalogo.get(g.workId) ?? {}
+      const cat = emVigor.get(g.workId) ?? {}
       let erroV = 0, erroC = 0, cnt = 0
       for (const slug of CRITERION_SLUGS) {
         if (g.gold[slug] == null || novo[slug] == null) continue
         const arr = dados.get(slug) ?? []
-        arr.push({ gold: g.gold[slug], catalogo: cat[slug], v: novo[slug] })
+        arr.push({ gold: g.gold[slug], emVigor: cat[slug], v: novo[slug] })
         dados.set(slug, arr)
         erroV += Math.abs(novo[slug] - g.gold[slug])
         if (cat[slug] != null) { erroC += Math.abs(cat[slug] - g.gold[slug]); cnt++ }
       }
       const nSlugs = CRITERION_SLUGS.filter((s) => g.gold[s] != null && novo[s] != null).length
-      console.log(`  ✓ MAE desta obra — catálogo ${cnt ? (erroC / cnt).toFixed(2) : "—"} · ${PROMPT_VERSION} ${(erroV / nSlugs).toFixed(2)}`)
-      bruto.push({ workId: g.workId, titulo: g.titulo, gold: g.gold, catalogo: cat, novo, justificativas: justs })
+      console.log(`  ✓ MAE desta obra — IA em vigor ${cnt ? (erroC / cnt).toFixed(2) : "—"} · ${PROMPT_VERSION} ${(erroV / nSlugs).toFixed(2)}`)
+      bruto.push({ workId: g.workId, titulo: g.titulo, gold: g.gold, iaEmVigor: cat, novo, justificativas: justs })
     } catch (err) {
       console.error(`  ✗ ${err instanceof Error ? err.message : String(err)}`)
     }

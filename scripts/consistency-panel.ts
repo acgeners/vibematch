@@ -57,6 +57,7 @@
 import { createClient } from "@supabase/supabase-js"
 import { CRITERION_SLUGS } from "@/types/domain"
 import { bandForScore } from "@/lib/criteria/justification"
+import { isCuratorDecidedScore, notaDaIa } from "@/lib/criteria/nota-autor"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -244,15 +245,30 @@ async function main() {
     : undefined
 
   // ── 1. DISPERSÃO ────────────────────────────────────────────────────────────
-  // As notas VIGENTES (category_scores), não as sugeridas: são elas que governam o
-  // /ranking, os limiares min_/max_ e as features do Ridge.
-  const vigentes = await todas<{ criterion_slug: string; score: number }>(
+  // As notas do catálogo (category_scores): são elas que governam o /ranking, os limiares
+  // min_/max_ e as features do Ridge. MAS só a parte da IA: desde a migration 230 a correção da
+  // curadoria vence a sugestão, e medir a IA por ela faria a correção "melhorar" o modelo. A
+  // nota corrigida entra pela sugestão da avaliação vinculada, e a manual fica fora (`notaDaIa`).
+  const vigentes = await todas<{ criterion_slug: string; score: number; source: string | null; ai_evaluation_id: string | null }>(
     "category_scores",
-    "criterion_slug, score",
+    "criterion_slug, score, source, ai_evaluation_id",
   )
+  const sugeridas = await todas<{ ai_evaluation_id: string; criterion_slug: string; suggested_score: number | null }>(
+    "ai_evaluation_scores",
+    "ai_evaluation_id, criterion_slug, suggested_score",
+  )
+  const sugestaoPor = new Map(sugeridas.map((s) => [`${s.ai_evaluation_id}|${s.criterion_slug}`, s.suggested_score]))
+  const doCatalogo = vigentes.map((r) => ({
+    criterion_slug: r.criterion_slug,
+    nota: notaDaIa(r, (avaliacao, slug) => sugestaoPor.get(`${avaliacao}|${slug}`)),
+  }))
+  const foraManual = vigentes.filter((r) => r.source === "manual").length
+  const pelaSugestao = vigentes.filter((r) => isCuratorDecidedScore(r.source)).length
   const dispersao: Retrato["dispersao"] = {}
   for (const slug of CRITERION_SLUGS) {
-    const notas = vigentes.filter((r) => r.criterion_slug === slug).map((r) => Number(r.score))
+    const notas = doCatalogo
+      .filter((r) => r.criterion_slug === slug && r.nota != null)
+      .map((r) => r.nota as number)
     if (!notas.length) continue
     const faixas: Record<string, number> = {}
     for (const n of notas) faixas[bandForScore(n)] = (faixas[bandForScore(n)] ?? 0) + 1
@@ -297,10 +313,6 @@ async function main() {
   // 🔴 A comparação SEM controle mistura réguas diferentes e mede a deriva do prompt, não a
   // do modelo. A diferença entre as duas linhas é o tamanho do problema que este painel existe
   // para acompanhar: medido em 2026-08-10, 0,987 → 0,317 (68% vinha da mistura).
-  const sugeridas = await todas<{ ai_evaluation_id: string; criterion_slug: string; suggested_score: number | null }>(
-    "ai_evaluation_scores",
-    "ai_evaluation_id, criterion_slug, suggested_score",
-  )
   const semControle = new Map<string, number[]>()
   const comControle = new Map<string, number[]>()
   for (const s of sugeridas) {
@@ -352,7 +364,8 @@ async function main() {
 
   console.log("\n══ PAINEL DE CONSISTÊNCIA ══" + (base ? `  (baseline: ${path.basename(baselinePath!)} de ${base.gerado_em.slice(0, 10)})` : ""))
 
-  console.log("\n1. DISPERSÃO — notas vigentes, por critério (ordenado por σ)")
+  console.log("\n1. DISPERSÃO — notas da IA no catálogo, por critério (ordenado por σ)")
+  console.log(`   (${pelaSugestao} corrigida(s) pela curadoria entram pela sugestão da IA; ${foraManual} manual(is) ficam fora)`)
   console.log("   ⚠️ o ⚠ marca faixa dominante ≥70%: convenção de LEITURA deste painel, não régua do domínio")
   const bandas = [...new Set(Object.values(dispersao).flatMap((d) => Object.keys(d.faixas)))].sort()
   console.log(`   ${"critério".padEnd(18)}${"n".padStart(5)}${"σ".padStart(8)}${"".padEnd(9)}${bandas.map((b) => b.padStart(7)).join("")}   dominante`)
