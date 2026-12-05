@@ -62,7 +62,10 @@ export async function GET(request: NextRequest) {
 
   if (!upstream.ok) {
     recordCoverHostResult(host, false)
-    await upstream.body?.cancel().catch(() => {})
+    // 🔴 NÃO mexa no corpo da resposta de erro (nem `await upstream.body?.cancel()`). Com o cache
+    // de `fetch` do Next (`next.revalidate`), o corpo é uma das pontas de um `tee`, e cancelar uma
+    // ponta só termina quando a outra termina: em 04/12/2026 isso deixou a capa bloqueada do
+    // Anime-Planet presa por mais de 70 s em produção, em vez de responder 403 na hora.
     // 4xx é o caso comum (Cloudflare recusando, capa removida) e não vai para o log; 5xx é o site
     // de origem com problema, e é raro o bastante para registrar.
     if (upstream.status >= 500) console.error(`[image-proxy] site de origem respondeu ${upstream.status} host=${host}`)

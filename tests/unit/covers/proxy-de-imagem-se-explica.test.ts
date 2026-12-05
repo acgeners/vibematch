@@ -48,6 +48,20 @@ describe("a rota do proxy", () => {
     expect(f).toHaveBeenCalledTimes(1)
   })
 
+  it("🔴 403 do site responde NA HORA, mesmo com o corpo da origem que nunca termina", async () => {
+    // O corpo da origem num `tee` (o cache de fetch do Next): cancelar só termina quando a outra
+    // ponta termina. Em 04/12/2026, esperar esse cancelamento prendeu a resposta por 70 s+.
+    const nuncaTermina = new ReadableStream({ start() {} })
+    const [pontaDaRota] = nuncaTermina.tee()
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(pontaDaRota, { status: 403 }))
+    const r = await Promise.race([
+      pedir(),
+      new Promise<"travou">((ok) => setTimeout(() => ok("travou"), 1000)),
+    ])
+    expect(r).not.toBe("travou")
+    expect((r as Response).status).toBe(403)
+  })
+
   it("403 do site (o caso comum) ⇒ marcado e SEM log", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("x", { status: 403 }))
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
