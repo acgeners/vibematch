@@ -6128,6 +6128,10 @@ gatilho `trg_category_scores_correcao` força o valor da correção ativa em TOD
 ativa. Retirar exige `retired_to_score`, a nota da IA depois dos limites, calculada pelo app. Quem
 pula nota decidida por humano pergunta a `isCuratorDecidedScore` (`lib/criteria/nota-autor.ts`).
 Plano: `PLANO-REVISAO-E-CORRECAO-DE-NOTAS.md`.
+🔴 **Instrumento que mede a IA lê a SUGESTÃO, nunca `category_scores` cru:** a correção venceria a
+sugestão e o instrumento creditaria ao modelo o acerto da curadora. `gold-mae.ts` compara com a
+sugestão da avaliação em vigor; o painel de consistência passa a nota por `notaDaIa` (a corrigida
+entra pela sugestão, a manual fica fora). Teste: `nota-da-ia.test.ts`.
 A tela é o "Corrigir a nota" de cada critério em "Notas por critério" (só curadoria), e as duas
 actions moram em `server/actions/criterion-corrections.ts`; a régua (motivo, grade, limite de
 Conteúdo Adulto, obra mixed) é `lib/criteria/correction.ts`, a mesma na tela e na action. A sugestão

@@ -147,7 +147,8 @@ function pad(s: string, n: number) { return s.length >= n ? s : s + " ".repeat(n
  * A régua aqui não é "prosa bate com nota" — é **"dá para saber QUEM decidiu?"**:
  *
  *  · faixa citada = faixa da nota exibida                     → coerente
- *  · diverge, mas `ai_edited`/`ai_calibrated`                 → a página credita (ok)
+ *  · diverge, mas a curadoria decidiu (`curator_corrected`, ou `ai_edited` antes da 230)
+ *    ou a auditoria (`ai_calibrated`)                          → a página credita (ok)
  *  · diverge, e o limite explica EXATAMENTE a nota            → a página credita (ok)
  *  · diverge e ninguém assume                                 → **defeito**
  *
@@ -281,7 +282,7 @@ AUDITORIA DA TELA — a ficha diz QUEM decidiu a nota?
 ${"=".repeat(96)}`)
   console.log(`atributos com faixa citada: ${itens.length - semFaixa} (sem faixa: ${semFaixa})`)
   console.log(`  coerentes (prosa = faixa da nota exibida): ${coerentes}`)
-  console.log(`  diverge, creditado "Ajustada por você":    ${creditadoHumano}`)
+  console.log(`  diverge, creditado "Corrigida pela curadoria": ${creditadoHumano}`)
   console.log(`  diverge, creditado "pela auditoria":       ${creditadoAuditoria}`)
   console.log(`  diverge, creditado "pelo limite":          ${creditadoLimite}`)
   console.log(`  herdado do critério combinado (seed):      ${creditadoLegado}`)

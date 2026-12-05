@@ -86,8 +86,8 @@ estava errado.
 - **Risco que sobra:** a curadora tende a corrigir obras que conhece, e o modelo da Nota Prevista aprende
   com as obras que ela leu. Com ~4 correções por mês o efeito é desprezível; medir (MAE da Nota Prevista
   com e sem as correções) quando passar de ~50.
-- ⚠️ `scripts/gold-mae.ts` hoje compara com `category_scores`. Ao atualizá-lo (P5), passar a ler a
-  sugestão, senão as correções inflam o resultado da IA.
+- ✅ `scripts/gold-mae.ts` compara com a sugestão da IA em vigor desde o PR 4 (era `category_scores`, onde
+  as correções inflariam o resultado da IA).
 
 ### 4. Persistência
 
@@ -113,11 +113,13 @@ estava errado.
    `done`, e desfazer volta à anterior inteira (sem anterior, a obra fica sem notas da IA). Decisões
    de 05/12: as 10 obras em `review_pending` são aceitas no deploy; o desfazer aparece também nas 389
    obras com uma avaliação só. A migration sobe ANTES do código.
-   3b. **Sinais informativos** ("leu menos de 4 reviews úteis", "confiança baixa", "leu bem menos
-   reviews que a anterior") na página e num filtro da curadoria: separados do #665 para ele caber
-   numa revisão.
-4. **Instrumentos:** `gold-mae.ts` e `coherence-audit.ts --tela` passam a ler a sugestão e a conhecer o
-   autor novo.
+   3b. ✅ **Sinais informativos** (#666, migration 232, no ar em 05/12): "leu poucas reviews" (menos
+   de 4 úteis), "leu bem menos que a anterior" e "confiança baixa", no bloco da avaliação da página
+   da obra e no filtro "Leu poucas reviews" de `/curation/works`. Informam, não bloqueiam.
+4. ✅ **Instrumentos** (PR 4): `gold-mae.ts` compara com a sugestão da IA em vigor (não com
+   `category_scores`); o painel de consistência mede a dispersão pela nota da IA (`notaDaIa`: a
+   corrigida entra pela sugestão, a manual fica fora); `coherence-audit --tela` chama o crédito de
+   "Corrigida pela curadoria", como a tela.
 
 Custo: US$0. Nenhuma chamada paga.
 
