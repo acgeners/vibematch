@@ -1,7 +1,9 @@
 # Revisão e correção das notas da IA — proposta
 
-**Estado:** decidido em 05/12/2026 (as três decisões no fim: sim). **PR 1 no ar** (#663, migration 230
-aplicada na nuvem em 05/12); **PR 2 aberto** (#664); PRs 3 e 4 por fazer.
+**Estado:** decidido e **CONCLUÍDO em 05/12/2026** (as três decisões no fim: sim). No ar: #663 (migration
+230, correção com motivo), #664 (tela de corrigir), #665 (migration 231, avaliação inteira e "Desfazer"),
+#666 (migration 232, sinais da avaliação) e #667 (instrumentos leem a sugestão). O texto abaixo é a
+proposta como foi aprovada; o estado de cada parte está em "Ordem de implementação".
 **Escopo:** as notas dos atributos (`category_scores`) que a avaliação de IA produz, e o que a curadoria
 pode fazer com elas. Não muda o prompt nem a régua: isso é a frente de qualidade da IA (P1–P5).
 
