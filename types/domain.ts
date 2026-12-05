@@ -87,6 +87,13 @@ export const SCORE_SOURCES = [
    * de verdade. Ver `fantasy_real_count` em `calibration_history`.
    */
   "legacy_split_copy",
+  /**
+   * Corrigida pela curadoria (migration 230): a nota vem da correção ativa em
+   * `criterion_corrections`, com motivo. O banco força esse valor em toda escrita
+   * (`trg_category_scores_correcao`) e recusa esta origem sem correção ativa — só se grava
+   * criando ou retirando a correção, nunca escrevendo `category_scores` direto.
+   */
+  "curator_corrected",
 ] as const
 export type ScoreSource = (typeof SCORE_SOURCES)[number]
 

@@ -17,9 +17,9 @@ export interface CategoryScoreWithSource {
   source: ScoreSource
 }
 
-// Só corrigimos valores que de fato vieram da IA. `manual` e `ai_edited`
-// são âncoras do usuário (espelha LOCKED_SOURCES em server/actions/calibration.ts,
-// que não é importável daqui por ser um arquivo "use server"). `imported`
+// Só corrigimos valores que de fato vieram da IA. `manual`, `ai_edited` e
+// `curator_corrected` (migration 230) são âncoras humanas: a lista é POSITIVA de propósito,
+// então origem nova fica fora do viés até alguém decidir o contrário. `imported`
 // também fica de fora: não é estimativa da IA, então subtrair o viés da IA
 // não faz sentido conceitual.
 export const BIAS_APPLICABLE_SOURCES: ReadonlySet<ScoreSource> = new Set<ScoreSource>([

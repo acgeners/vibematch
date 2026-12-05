@@ -1948,13 +1948,16 @@ export async function updateWork(id: string, values: WorkFormValues, aiMeta?: Cr
     const hasNewAi = aiEvaluationId != null && Boolean(aiJustifications[slug]?.trim())
     const prev = existingByCriterion.get(slug)
     const prevSource = prev?.source ?? null
-    const wasAi = prevSource === "ai_accepted" || prevSource === "ai_edited"
+    // `curator_corrected` conta como nota de origem IA: sem isto o formulário apagaria a ligação
+    // dela com a avaliação (`ai_evaluation_id`). O valor e a origem quem decide é o banco: com
+    // correção ativa, `trg_category_scores_correcao` (migration 230) força a correção.
+    const wasAi = prevSource === "ai_accepted" || prevSource === "ai_edited" || prevSource === "curator_corrected"
     const sameValue = prev != null && Number(prev.score) === numericScore
-    const source: "manual" | "ai_accepted" | "ai_edited" = wasAi
+    const source: "manual" | "ai_accepted" | "ai_edited" | "curator_corrected" = wasAi
       ? hasNewAi
         ? "ai_accepted"
         : sameValue
-          ? (prevSource as "ai_accepted" | "ai_edited")
+          ? (prevSource as "ai_accepted" | "ai_edited" | "curator_corrected")
           : "ai_edited"
       : hasNewAi
         ? "ai_accepted"

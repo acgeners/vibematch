@@ -33,6 +33,7 @@
 import { createClient } from "@supabase/supabase-js"
 import { realinharFaixaCitada } from "@/lib/ai-evaluation/service"
 import { bandForScore } from "@/lib/criteria/justification"
+import { isCuratorDecidedScore } from "@/lib/criteria/nota-autor"
 import { criarFunil } from "./lib/funil.mjs"
 
 const EXECUTE = process.argv.includes("--execute")
@@ -84,7 +85,7 @@ async function carregar(): Promise<Linha[]> {
 function classificar(l: Linha): { acao: "limite" | "desconhecida" | "pular"; motivo: string } {
   const citada = l.just.match(/Faixa\s+(\d+-\d+)/i)?.[1]
   if (!citada || citada === bandForScore(l.nota)) return { acao: "pular", motivo: "coerente ou sem faixa citada" }
-  if (l.source === "ai_edited") return { acao: "pular", motivo: "nota editada por humano" }
+  if (isCuratorDecidedScore(l.source)) return { acao: "pular", motivo: "nota decidida pela curadoria" }
   const prosaAbaixo = Number(citada.split("-")[0]) < Number(bandForScore(l.nota).split("-")[0])
   if (l.slug === "adult_content" && PISOS.has(l.nota) && prosaAbaixo) {
     return { acao: "limite", motivo: "nota exata num piso, prosa abaixo" }

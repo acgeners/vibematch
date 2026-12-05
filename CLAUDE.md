@@ -6129,6 +6129,14 @@ já vinha no payload — custo zero.
 e existe para o caso do CLAMP — uma regra moveu o número sem análise. Numa edição humana,
 reescrever faria o registro da IA dizer o que ela não disse.
 
+🔴 **Nota corrigida pela curadoria (`curator_corrected`, migration 230) só se grava criando ou
+retirando uma linha em `criterion_corrections`, nunca escrevendo `category_scores` direto.** O
+gatilho `trg_category_scores_correcao` força o valor da correção ativa em TODA escrita da nota
+(aceitar avaliação, "Gerar tudo", formulário, scripts) e recusa `curator_corrected` sem correção
+ativa. Retirar exige `retired_to_score`, a nota da IA depois dos limites, calculada pelo app. Quem
+pula nota decidida por humano pergunta a `isCuratorDecidedScore` (`lib/criteria/nota-autor.ts`).
+Plano: `PLANO-REVISAO-E-CORRECAO-DE-NOTAS.md`.
+
 ### As auto-aplicações da auditoria foram revertidas — as decisões humanas não
 
 Das 40 notas `ai_calibrated` que a auditoria aposentada deixou: **21 auto-aplicadas** (ninguém
