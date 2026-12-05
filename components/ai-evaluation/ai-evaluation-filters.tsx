@@ -374,11 +374,6 @@ export function AiEvaluationFilters({
       tooltip: `Sem avaliação e com pelo menos ${MIN_USEFUL_REVIEWS_FOR_EVAL} reviews úteis (o 💬 do card). Abaixo disso a avaliação muda ~2,5× mais quando a obra ganha reviews (medido em 12/11/2026).`,
     },
     {
-      id: "review-pending",
-      label: "Aguardando revisão",
-      tooltip: "Obras com ai_eval_status = review_pending",
-    },
-    {
       id: "low-confidence",
       label: `Confiança < ${Math.round(lowConfidenceThreshold * 100)}%`,
       tooltip: "Avaliações de baixa confiança da IA",

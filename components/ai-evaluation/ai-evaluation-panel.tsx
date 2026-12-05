@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { CalendarDays, ClipboardCheck, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MessageSquarePlus, Sparkles, SkipForward, X } from "lucide-react"
+import { CalendarDays, Cpu, ExternalLink, Gauge, ListChecks, Loader2, MessageSquarePlus, Sparkles, SkipForward, X } from "lucide-react"
 import { toast } from "sonner"
 import {
   triggerAiEvaluation,
   skipAiEvaluation,
   prewarmEvaluationContext,
-  loadAiEvaluationForReview,
 } from "@/server/actions/ai"
 import { prepareAndEvaluate } from "@/server/actions/prepare-and-evaluate"
 import type { PrepSummary } from "@/server/actions/prepare-and-evaluate"
@@ -18,12 +17,12 @@ import { useRefresh } from "@/lib/use-refresh"
 import { useCostConfirm } from "@/components/cost/cost-confirm"
 import { previewCascade } from "@/lib/cost-preview/catalog"
 import { useToggleRead } from "@/components/ai-evaluation/queue/use-toggle-read"
-import { AiEvaluationReviewForm } from "./ai-evaluation-review-form"
-import type { CurrentEvaluationMeta } from "./ai-evaluation-review-form"
+import { AiEvaluationResult } from "./ai-evaluation-result"
+import type { CurrentEvaluationMeta } from "./ai-evaluation-result"
+import type { AppliedScores } from "@/lib/ai-evaluation/applied-scores"
 import { confidenceTextClass } from "@/lib/ai-evaluation/confidence-tone"
 import { describeReviewGrowth, reviewGrowthRatio } from "@/lib/reviews/review-growth"
 import type { ReviewGrowth } from "@/lib/reviews/review-growth"
-import { AiEvaluationCompare } from "./ai-evaluation-compare"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
@@ -66,12 +65,6 @@ interface PendingWork {
   /** Reviews úteis que entraram depois da avaliação vigente (e quantas havia). `null` = sem avaliação. */
   reviewGrowth?: ReviewGrowth | null
   matchedFilters?: AttrEvalFilter[]
-  /**
-   * `works.ai_eval_status`. É daqui que sai o "Revisar" — ver o comentário do
-   * `WorkRow` em `app/curation/works/page.tsx`: `matchedFilters` responde "por que
-   * ela apareceu", que é outra pergunta e depende de quais filtros estão ligados.
-   */
-  aiEvalStatus?: string | null
   /** O que falta preparar antes de avaliar. Ausente = a aba não hidratou (trata como
    *  "nada a preparar", que degrada pro botão "Avaliar" de sempre). */
   prep?: EvalPrep | null
@@ -93,19 +86,21 @@ interface AiEvaluationPanelProps {
 // (maxRetries no client absorve eventuais 529).
 const QUEUE_CONCURRENCY = 3
 
-interface ReviewData {
+/** Uma avaliação que JÁ ENTROU (migration 231), pronta para a tela de resultado. */
+interface ResultData {
   evaluation: AiEvaluation
   workId: string
   workTitle: string
   coverUrl: string | null
   currentScores: Record<string, number>
   currentEvaluation: CurrentEvaluationMeta | null
+  appliedScores: AppliedScores
 }
 
-/** Resultado de uma avaliação disparada: pronta pra revisar, precisa de
+/** Resultado de uma avaliação disparada: aplicada (com a tela de resultado), precisa de
  * confirmação (sem reviews externas), ou nada (erro/cancelada). */
 type EvalOutcome =
-  | { kind: "review"; data: ReviewData }
+  | { kind: "result"; data: ResultData }
   | { kind: "needs-confirm"; work: PendingWork; noReviewsReason: NoReviewsReason | null }
   /** Faltou fonte principal — a avaliação NÃO rodou e nada foi gasto. */
   | { kind: "blocked"; work: PendingWork; missingSources: MainReviewSource[] }
@@ -186,17 +181,10 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
   const { isRead, unmark } = useToggleRead("attr", readIds)
   const [evaluatingId, setEvaluatingId] = useState<string | null>(null)
   const [skippingId, setSkippingId] = useState<string | null>(null)
-  /** Só a leitura da avaliação existente ("Revisar") — separado de `evaluatingId`,
-   *  que destaca e escurece a linha porque ali algo está sendo GERADO. */
-  const [loadingReviewId, setLoadingReviewId] = useState<string | null>(null)
-  const [reviewData, setReviewData] = useState<ReviewData | null>(null)
-  // Guarda o fechamento acidental do popup de revisão (clique fora / Esc / X): descartar aqui
-  // cancela a fila inteira de revisão, então confirma antes.
-  const [confirmDiscardReview, setConfirmDiscardReview] = useState(false)
-  // Comparação lado a lado de dois modelos (ex.: Sonnet atual vs. Haiku reavaliado).
-  const [compareData, setCompareData] = useState<{ a: ReviewData; b: ReviewData } | null>(null)
+  // A tela de resultado aberta (as notas já entraram; fechar não perde nada).
+  const [resultData, setResultData] = useState<ResultData | null>(null)
   const [queue, setQueue] = useState<PendingWork[]>([])
-  const [queueResults, setQueueResults] = useState<ReviewData[]>([])
+  const [queueResults, setQueueResults] = useState<ResultData[]>([])
   const [queueReviewIndex, setQueueReviewIndex] = useState(0)
   const [queueProcessedCount, setQueueProcessedCount] = useState(0)
   const [queueSize, setQueueSize] = useState<number>(10)
@@ -208,7 +196,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
   // Aviso agregado do lote: obras sem reviews + as que já têm review prontas.
   const [batchNoReview, setBatchNoReview] = useState<{
     works: PendingWork[]
-    reviews: ReviewData[]
+    reviews: ResultData[]
   } | null>(null)
   // Obras que o gate de fontes recusou — aviso agregado, com o destino que resolve.
   const [blockedWorks, setBlockedWorks] = useState<
@@ -218,8 +206,8 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
   const prepLogRef = useRef<PrepSummary[]>([])
   const queueCancelledRef = useRef(false)
   // Cancela a avaliação atual (single ou item da fila). A chamada do server
-  // action continua e o resultado é salvo no DB; só ignoramos o resultado no
-  // cliente — usuário pode revisar depois pela página /curation/works.
+  // action continua e, se terminar, as notas entram (migration 231); só deixamos
+  // de mostrar o resultado aqui — ele aparece na página da obra.
   const evaluationCancelledRef = useRef(false)
   const reviewScrollRef = useRef<HTMLDivElement | null>(null)
   // Obras já pré-aquecidas nesta sessão de UI — evita disparar prewarm repetido.
@@ -306,7 +294,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
       return { kind: "none" }
     }
     return {
-      kind: "review",
+      kind: "result",
       data: {
         evaluation: result.data.evaluation,
         workId: work.id,
@@ -314,22 +302,18 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
         coverUrl: work.cover_url ?? null,
         currentScores: result.data.currentScores ?? {},
         currentEvaluation: result.data.currentEvaluation ?? null,
+        appliedScores: result.data.appliedScores ?? {},
       },
     }
   }
 
   /**
-   * A bifurcação preparar × avaliar, num lugar só — os três caminhos (obra, fila,
-   * reavaliar-com-modelo) passam por aqui.
-   *
-   * ⚠️ `prepare` NÃO é oferecido na reavaliação por modelo (o modal de comparação):
-   * ali a pergunta é "o que OUTRO modelo diz sobre a MESMA entrada", e mexer nas tags
-   * no meio trocaria a entrada — a comparação deixaria de comparar.
+   * A bifurcação preparar × avaliar, num lugar só — os dois caminhos (obra e fila)
+   * passam por aqui.
    */
   const callEvaluate = async (
     work: PendingWork,
     opts: {
-      model?: "sonnet" | "opus" | "haiku"
       proceedWithoutReviews?: boolean
       prepare?: boolean
     } = {},
@@ -354,7 +338,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
   // Queue logic
   const runEvaluation = async (
     work: PendingWork,
-    opts?: { model?: "sonnet" | "opus" | "haiku"; proceedWithoutReviews?: boolean; prepare?: boolean }
+    opts?: { proceedWithoutReviews?: boolean; prepare?: boolean }
   ): Promise<EvalOutcome> => {
     evaluationCancelledRef.current = false
     setEvaluatingId(work.id)
@@ -384,7 +368,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     evaluationCancelledRef.current = true
     setEvaluatingId(null)
     toast.info(
-      "Avaliação interrompida. Se a IA terminar, o resultado é salvo e fica disponível pra revisar depois."
+      "Avaliação interrompida aqui. Se a IA terminar, as notas entram e aparecem na página da obra."
     )
   }
 
@@ -419,8 +403,9 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     if (!ok) return
     prepLogRef.current = []
     const outcome = await runEvaluation(work, { prepare })
-    if (outcome.kind === "review") {
-      setReviewData(outcome.data)
+    if (outcome.kind === "result") {
+      setResultData(outcome.data)
+      refreshQueue()
       notifyPrepDone()
     } else if (outcome.kind === "needs-confirm") {
       setNoReviewConfirm({ work, noReviewsReason: outcome.noReviewsReason })
@@ -451,31 +436,6 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     toast.info(`Preparo: ${partes.join(" · ")}`)
   }
 
-  /**
-   * Abre o modal com a avaliação QUE JÁ EXISTE. Sem LLM, sem custo — por isso não
-   * passa pelo `confirmCost`: pedir confirmação de gasto para uma leitura ensina a
-   * clicar "ok" sem ler, e é justamente esse popup que precisa ser levado a sério
-   * no botão ao lado.
-   */
-  const handleReview = async (work: PendingWork) => {
-    setLoadingReviewId(work.id)
-    const result = await loadAiEvaluationForReview(work.id)
-    setLoadingReviewId(null)
-    if ("error" in result && result.error) {
-      toast.error(`Não deu pra abrir a revisão de "${work.title}": ${result.error}`)
-      return
-    }
-    if (!("data" in result) || !result.data) return
-    setReviewData({
-      evaluation: result.data.evaluation,
-      workId: work.id,
-      workTitle: work.title,
-      coverUrl: work.cover_url ?? null,
-      currentScores: result.data.currentScores ?? {},
-      currentEvaluation: result.data.currentEvaluation ?? null,
-    })
-  }
-
   // Confirma seguir uma avaliação single mesmo sem reviews externas.
   const proceedSingleWithoutReviews = async () => {
     if (!noReviewConfirm) return
@@ -484,8 +444,9 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     // Sem `prepare`: o preparo JÁ rodou na 1ª tentativa (foi ele que trouxe as reviews
     // e as tags); o que o gate barrou foi só a avaliação. Repeti-lo pagaria de novo.
     const outcome = await runEvaluation(work, { proceedWithoutReviews: true })
-    if (outcome.kind === "review") {
-      setReviewData(outcome.data)
+    if (outcome.kind === "result") {
+      setResultData(outcome.data)
+      refreshQueue()
       notifyPrepDone()
     }
   }
@@ -497,7 +458,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     works: PendingWork[],
     opts?: { proceedWithoutReviews?: boolean; prepare?: boolean }
   ): Promise<{
-    reviews: ReviewData[]
+    reviews: ResultData[]
     needConfirm: PendingWork[]
     blocked: { work: PendingWork; missingSources: MainReviewSource[] }[]
   }> => {
@@ -534,28 +495,29 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
 
     await Promise.all(Array.from({ length: workerCount }, () => worker()))
 
-    const reviews: ReviewData[] = []
+    const reviews: ResultData[] = []
     const needConfirm: PendingWork[] = []
     const blocked: { work: PendingWork; missingSources: MainReviewSource[] }[] = []
     for (const o of slots) {
       if (!o) continue
-      if (o.kind === "review") reviews.push(o.data)
+      if (o.kind === "result") reviews.push(o.data)
       else if (o.kind === "needs-confirm") needConfirm.push(o.work)
       else if (o.kind === "blocked") blocked.push({ work: o.work, missingSources: o.missingSources })
     }
     return { reviews, needConfirm, blocked }
   }
 
-  const finishQueueWithReviews = (reviews: ReviewData[]) => {
+  const finishQueueWithReviews = (reviews: ResultData[]) => {
+    // As notas já entraram: a fila precisa reler agora, não só quando a última tela fechar.
+    refreshQueue()
     if (reviews.length === 0) {
       setQueue([])
       setQueueProcessedCount(0)
-      refreshQueue()
       return
     }
     setQueueResults(reviews)
     setQueueReviewIndex(0)
-    setReviewData(reviews[0])
+    setResultData(reviews[0])
   }
 
   // "Não-silencioso": após um lote, se o Comix estava degradado/fora, avisa uma
@@ -611,7 +573,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     if (!ok) return
 
     queueCancelledRef.current = false
-    setReviewData(null)
+    setResultData(null)
     setBatchNoReview(null)
     setBlockedWorks([])
     prepLogRef.current = []
@@ -652,16 +614,17 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
     finishQueueWithReviews(reviews)
   }
 
-  const handleSaved = async () => {
+  /** "Próxima" na tela de resultado do lote; na última (ou fora de lote), fecha. */
+  const handleNext = () => {
     if (queueResults.length > 0 && queueReviewIndex < queueResults.length - 1) {
       const nextIndex = queueReviewIndex + 1
       setQueueReviewIndex(nextIndex)
-      setReviewData(queueResults[nextIndex])
+      setResultData(queueResults[nextIndex])
       requestAnimationFrame(() => {
         reviewScrollRef.current?.scrollTo({ top: 0 })
       })
     } else {
-      setReviewData(null)
+      setResultData(null)
       setQueue([])
       setQueueResults([])
       setQueueReviewIndex(0)
@@ -672,7 +635,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
 
   const handleCancel = () => {
     queueCancelledRef.current = true
-    setReviewData(null)
+    setResultData(null)
     setQueue([])
     setQueueResults([])
     setQueueReviewIndex(0)
@@ -706,7 +669,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
   }
 
   const isInQueue = queue.length > 0
-  const queuePosition = isInQueue && reviewData && queueResults.length > 0
+  const queuePosition = isInQueue && resultData && queueResults.length > 0
     ? queueReviewIndex + 1
     : 0
   // Enquanto o aviso agregado (batchNoReview) está aberto, suprime o overlay
@@ -733,7 +696,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
       {isInQueue && !isQueueEvaluating && !batchNoReview && queueResults.length > 0 && (
         <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card/58 px-4 py-2 text-sm shadow-sm">
           <span className="text-muted-foreground">
-            Revisão: <strong>{queuePosition}</strong> de <strong>{queueResults.length}</strong>
+            Resultado: <strong>{queuePosition}</strong> de <strong>{queueResults.length}</strong>
           </span>
           <Button
             variant="ghost"
@@ -884,7 +847,6 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
         {sortedWorks.map((work) => {
           // "Prontas para avaliar" é um recorte de "Sem avaliação": o mesmo chip.
           const isPending = work.matchedFilters?.some((f) => f === "pending" || f === "ready")
-          const isReview = work.matchedFilters?.includes("review-pending")
           const isLowConf = work.matchedFilters?.includes("low-confidence")
           const isOutdatedModel = work.matchedFilters?.includes("outdated-model")
           const isOutdatedReviews = work.matchedFilters?.includes("outdated-reviews")
@@ -910,11 +872,9 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
               // card — e a versão que sobrasse num futuro ajuste seria sorte, não escolha.
               : isLowConf
                 ? { label: "Confiança baixa", tone: "amber" }
-                : isReview
-                  ? { label: "Aguardando revisão", tone: "sky" }
-                  : isPending
-                    ? { label: "Nunca avaliada pela IA", tone: "slate" }
-                    : null
+                : isPending
+                  ? { label: "Nunca avaliada pela IA", tone: "slate" }
+                  : null
 
           const growthText = describeReviewGrowth(work.reviewGrowth)
           const details = work.evaluation ? (
@@ -933,9 +893,8 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
               )}
               {/* 🔴 Confiança: sumiu do card em 73a9510, quando as ações viraram pilha
                   vertical e a `ConfidencePill` foi apagada sem substituto. Ficou visível
-                  só dentro do chip de confiança baixa — ou seja, some justamente na obra
-                  que está esperando revisão, que é quando o número decide se dá pra
-                  aceitar a nota. E o seletor "Ordenar" seguiu oferecendo "Confiança IA":
+                  só dentro do chip de confiança baixa. E o seletor "Ordenar" seguiu
+                  oferecendo "Confiança IA":
                   dava pra ordenar por um número que o card não mostrava.
                   Aqui, e não num chip: data, modelo/prompt e confiança são três fatos
                   sobre a MESMA avaliação. */}
@@ -963,40 +922,17 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
             </div>
           ) : null
 
-          // 🔴 Sai do ESTADO da obra, não de `matchedFilters`: uma obra em
-          // review_pending que apareça pelo filtro de confiança baixa vem com
-          // matchedFilters=["low-confidence"], e o botão sumiria justamente de
-          // quem está esperando revisão.
-          const awaitsReview = work.aiEvalStatus === "review_pending"
           const busy = !!evaluatingId || !!skippingId || isInQueue
 
           const actions = (
             <>
-              {/* A avaliação JÁ existe: este botão só a abre, e é a ação que o chip
-                  "Aguardando revisão" nomeia. Primário porque é o que a fila pede —
-                  deixar a ação PAGA em destaque aqui convida a repagar o que está
-                  pronto. Ver `loadAiEvaluationForReview`. */}
-              {awaitsReview && (
-                <Button
-                  size="sm"
-                  onClick={() => handleReview(work)}
-                  disabled={busy || loadingReviewId === work.id}
-                >
-                  {loadingReviewId === work.id ? (
-                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                  ) : (
-                    <ClipboardCheck className="h-3.5 w-3.5 mr-1" />
-                  )}
-                  {loadingReviewId === work.id ? "Abrindo..." : "Revisar"}
-                </Button>
-              )}
               {/* 🔴 O rótulo segue a PRONTIDÃO, não o modo: prometer "Avaliar" numa obra
                   cujas tags são anteriores às reviews é o que fazia abrir obra por obra
                   antes. `needsPrep` é a mesma régua do custo do lote — dois rótulos pro
                   mesmo fato divergiriam na primeira mudança. */}
               <Button
                 size="sm"
-                variant={awaitsReview ? "outline" : "default"}
+                variant="default"
                 // `whitespace-normal` + `h-auto`: o `buttonVariants` traz `whitespace-nowrap`
                 // e `h-8` fixos, e "Preparar e avaliar" (164,2px) não cabe nos 144 do trilho.
                 // Quebrar sai MAIS BARATO que alargar — ver o tier medido em `WorkQueueCard`.
@@ -1068,28 +1004,26 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
         })}
       </WorkQueueGrid>
 
-      {/* Review Dialog */}
+      {/* Tela de resultado: as notas JÁ entraram (migration 231). Fechar não perde nada. */}
       <Dialog
-        open={reviewData != null && compareData == null}
+        open={resultData != null}
         onOpenChange={(open) => {
-          // X/Esc/clique-fora confirma antes de descartar (cancela a fila). Salvar/Cancelar
-          // chamam handleSaved/handleCancel direto e passam por fora deste guard.
-          if (!open) setConfirmDiscardReview(true)
+          if (!open) handleCancel()
         }}
       >
-        <DialogContent ref={reviewScrollRef} className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent ref={reviewScrollRef} className="max-h-[90vh] sm:max-w-[min(42rem,calc(100vw-4rem))] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Revisão da avaliação IA</DialogTitle>
-            {reviewData && (
+            <DialogTitle>Avaliação IA aplicada</DialogTitle>
+            {resultData && (
               <div className="flex items-start justify-between gap-4">
                 <Link
-                  href={`/catalog/${titleToSlug(reviewData.workTitle)}`}
+                  href={`/catalog/${titleToSlug(resultData.workTitle)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="group inline-flex items-start gap-1.5 text-xl font-semibold leading-tight text-foreground hover:text-primary hover:underline"
                   title="Abrir página da obra em nova aba"
                 >
-                  {reviewData.workTitle}
+                  {resultData.workTitle}
                   <ExternalLink className="mt-1 h-4 w-4 shrink-0 opacity-50 transition-opacity group-hover:opacity-100" />
                 </Link>
                 {isInQueue && queuePosition > 0 && (
@@ -1100,83 +1034,27 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
               </div>
             )}
           </DialogHeader>
-          {reviewData && (
-            <AiEvaluationReviewForm
-              key={reviewData.evaluation.id}
-              evaluation={reviewData.evaluation}
-              workId={reviewData.workId}
-              workTitle={reviewData.workTitle}
-              coverUrl={reviewData.coverUrl}
-              currentScores={reviewData.currentScores}
-              currentEvaluation={reviewData.currentEvaluation}
-              onReevaluate={async (model) => {
-                const before = reviewData
-                const pseudoWork: PendingWork = {
-                  id: reviewData.workId,
-                  title: reviewData.workTitle,
-                  publication_status: "",
-                  publication_status_id: null,
-                  personal_status: "",
-                  personal_status_id: null,
-                  cover_url: reviewData.coverUrl,
-                }
-                // Reavaliar a partir do modal: a obra já está aberta, então
-                // segue mesmo sem reviews (sem novo aviso).
-                const outcome = await runEvaluation(pseudoWork, { model, proceedWithoutReviews: true })
-                if (outcome.kind !== "review") return
-                // Em vez de substituir, abre a comparação lado a lado (atual vs.
-                // reavaliação). O usuário escolhe qual carregar no form editável.
-                if (before) {
-                  setCompareData({ a: before, b: outcome.data })
-                } else {
-                  setReviewData(outcome.data)
-                }
+          {resultData && (
+            <AiEvaluationResult
+              key={resultData.evaluation.id}
+              evaluation={resultData.evaluation}
+              workId={resultData.workId}
+              workTitle={resultData.workTitle}
+              coverUrl={resultData.coverUrl}
+              currentScores={resultData.currentScores}
+              currentEvaluation={resultData.currentEvaluation}
+              appliedScores={resultData.appliedScores}
+              onUndone={() => {
+                refreshQueue()
+                handleNext()
               }}
-              onSaved={handleSaved}
             />
           )}
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={confirmDiscardReview}
-        onOpenChange={setConfirmDiscardReview}
-        title="Descartar a avaliação?"
-        description="Você perderá o resultado da IA que ainda não foi aplicado. Ele continua pendente e pode ser revisado depois."
-        confirmText="Descartar"
-        cancelText="Continuar revisando"
-        onConfirm={handleCancel}
-      />
-
-      {/* Comparação lado a lado de modelos (ex.: Sonnet vs. Haiku). */}
-      <Dialog open={compareData != null} onOpenChange={(open) => !open && setCompareData(null)}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Comparar modelos</DialogTitle>
-            <DialogDescription>
-              {compareData ? `"${compareData.a.workTitle}" — escolha qual avaliação usar.` : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {compareData && (
-            <AiEvaluationCompare
-              a={compareData.a.evaluation}
-              b={compareData.b.evaluation}
-              onPick={(which) => {
-                const chosen = which === "a" ? compareData.a : compareData.b
-                setReviewData(chosen)
-                // Mantém coerência da navegação da fila com a escolha.
-                if (queueResults.length > 0) {
-                  setQueueResults((prev) => {
-                    const copy = prev.slice()
-                    copy[queueReviewIndex] = chosen
-                    return copy
-                  })
-                }
-                setCompareData(null)
-              }}
-              onClose={() => setCompareData(null)}
-            />
-          )}
+          <div className="flex justify-end">
+            <Button size="sm" onClick={handleNext}>
+              {queueResults.length > 0 && queueReviewIndex < queueResults.length - 1 ? "Próxima" : "Fechar"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -1257,7 +1135,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
                   {batchNoReview.works.length} obra
                   {batchNoReview.works.length !== 1 ? "s" : ""} sem reviews externas.{" "}
                   {batchNoReview.reviews.length > 0
-                    ? `${batchNoReview.reviews.length} com reviews já estão prontas pra revisar.`
+                    ? `${batchNoReview.reviews.length} com reviews já foram avaliadas e aplicadas.`
                     : ""}{" "}
                   A avaliação dessas usaria só sinopse, tags e gêneros.
                 </>
@@ -1276,7 +1154,7 @@ export function AiEvaluationPanel({ pendingWorks, readIds = [] }: AiEvaluationPa
               Cancelar
             </Button>
             <Button variant="outline" onClick={skipBatchNoReview}>
-              Pular essas{batchNoReview && batchNoReview.reviews.length > 0 ? " e revisar o resto" : ""}
+              Pular essas{batchNoReview && batchNoReview.reviews.length > 0 ? " e ver o resto" : ""}
             </Button>
             <Button onClick={() => void proceedBatchWithoutReviews()}>
               <Sparkles className="h-3.5 w-3.5" />

@@ -27,7 +27,6 @@ vi.mock("@/server/queries/current-user", () => {
 })
 
 import { decideAdultAuto, recomputeAdultAuto } from "@/lib/tags/adult-classify"
-import { submitAiReview } from "@/server/actions/ai"
 import { updateWorkExternalData } from "@/server/actions/works"
 import { setTagAdult } from "@/server/actions/tag-review"
 
@@ -89,12 +88,12 @@ describe("tag fraca + nota NÃO liga o gate", () => {
 })
 
 describe("a nota mudar sozinha não muda o gate", () => {
-  it("aceitar avaliação com adult_content 10 numa obra com tag fraca não liga nada", async () => {
-    seed({ tags: ["t-fraca"] })
-    const r = await submitAiReview({ workId: "w1", evaluationId: "ev1", scores: [{ criterionSlug: "adult_content", acceptedScore: 10, wasEdited: false }] } as never)
-    expect(r.error).toBeNull()
-    expect(h.db.rows("category_scores")[0].score).toBe(10)
-    expect(work().adult_auto).toBe(false)
+  it("aceitar ou desfazer avaliação (migration 231, no banco) não toca o gate", () => {
+    // A avaliação entra inteira por gatilho no banco; quem grava a nota é `apply_ai_evaluation`
+    // e quem a desfaz é `undo_ai_evaluation`. Nenhum dos dois pode decidir 18+.
+    const sql = readFileSync(resolve(__dirname, "../../..", "supabase/migrations/231_aceite_automatico_e_desfazer.sql"), "utf8")
+      .replace(/--.*$/gm, "")
+    expect(sql).not.toMatch(/adult_auto|adult_reason|adult_override|recompute/i)
   })
   it("prova no código: os escritores de nota e a régua não se tocam", () => {
     const src = (p: string) => readFileSync(resolve(__dirname, "../../..", p), "utf8")

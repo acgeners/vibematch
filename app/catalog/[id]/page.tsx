@@ -161,6 +161,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { unstable_cache } from "next/cache"
 import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { getActiveCriterionCorrections } from "@/server/queries/criterion-corrections"
+import { getUndoTarget } from "@/server/queries/ai-evaluation-undo"
 import { correctionBlockedReason, scoreToRestore } from "@/lib/criteria/correction"
 import { CriterionCorrection } from "@/components/titles/criterion-correction"
 
@@ -668,7 +669,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   }> = work.ai_evaluations ?? []
 
   const latestAiEval = aiEvaluations
-    .filter((e) => e.status !== "failed")
+    .filter((e) => e.status === "completed")
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0]
   const latestAiScoreMap = new Map(
     (latestAiEval?.ai_evaluation_scores ?? []).map((score) => [score.criterion_slug, score])
@@ -928,6 +929,8 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   // acima: oferecer um botão que o servidor recusa é pior que não ter botão. Vale
   // pro "Regerar" da sinopse e pro "Editar capas" da galeria.
   const isAdmin = (await ensureAdmin()).ok
+  // "Desfazer esta avaliação" (migration 231): só a curadoria vê, então só ela paga a leitura.
+  const undoTarget = isAdmin ? await getUndoTarget(work.id as string) : null
 
   // Piloto da estimativa de arte: só para quem cura. A estimativa é treinada nos rótulos DELA
   // — servi-la a outra pessoa seria o gosto do dono com cara de fato do catálogo.
@@ -950,7 +953,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
           verdict: alignPresent,
           embedding: embeddingProvenance != null,
         },
-        reviewPending: work.ai_eval_status === "review_pending",
         usefulReviews: (await getWorkTagReviewCounts([work.id as string])).get(work.id as string)?.reviewCount ?? null,
         estimatedUsd: estimateCascadeUsd(),
       }
@@ -1422,7 +1424,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                 externalIds={externalIdMap}
                 pending={{
                   verdictStale: Boolean(work.calculated_scores?.alignment_stale),
-                  reviewPending: work.ai_eval_status === "review_pending",
                   neverEvaluated: work.ai_eval_status === "pending",
                   noDigest: reviewsSnapshot.digest == null,
                 }}
@@ -1522,7 +1523,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
         workTitle={work.title}
         hasCriteriaScores={hasCriteriaScores}
         coverUrl={primaryCover}
-        latestEvaluation={latestAiEval ?? null}
+        undoTarget={undoTarget}
         externalEditorEnabled={externalEditorEnabled}
         externalReviews={externalManualReviews}
       />

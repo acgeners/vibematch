@@ -177,7 +177,7 @@ export default async function EditTitlePage({ params, searchParams }: EditPagePr
   }).ai_evaluations ?? []
 
   const latestAiEval = aiEvaluations
-    .filter((e) => e.status !== "failed")
+    .filter((e) => e.status === "completed")
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0]
 
   const aiEvaluationForForm: WorkFormAiEvaluation | null = latestAiEval

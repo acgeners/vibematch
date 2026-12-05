@@ -32,8 +32,8 @@ interface Contexto {
 }
 
 /**
- * A avaliação de referência é a MESMA da página da obra (`latestAiEval`): a mais recente que não
- * falhou. É dela que sai o "a IA sugeria X" da tela; usar outra faria a correção registrar uma
+ * A avaliação de referência é a MESMA da página da obra (`latestAiEval`): a concluída mais recente
+ * (a desfeita, migration 231, não conta). É dela que sai o "a IA sugeria X" da tela; usar outra faria a correção registrar uma
  * sugestão diferente da que a curadora viu ao corrigir.
  */
 async function lerContexto(supabase: SupabaseClient, workId: string, slug: string): Promise<Contexto> {
@@ -43,7 +43,8 @@ async function lerContexto(supabase: SupabaseClient, workId: string, slug: strin
       .from("ai_evaluations")
       .select("id, ai_evaluation_scores(criterion_slug, suggested_score)")
       .eq("work_id", workId)
-      .neq("status", "failed")
+      // A avaliação em vigor: a desfeita (231) e a em andamento não têm a nota que a obra exibe.
+      .eq("status", "completed")
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(1)

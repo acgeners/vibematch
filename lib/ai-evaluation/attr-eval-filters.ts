@@ -21,7 +21,6 @@ export const ATTR_EVAL_FILTERS = [
   // (`MIN_USEFUL_REVIEWS_FOR_EVAL`). É o recorte de "já dá pra avaliar" dentro de `pending` —
   // obra recém-lançada entra em `pending` e só passa para cá quando o lote de reviews a encorpa.
   "ready",
-  "review-pending",
   "low-confidence",
   "outdated-model",
   "outdated-reviews",
@@ -42,23 +41,24 @@ export type AttrEvalFilter = (typeof ATTR_EVAL_FILTERS)[number]
  *
  * ⚠️ O badge da Curadoria NÃO acompanha este default — ele conta `ATTR_DECISION_FILTERS`.
  */
-export const DEFAULT_ATTR_EVAL_FILTERS: readonly AttrEvalFilter[] = [
-  "pending",
-  "review-pending",
-  "outdated-reviews",
-]
+export const DEFAULT_ATTR_EVAL_FILTERS: readonly AttrEvalFilter[] = ["pending", "outdated-reviews"]
 
 /**
- * O recorte que é "decisão esperando": nunca avaliada + avaliação aguardando revisão.
+ * O recorte que é "decisão esperando": nunca avaliada.
+ *
+ * Até a migration 231 incluía `review-pending` (avaliação aguardando revisão). A avaliação
+ * passou a entrar inteira, e o estado deixou de existir (o banco troca `review_pending` por
+ * `done`). URL antiga com `?filter=review-pending` cai no `parseAttrEvalFilters`, que ignora
+ * valor desconhecido.
  *
  * É o que o badge da Curadoria conta (`getCuradoriaBadgeUnreadCount`) e o destino do
  * clique nele (`DECISION_QUEUES`). Por isso os dois DERIVAM daqui: com o filtro escrito
  * no link e os status escritos na query, um terceiro estado entrando no badge deixaria o
  * clique abrindo uma lista que não bate com o número.
  */
-export const ATTR_DECISION_FILTERS = ["pending", "review-pending"] as const satisfies readonly AttrEvalFilter[]
+export const ATTR_DECISION_FILTERS = ["pending"] as const satisfies readonly AttrEvalFilter[]
 
-/** O mesmo recorte em `works.ai_eval_status` (`review-pending` na URL ⇔ `review_pending` no banco). */
+/** O mesmo recorte em `works.ai_eval_status` (o `-` da URL vira `_` no banco). */
 export const ATTR_DECISION_EVAL_STATUSES: readonly string[] = ATTR_DECISION_FILTERS.map((f) =>
   f.replace("-", "_"),
 )

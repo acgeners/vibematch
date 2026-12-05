@@ -627,8 +627,8 @@ zero só na nuvem** — que foi o que autorizou o delete+insert. Compare o conju
 escolher estratégia destrutiva.
 
 🔴 **`trg_enforce_work_ai_eval_pending_reality` recusa valor empurrado, e está CERTO.** O push
-escreveu `works.ai_eval_status = 'pending'` e o destino devolveu `review_pending`, porque a
-nuvem tem uma avaliação concluída que o local não tem. É a mesma família do
+escreveu `works.ai_eval_status = 'pending'` e o destino devolveu `review_pending` (desde a
+migration 231, `done`), porque a nuvem tem uma avaliação concluída que o local não tem. É a mesma família do
 `trg_works_updated_at` — trigger de destino reescrevendo coluna empurrada —, mas aqui **a nuvem
 é a mais correta das duas**: se o push tivesse vencido, teria escondido uma revisão pendente
 real em produção. Não "conserte" empurrando mais forte.
@@ -1536,7 +1536,7 @@ não é mecânico:
 
 | chip | hoje | pela régua |
 |---|---|---|
-| "Desatualizado" ×2 · "Aguardando revisão" · "sinopse curta" | amber · sky · rose | `stale` · `pending` · `failed` ✓ |
+| "Desatualizado" ×2 · "sinopse curta" | amber · rose | `stale` · `failed` ✓ ("Aguardando revisão" saiu com a 231) |
 | "Não previsto" · "Não avaliado" · "Nunca avaliada pela IA" | **slate** | deveriam ser **`pending`** — "nunca rodou ⇒ falta uma ação sua"; slate é "não se aplica", e são exatamente as obras que a fila existe pra resolver |
 | "Confiança baixa" | **amber** | não é "desatualizado" |
 | "Modelo antigo" · "Reviews novas" | rose · orange | sem papel óbvio |
@@ -2470,8 +2470,8 @@ visível só dentro da aba de Notas.
 receberam reviews depois da última avaliação e **502 (51%)** nunca tiveram tags inferidas —
 alarme para isso deixaria o painel âmbar em quase toda obra, e alarme que sempre toca não é
 lido (mesma armadilha do `db:health`). O que é maioria vira **número**; só o raro vira chip:
-Veredito desatualizado (17 · 1,7%), avaliação a revisar (1), nunca avaliada (6), sem síntese
-(136).
+Veredito desatualizado (17 · 1,7%), nunca avaliada (6), sem síntese (136). ("Avaliação a revisar"
+saiu com a migration 231: a avaliação entra inteira.)
 
 ⚠️ Os chips **não navegam**: as abas são `Tabs` não-controladas (`defaultValue`), e linkar pra
 dentro de uma aba exigiria subir esse estado pro cliente inteiro.
@@ -5339,32 +5339,25 @@ recolhidas no fim** (`components/ai-evaluation/queue/read-split.tsx`). **O "Pula
 pessoal: marca a obra como lida (`markAiEvalWorksRead`, fila `veredito`). Nunca grave
 `works.ai_eval_status` a partir dali**: é o status dos atributos do catálogo inteiro.
 
-🔴 **"Aguardando revisão" nomeava uma ação que não existia — corrigido em 2026-08-14.** O modal
-de revisão só abria como RESULTADO de uma avaliação paga (`handleEvaluate` → confirmação de
-custo → `triggerAiEvaluation`), então a única forma de ver a avaliação **já gravada** era pagar
-outra. O ciclo se contradizia por escrito: ao terminar uma avaliação, o toast oferece "Revisar"
-apontando pra `/curation/works` (`components/titles/ai-evaluation-button.tsx`), e a página não
-sabia revisar. Hoje `loadAiEvaluationForReview` (só leitura, sem LLM) abre a avaliação
-persistida — medido no app: **2,2s e zero chamada à Anthropic**.
+🔴 **A avaliação de IA entra INTEIRA, sem revisão por critério (migration 231, 05/12/2026).** O
+gatilho `trg_apply_ai_evaluation_on_complete` aplica as notas em `category_scores` (`ai_accepted`) na
+mesma transação que marca a avaliação `completed`, para todo caminho (botão, fila, "Gerar tudo",
+chat). Critério com correção da curadoria (230) e nota `manual` não mudam. `review_pending` não existe
+mais: o banco o troca por `done`, inclusive vindo de checkout antigo. Errou num critério? "Corrigir a
+nota", com motivo. Errou tudo? **"Desfazer esta avaliação"** (`undoAiEvaluation` →
+`undo_ai_evaluation`): volta às notas da anterior, inteiras (Fantasia/Nobreza voltam à cópia do
+critério misto se a anterior é de antes da v32); sem anterior, a obra fica sem notas da IA e volta a
+`pending`. Só a avaliação em vigor se desfaz, e o `adult_content` da anterior vai com o limite de hoje.
+A desfeita fica com `status = 'undone'`: quem lê "a avaliação da obra" filtra `status = 'completed'`.
+Plano: `PLANO-REVISAO-E-CORRECAO-DE-NOTAS.md`. Testes: `avaliacao-entra-inteira.test.ts`,
+`desfazer-avaliacao-action.test.ts`, `tela-de-resultado.test.tsx`.
 
-⚠️ **Ela devolve a MESMA forma do caminho pago** (`{ evaluation, currentScores,
-currentEvaluation }`) porque quem consome é o mesmo `AiEvaluationReviewForm`. Um segundo formato
-faria as duas telas divergirem na primeira mudança do formulário. E **não** passa pelo
-`confirmCost`: pedir confirmação de gasto numa leitura ensina a clicar "ok" sem ler, e é
-justamente esse popup que precisa ser levado a sério no botão ao lado.
-
-🔴 **O popup de revisão da PÁGINA DA OBRA "às vezes" não abria — e não era
-intermitente.** O `AiEvaluationButton` mora dentro de `<TabsContent value="ai">`, e o
-Radix **desmonta a aba inativa** (`<Presence present={forceMount || isSelected}>`, e não
-há `forceMount` aqui). Com o resultado em `useState`, trocar de aba — ou navegar —
-durante os ~17,5s da avaliação matava o `setEvaluation` do `onDone`: no-op silencioso,
-avaliação gravada em `review_pending`, popup nunca aberto, e a tarefa azul ainda
-anunciando "pronto". Hoje o resultado vive num store de MÓDULO
-(`lib/ai-evaluation/pending-review-store.ts`), como o `tasks-store` — e **a presença nele
-É o "aberto"**: um `reviewOpen` em estado de componente traz o bug de volta pela outra
-metade. Guardado por `tests/unit/ai-evaluation/revisao-sobrevive-a-desmontagem.test.tsx`,
-cujo caso do MEIO é o único que reprova o arranjo antigo (conferido com sonda: os outros
-três passam verdes com o bug inteiro no lugar).
+🔴 **Depois de avaliar, a tela de resultado ("Avaliação IA aplicada") mostra "antes → agora" com a
+nota que VALE** (`AiEvaluationResult`, notas relidas do banco por `triggerAiEvaluation`), nunca a
+sugestão: em critério corrigido ou manual as duas diferem, e a linha diz quem manteve. O resultado
+vive num store de MÓDULO (`lib/ai-evaluation/evaluation-result-store.ts`) porque o Radix desmonta a
+aba inativa da página da obra; a presença nele É o "aberto" (`resultado-sobrevive-a-desmontagem.test.tsx`).
+Rodar outro modelo para comparar (Haiku/Opus) saiu: com o aceite automático, comparar trocaria as notas.
 
 ⚠️ **O mesmo diálogo tinha 512px numa tela de 1512** — `max-w-4xl` **sem `sm:`**, e o
 `DialogContent` traz `sm:max-w-lg`, que vence acima de 640px. É a armadilha que a seção
@@ -5386,16 +5379,9 @@ Ou seja: de 672 para 971 compra-se **uma linha em nove**, ao custo de encher a t
 encosta nas duas bordas em janela estreita (medido com o teto antigo: janela de 900px →
 diálogo de 900px; com o clamp, 836).
 
-🔴 **O botão sai de `works.ai_eval_status`, NUNCA de `matchedFilters`.** `matchedFilters` responde
-"por que a obra apareceu" — a intersecção com os filtros LIGADOS. Uma obra em `review_pending`
-que entre pela lista por confiança baixa chega com `["low-confidence"]`, e derivar dali esconderia
-o botão de quem está esperando revisão. Estado é fato do banco; filtro é uma pergunta que alguém
-fez. É a família "dois critérios pro mesmo fato", aqui decidindo se a ação existe.
-
 🔴 **A confiança tinha sumido do card em `73a9510`**, quando as ações viraram pilha vertical: a
 `ConfidencePill` foi apagada e nada entrou no lugar. Sobreviveu só DENTRO do chip de confiança
-baixa — ou seja, sumia justamente na obra em "Aguardando revisão", que é quando o número decide
-se dá pra aceitar a nota —, enquanto o seletor "Ordenar" seguia oferecendo **Confiança IA**: dava
+baixa, enquanto o seletor "Ordenar" seguia oferecendo **Confiança IA**: dava
 pra ordenar por um número que o card não mostrava. Hoje ela vive na **linha de procedência**,
 junto de data e modelo/prompt — os três são fatos sobre a MESMA avaliação —, e o chip âmbar diz só
 "Confiança baixa": o número tem **um** lugar.
@@ -5406,10 +5392,8 @@ telas discordando sobre a mesma avaliação ser verde ou âmbar. ⚠️ Isso COL
 confiança mede volume de evidência (rho 0,44 com nº de reviews) e **não é comparável entre
 modelos** — é o assunto do resto daquele arquivo.
 
-Guardado por `tests/unit/ai-evaluation/card-confianca-e-revisar.test.tsx` — teste de **RENDER** de
-propósito (um teste que lesse o objeto do work passaria verde nos dois defeitos), com o caso do
-"apareceu por OUTRO filtro" explícito. Conferido com três sondas: derivar do filtro, esconder a
-confiança e devolvê-la ao chip reprovam.
+Guardado por `tests/unit/ai-evaluation/card-confianca.test.tsx` — teste de **RENDER** de
+propósito (um teste que lesse o objeto do work passaria verde).
 
 🔴 **A terceira aba de `/curation/works` é "Digests" (2026-08-14)** — a fila do digest
 estruturado, que era um painel CEGO em `/curation/settings?g=ia`: sabia dizer "125 pendentes" e
@@ -5613,7 +5597,7 @@ sempre toca. A Visão geral (`/curation`) troca só o texto do cartão. Guardado
 - Passes `sourcedReviews: SourcedReview[]` (rich format with source, matchScore, sourceTitle)
 - Also passes `externalContext` (synopsis strings from external sources)
 - Saves results to `ai_evaluations` + `ai_evaluation_scores` tables
-- User reviews and optionally edits scores before they're committed to `category_scores`
+- The evaluation is applied as soon as it completes (migration 231 trigger); the curator corrects a criterion with a reason or undoes the whole evaluation — there is no per-criterion review step
 
 **Path B — "✨ Buscar dados" form (`/catalog/new`)**
 `searchAllSources()` → user chooses candidate → `fetchMultiSourceDetails()` → user chooses final data → `evaluateCandidateForCreate()` → `requestAiEvaluation()`
@@ -5623,7 +5607,7 @@ sempre toca. A Visão geral (`/curation`) troca só o texto do cartão. Guardado
 - Scores go into form fields; if saved unchanged they are persisted as `source: "ai_accepted"` with an `ai_evaluation_id`
 - Works with all 9 criteria set get `ai_eval_status = "done"` and skip the Avaliar queue
 - **Reviews de obra recém-criada (uma ou lote), sempre nesta ordem: recorte da avaliação sem pago → hid da Comix → busca completa → resumo/digest uma vez → tags.** Dono: `acquireReviewsForNewWork` (`server/works/new-work-reviews.ts`). Gerar o pago sobre o recorte do "Buscar dados" deixa a Comix e o resto do pool fora do resumo, do digest e das tags.
-- Completed AI evaluations that still need review use `ai_eval_status = "review_pending"`
+- `review_pending` is no longer produced (migration 231 rewrites it to `done`)
 
 Post-processing applied to every evaluation (in `service.ts`):
 - ⚠️ O piso/teto por TAG saiu do código e virou **dado** em `tags.adult_score_tier` (migration
@@ -6094,7 +6078,7 @@ leia [[project-prompt-v27-veredito-do-piloto]] antes.
 | precisa | ferramenta | custo |
 |---|---|---|
 | atributo errado numa obra | **"Reavaliar com IA"** — lê até 30 reviews de 8 fontes | **3,84¢** (média de 817 chamadas) |
-| ajustar antes de aceitar | o modal de revisão em `/curation/works` (`loadAiEvaluationForReview`) | US$0 |
+| avaliação inteira errada | "Desfazer esta avaliação" na página da obra (volta à anterior, migration 231) | US$0 |
 | contradição objetiva prosa × nota | `scripts/coherence-audit.ts` + `bandCoherence` | US$0 |
 | sua percepção difere da IA | pós-leitura → `attribute_bias` (offset per-user) | US$0 |
 
@@ -6997,8 +6981,8 @@ service role, que passa direto.
 
 O catálogo **não tem política**: é lido/escrito pela service role, que ignora RLS.
 
-`works.ai_eval_status`: `"pending"` (never evaluated / needs AI run) | `"review_pending"` (AI completed / needs review) | `"done"` (accepted/saved) | `"skipped"`.
-`ai_evaluations.status`: `"processing"` | `"completed"` | `"failed"` (separate from the work status).
+`works.ai_eval_status`: `"pending"` (never evaluated / needs AI run) | `"done"` (evaluation applied) | `"skipped"` (`"review_pending"` still passes the CHECK but the 231 trigger rewrites it to `done`).
+`ai_evaluations.status`: `"processing"` | `"completed"` | `"failed"` | `"undone"` (separate from the work status; `undone` = desfeita pela curadoria, migration 231).
 
 `category_scores.source`: `"manual"` | `"imported"` | `"ai_accepted"` | `"ai_edited"`.
 

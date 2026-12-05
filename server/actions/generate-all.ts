@@ -12,7 +12,7 @@ import { consolidateSynopsisForWork } from "@/lib/ai-recommendation/consolidate-
 import { ensureReviewSummary } from "@/lib/orchestration/integrations/reviews"
 import { generateWorkReviewDigest } from "@/server/actions/review-digest"
 import { inferAndPersistTagsForWork } from "@/lib/tags/auto-infer"
-import { triggerAiEvaluation, submitAiReview } from "@/server/actions/ai"
+import { triggerAiEvaluation } from "@/server/actions/ai"
 import { markRecalcPending } from "@/server/recalc/queue"
 import { autoPredictSynopsisQuality } from "@/lib/ai-evaluation/synopsis-quality-runner"
 import { rerankSingleWorkAction } from "@/server/actions/recommendations"
@@ -299,10 +299,11 @@ export async function generateAllWorkData(
 }
 
 /**
- * Passo da Avaliação IA com AUTO-ACEITE: roda a avaliação (9 atributos) e comita
- * os scores como `ai_accepted` (ai_eval_status=done) — necessário porque o recalc
- * e o embedding leem `category_scores` comitados. `proceedWithoutReviews` já foi
- * autorizado no checkpoint, então o gate de "sem review" não dispara aqui.
+ * Passo da Avaliação IA. Desde a migration 231 a avaliação concluída já entra inteira em
+ * `category_scores` (gatilho no banco) — o recalc e o embedding seguintes leem as notas novas.
+ * Antes este passo chamava `submitAiReview` para aceitar; não existe mais revisão por critério.
+ * `proceedWithoutReviews` já foi autorizado no checkpoint, então o gate de "sem review" não
+ * dispara aqui.
  */
 async function runAiEvaluationStep(
   workId: string,
@@ -316,21 +317,10 @@ async function runAiEvaluationStep(
   if (!("data" in res) || !res.data) return { fatal: true, error: "avaliação IA sem resultado" }
 
   const evaluation = res.data.evaluation as unknown as {
-    id: string
-    ai_evaluation_scores?: Array<{ criterion_slug: string; suggested_score: number | string }>
+    ai_evaluation_scores?: Array<{ criterion_slug: string }>
   }
-  const scoreRows = evaluation.ai_evaluation_scores ?? []
-  if (scoreRows.length === 0) return { fatal: true, error: "avaliação IA não retornou scores" }
-
-  const submit = await submitAiReview({
-    evaluationId: evaluation.id,
-    workId,
-    scores: scoreRows.map((s) => ({
-      criterionSlug: s.criterion_slug,
-      acceptedScore: Number(s.suggested_score),
-      wasEdited: false,
-    })),
-  })
-  if (submit.error) return { fatal: true, error: submit.error }
+  if ((evaluation.ai_evaluation_scores ?? []).length === 0) {
+    return { fatal: true, error: "avaliação IA não retornou scores" }
+  }
   return { fatal: false }
 }

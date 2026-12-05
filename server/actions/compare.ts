@@ -123,6 +123,9 @@ export async function fetchCompareWorks(
         ai_evaluation_scores(criterion_slug, justification, accepted_score, suggested_score)
       `)
       .in("work_id", unique)
+      // Só a avaliação que vale: a desfeita (migration 231), a que falhou e a em andamento não
+      // explicam a nota que a obra tem.
+      .eq("status", "completed")
       .order("created_at", { ascending: false }),
     getAllTags(),
     getDeclaredTagPreferences(supabase),

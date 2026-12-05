@@ -85,8 +85,6 @@ interface EligibleWork {
   reviewGrowth?: ReviewGrowth | null
   /** Razões pelas quais a obra apareceu (intersecção com os filtros ativos). */
   matchedFilters: EvaluationFilter[]
-  /** Estado REAL da obra (works.ai_eval_status) — é ele que libera o "Revisar". */
-  aiEvalStatus: string | null
   /**
    * O que falta preparar antes de avaliar (`classifyEvalPrep`). Hidratado só na aba
    * ativa; ausente no caminho do cache de contagens, onde ninguém desenha card.
@@ -175,7 +173,7 @@ async function loadLatestEvalsMap(
 /**
  * Versão direcionada de `loadLatestEvalsMap`: carrega a última aval completed só
  * para os `ids` informados (os cards que serão exibidos, ≤500). Evita varrer a
- * tabela inteira no caminho padrão (filtros pending/review-pending), onde a fila
+ * tabela inteira no caminho padrão (filtro pending), onde a fila
  * tem poucas obras mas a tabela de avaliações é grande.
  *
  * A dedup "primeira por work_id" continua correta mesmo em chunks: cada work_id
@@ -299,23 +297,6 @@ async function getEligibleWorks(
     )
   }
 
-  if (filters.includes("review-pending")) {
-    queries.push(
-      (async () => {
-        const data = await fetchAllRows<{ id: string }>(
-          () =>
-            supabase
-              .from("works")
-              .select("id")
-              .eq("ai_eval_status", "review_pending")
-              .eq("is_archived", false),
-          { orderBy: ["id"], label: "curadoria.reviewPendingIds" },
-        )
-        return { filter: "review-pending" as const, ids: new Set(data.map((w) => w.id)) }
-      })()
-    )
-  }
-
   if (filters.includes("low-confidence")) {
     queries.push(
       (async () => {
@@ -411,23 +392,13 @@ async function getEligibleWorks(
     hiatus_kind: HiatusKind | null
     hiatus_kind_confidence: "high" | "low" | null
     publication_status_note: string | null
-    /**
-     * ⚠️ O botão "Revisar" sai DAQUI, nunca de `matchedFilters`.
-     *
-     * `matchedFilters` diz por que a obra apareceu na lista — a intersecção com os
-     * filtros LIGADOS. Uma obra em `review_pending` que entre pelo filtro de
-     * confiança baixa vem com `["low-confidence"]`, e derivar dali esconderia o
-     * botão exatamente de quem está esperando revisão. O estado da obra é fato do
-     * banco; o filtro é uma pergunta que alguém fez.
-     */
-    ai_eval_status: string | null
   }
   const worksResult = await chunkedInQuery<WorkRow>(eligibleIds, CHUNK_SIZE, (chunk) => {
     // `works_owner`: a fila de curadoria mostra o status de leitura, o ♥ e a NOTA DO DONO (é a
     // tela de trabalho dele). Vêm do espelho dele via a view — `works` já perdeu essas colunas.
     let q = supabase
       .from("works_owner")
-      .select("id, title, publication_status_id, personal_status_id, synopsis_quality, total_chapters, user_score, hiatus_kind, hiatus_kind_confidence, publication_status_note, ai_eval_status")
+      .select("id, title, publication_status_id, personal_status_id, synopsis_quality, total_chapters, user_score, hiatus_kind, hiatus_kind_confidence, publication_status_note")
       .in("id", chunk)
       .eq("is_archived", false)
     if (pubStatusIds.length > 0) q = q.in("publication_status_id", pubStatusIds)
@@ -462,7 +433,7 @@ async function getEligibleWorks(
   const displayedIds = displayedWorks.map((w) => w.id)
 
   // Hidrata covers + calculated_scores + última aval em chunks, tudo em paralelo
-  // sobre os IDs exibidos. No caminho padrão (pending/review-pending) a aval é
+  // sobre os IDs exibidos. No caminho padrão (pending) a aval é
   // carregada direcionada (≤500 IDs) em vez de varrer a tabela inteira; quando os
   // filtros low-confidence/outdated já dispararam o full-load, reusamos o promise.
   type CoverRow = { work_id: string; url: string | null; is_primary: boolean | null; position: number | null }
@@ -549,7 +520,6 @@ async function getEligibleWorks(
       is_mixed: mixedByWork.get(row.id) ?? false,
       user_score: row.user_score ?? null,
       matchedFilters: matchedByWork.get(row.id) ?? [],
-      aiEvalStatus: row.ai_eval_status ?? null,
       evaluation: evalByWork.get(row.id) ?? null,
       ...(countsById
         ? {

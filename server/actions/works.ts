@@ -1406,11 +1406,12 @@ async function persistNewWork(
   }
   await upsertWorkExternalIds(supabase, workId, data.external_ids)
 
+  // Avaliação feita no cadastro já é a que vale (não há revisão por critério desde a migration 231).
   const hasScores = scores.length >= CRITERION_SLUGS.length
   await supabase
     .from("works")
     .update({
-      ai_eval_status: hasScores ? "done" : aiEvaluationId ? "review_pending" : "pending",
+      ai_eval_status: hasScores || aiEvaluationId ? "done" : "pending",
     })
     .eq("id", workId)
 
@@ -2043,13 +2044,14 @@ export async function updateWork(id: string, values: WorkFormValues, aiMeta?: Cr
   scheduleSynopsisConsolidation(id)
   await upsertWorkExternalIds(supabase, id, data.external_ids)
 
-  // Atualizar status IA com base na cobertura de critérios
+  // Atualizar status IA com base na cobertura de critérios. Avaliação concluída já vale inteira
+  // (migration 231): com ela, a obra está avaliada mesmo sem os 11 critérios.
   const hasAllScores = scores.length >= CRITERION_SLUGS.length
   const hasCompletedEval =
     aiEvaluationId != null || (!hasAllScores && await hasCompletedAiEvaluation(supabase, id))
   await supabase
     .from("works")
-    .update({ ai_eval_status: hasAllScores ? "done" : hasCompletedEval ? "review_pending" : "pending" })
+    .update({ ai_eval_status: hasAllScores || hasCompletedEval ? "done" : "pending" })
     .eq("id", id)
     .neq("ai_eval_status", "skipped")
 

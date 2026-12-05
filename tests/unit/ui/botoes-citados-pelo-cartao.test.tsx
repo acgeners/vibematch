@@ -32,7 +32,7 @@ const PIECES = {
 }
 
 function actionOf(key: string): string {
-  const v = describeGenerateAll({ pieces: PIECES, reviewPending: false, usefulReviews: 20, estimatedUsd: 0.13 })
+  const v = describeGenerateAll({ pieces: PIECES, usefulReviews: 20, estimatedUsd: 0.13 })
   if (v.advice.kind !== "missing") throw new Error(v.advice.kind)
   const m = v.advice.missing.find((x) => x.key === key)
   if (!m) throw new Error(`sem ${key}`)

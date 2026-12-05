@@ -20,6 +20,7 @@ import { resolveMangagoForEvalContext } from "@/lib/external/mangago-eval-contex
 import { boolEnv } from "@/lib/external/mangago-band"
 import { markWorkAlignmentStale } from "@/server/queries/alignment"
 import type { AiEvaluation } from "@/types/domain"
+import type { AppliedScores } from "@/lib/ai-evaluation/applied-scores"
 import { pickPrimaryCover, splitSynopsesForEvaluation } from "@/lib/work-derived"
 import { isSameSynopsis } from "@/lib/synopsis-text"
 import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
@@ -48,15 +49,14 @@ function toPositiveInt(value: string | undefined): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined
 }
 
-/** Confiança + justificativas da avaliação que respalda as notas ATUAIS da obra.
- *  Usado pelo review form pra exibir, ao lado da sugestão nova, a confiança e a
- *  justificativa que geraram cada nota atual. Null quando nenhuma nota atual veio
- *  de IA (todas manuais/importadas → sem `ai_evaluation_id`).
- *  O tipo público espelha `CurrentEvaluationMeta` do review form (não exportamos
- *  daqui: é um módulo "use server", que só pode exportar async functions).
+/** Confiança + justificativas da avaliação que respaldava as notas de ANTES da avaliação nova.
+ *  A tela de resultado (`AiEvaluationResult`) mostra "antes → agora" com elas. Null quando
+ *  nenhuma nota anterior veio de IA (todas manuais/importadas → sem `ai_evaluation_id`).
+ *  O tipo público espelha `CurrentEvaluationMeta` da tela (não exportamos daqui: é um
+ *  módulo "use server", que só pode exportar async functions).
  *
- *  `modelName`/`promptVersion` NÃO são cosméticos: sem eles a tela põe "Atual 93%"
- *  ao lado de "Sugerido 75%" sem poder dizer que os dois números vieram de modelos
+ *  `modelName`/`promptVersion` NÃO são cosméticos: sem eles a tela põe "antes 93%"
+ *  ao lado de "agora 75%" sem poder dizer que os dois números vieram de modelos
  *  diferentes, com tetos diferentes (0,95 vs 0,88) — e é essa justaposição que faz
  *  concluir "piorou" quando só a régua mudou. Ver `lib/ai-evaluation/confidence-ruler.ts`. */
 interface CurrentEvaluationMeta {
@@ -113,6 +113,25 @@ async function loadCurrentEvaluationMeta(
     evaluatedAt: (mostRecent?.created_at as string | null) ?? null,
     justifications,
   }
+}
+
+/** As notas da obra logo depois de a avaliação entrar (critério → nota e origem). Vazio se a leitura
+ *  falhar: a tela cai na sugestão, que é o que o gatilho grava fora correção e nota manual. */
+async function readAppliedScores(
+  supabase: ReturnType<typeof createAdminClient>,
+  workId: string,
+): Promise<AppliedScores> {
+  const { data, error } = await supabase
+    .from("category_scores")
+    .select("criterion_slug, score, source")
+    .eq("work_id", workId)
+  if (error) {
+    console.error(`[ai-eval] não deu pra reler as notas aplicadas: ${error.message}`)
+    return {}
+  }
+  return Object.fromEntries(
+    (data ?? []).map((r) => [r.criterion_slug as string, { score: Number(r.score), source: r.source as string }]),
+  )
 }
 
 /**
@@ -266,9 +285,9 @@ export async function triggerAiEvaluation(workId: string, opts: TriggerAiEvaluat
     .map((wg) => wg.genres?.name)
     .filter((name): name is string => Boolean(name))
 
-  // Snapshot dos scores atuais — usado pelo review form para mostrar diff
-  // entre nota atual e a sugestão nova da IA. `ai_evaluation_id` liga cada nota
-  // à avaliação que a gerou → dá pra buscar confiança + justificativa "atuais".
+  // As notas de ANTES da avaliação — a tela de resultado mostra "antes → agora". Lidas aqui
+  // porque, ao concluir, o gatilho da migration 231 já as substitui. `ai_evaluation_id` liga
+  // cada nota à avaliação que a gerou → dá pra buscar confiança + justificativa de antes.
   const { data: currentScoreRows } = await supabase
     .from("category_scores")
     .select("criterion_slug, score, ai_evaluation_id")
@@ -357,8 +376,8 @@ export async function triggerAiEvaluation(workId: string, opts: TriggerAiEvaluat
       recuperadas: recovered,
     })
 
-    // Diagnóstico do motivo de "sem reviews externas". Renderizado na UI de
-    // revisão para indicar a ação certa (atribuir fontes, revisar rejeições, etc.).
+    // Diagnóstico do motivo de "sem reviews externas". Renderizado na tela de
+    // resultado para indicar a ação certa (atribuir fontes, revisar rejeições, etc.).
     // Reviews manuais contam como reviews: se houver alguma, o motivo é null.
     const noReviewsReason: "no_external_ids" | "all_rejected" | "search_miss" | "sources_returned_empty" | null =
       (effectiveSourcedReviews.length) > 0
@@ -530,7 +549,7 @@ export async function triggerAiEvaluation(workId: string, opts: TriggerAiEvaluat
 
     // Arte (v32): uma linha por avaliação, presa a ela por FK. FAIL-SOFT de propósito — Arte nunca
     // derruba os 11, que já estão gravados acima. Sem a migration 201 aplicada, o insert falha e vira
-    // só este log. A Arte não tem revisão própria: aceitar/pular os 11 não mexe nesta linha.
+    // só este log. A Arte não entra em `category_scores`: aplicar ou desfazer os 11 não mexe nesta linha.
     if (response.art) {
       const { error: artError } = await supabase
         .from("ai_evaluation_art")
@@ -546,21 +565,29 @@ export async function triggerAiEvaluation(workId: string, opts: TriggerAiEvaluat
 
     if (completedError) return { error: completedError.message }
 
-    const { error: workStatusError } = await supabase
-      .from("works")
-      // avaliação fresca ⇒ não está mais desatualizada por reviews (migration 120)
-      .update({ ai_eval_status: "review_pending", ai_eval_reviews_stale: false })
-      .eq("id", workId)
-    // Não aborta: a avaliação está gravada e revisável. Mas sem log a obra sumiria
-    // da fila de revisão sem nada acusar.
-    if (workStatusError) {
-      console.error(`[ai-eval] não deu pra marcar review_pending: ${workStatusError.message}`)
-    }
+    // 🔴 A avaliação JÁ ESTÁ APLICADA: o gatilho da migration 231 grava as notas em
+    // `category_scores` na mesma transação que a marca `completed` (correção da curadoria e nota
+    // manual ficam). Não há mais revisão por critério; a trava é "Desfazer esta avaliação".
+    // Lidas de volta para a tela mostrar o que vale agora, não o que a IA sugeriu.
+    const appliedScores = await readAppliedScores(supabase, workId)
+
+    // As notas mudaram: o Veredito sobre as antigas fica desatualizado e o recálculo, pendente.
+    await markWorkAlignmentStale(workId)
+    await markRecalcPending("triggerAiEvaluation", { changed: ["category_scores"] })
 
     revalidatePath(`/catalog/${workId}`)
     revalidatePath("/curation/works")
+    revalidatePath("/ranking")
     revalidateTag("ai-eval-tab-counts", "max")
-    return { data: { evaluation: completedEvaluation as AiEvaluation, currentScores, currentEvaluation, reviewsUsed: response.reviewsUsed } }
+    return {
+      data: {
+        evaluation: completedEvaluation as AiEvaluation,
+        currentScores,
+        currentEvaluation,
+        appliedScores,
+        reviewsUsed: response.reviewsUsed,
+      },
+    }
   } catch (err) {
     if (evaluationId) {
       // A versão do prompt que esta tentativa usaria. Sem ela, a linha `failed` não dizia de que régua
@@ -583,57 +610,6 @@ export async function triggerAiEvaluation(workId: string, opts: TriggerAiEvaluat
     }
     return { error: err instanceof Error ? err.message : "Erro desconhecido" }
   }
-}
-
-/**
- * Carrega a avaliação que já está esperando revisão. **Só leitura: não chama o
- * LLM, não grava nada, não custa nada.**
- *
- * 🔴 Isto faltava, e a ausência quebrava o ciclo no meio. `review_pending`
- * significa "a IA já rodou, falta você conferir" — mas a única porta pro modal de
- * revisão era `triggerAiEvaluation`, ou seja, **pagar outra avaliação pra ver a
- * que já estava pronta**. O próprio app prometia o contrário: ao terminar uma
- * avaliação, o toast oferece "Revisar" apontando pra `/curation/works`
- * (`components/titles/ai-evaluation-button.tsx`), e a página não sabia revisar.
- *
- * Devolve a MESMA forma que o caminho pago (`{ evaluation, currentScores,
- * currentEvaluation }`), porque quem consome é o mesmo `AiEvaluationReviewForm` —
- * montar um segundo formato aqui faria as duas telas divergirem na primeira
- * mudança do formulário.
- *
- * ⚠️ `currentEvaluation` é a avaliação que respalda as notas **atuais** (a
- * anterior), não esta. É ela que dá a coluna "Atual" do diff. Numa obra já
- * revisada as duas coincidem e o diff fica vazio — por isso quem chama mostra o
- * botão só quando a obra está de fato em `review_pending`.
- */
-export async function loadAiEvaluationForReview(workId: string) {
-  const gate = await ensureAdmin()
-  if (!gate.ok) return { error: gate.error }
-  const supabase = createAdminClient()
-
-  const { data: evaluation, error } = await supabase
-    .from("ai_evaluations")
-    .select("*, ai_evaluation_scores(*)")
-    .eq("work_id", workId)
-    .eq("status", "completed")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (error) return { error: error.message }
-  if (!evaluation) return { error: "Esta obra não tem avaliação concluída para revisar." }
-
-  const { data: currentScoreRows } = await supabase
-    .from("category_scores")
-    .select("criterion_slug, score, ai_evaluation_id")
-    .eq("work_id", workId)
-
-  const currentScores: Record<string, number> = Object.fromEntries(
-    (currentScoreRows ?? []).map((row) => [row.criterion_slug, Number(row.score)]),
-  )
-  const currentEvaluation = await loadCurrentEvaluationMeta(supabase, currentScoreRows ?? [])
-
-  return { data: { evaluation: evaluation as AiEvaluation, currentScores, currentEvaluation } }
 }
 
 /**
@@ -669,132 +645,6 @@ export async function prewarmEvaluationContext(workId: string): Promise<{ ok: bo
     console.warn("[ai-eval prewarm] falhou (ignorado):", err instanceof Error ? err.message : err)
     return { ok: false }
   }
-}
-
-export interface AiReviewSubmission {
-  evaluationId: string
-  workId: string
-  scores: Array<{
-    criterionSlug: string
-    acceptedScore: number
-    wasEdited: boolean
-  }>
-}
-
-/**
- * Marca como `superseded` as sugestões de calibração cujas notas uma avaliação nova está
- * prestes a sobrescrever, e devolve os critérios afetados.
- *
- * Não exportada de propósito: em arquivo `"use server"` todo export vira endpoint HTTP, e
- * isto é detalhe interno de `submitAiReview`.
- */
-async function markCalibrationOverwritten(workId: string, slugs: string[]): Promise<string[]> {
-  if (slugs.length === 0) return []
-  const supabase = createAdminClient()
-  const { data, error } = await supabase
-    .from("category_scores")
-    .select("criterion_slug")
-    .eq("work_id", workId)
-    .eq("source", "ai_calibrated")
-    .in("criterion_slug", slugs)
-  if (error) {
-    console.error("[calibration] erro checando notas calibradas antes de sobrescrever:", error.message)
-    return []
-  }
-  const affected = (data ?? []).map((r) => r.criterion_slug as string)
-  if (affected.length === 0) return []
-
-  // `superseded` e não `reverted`: ninguém desfez a decisão da curadora — um julgamento
-  // mais fresco tomou o lugar dela. É o mesmo sentido que o status já tem quando um run
-  // novo substitui a pendente anterior.
-  const { error: updError } = await supabase
-    .from("score_calibration_suggestions")
-    .update({ status: "superseded", reviewed_at: new Date().toISOString() })
-    .eq("work_id", workId)
-    .in("criterion_slug", affected)
-    .in("status", ["auto_applied", "accepted", "edited"])
-  if (updError) {
-    console.error("[calibration] erro marcando sugestão sobrescrita:", updError.message)
-  }
-  return affected
-}
-
-export async function submitAiReview(submission: AiReviewSubmission) {
-  const gate = await ensureAdmin()
-  if (!gate.ok) return { data: null, error: gate.error }
-  const supabase = createAdminClient()
-
-  if (submission.scores.length === 0) {
-    return { data: null, error: "Nenhuma nota para salvar" }
-  }
-
-  for (const s of submission.scores) {
-    const { error } = await supabase
-      .from("ai_evaluation_scores")
-      .update({
-        accepted_score: s.acceptedScore,
-        was_accepted: true,
-        was_edited: s.wasEdited,
-      })
-      .eq("ai_evaluation_id", submission.evaluationId)
-      .eq("criterion_slug", s.criterionSlug)
-
-    if (error) return { data: null, error: error.message }
-  }
-
-  const categoryScores = submission.scores.map((s) => ({
-    work_id: submission.workId,
-    criterion_slug: s.criterionSlug,
-    score: s.acceptedScore,
-    source: s.wasEdited ? ("ai_edited" as const) : ("ai_accepted" as const),
-    ai_evaluation_id: submission.evaluationId,
-  }))
-
-  // 🔴 Este upsert APAGA calibração, e por muito tempo apagou calado: medido em 2026-08-16,
-  // 44 notas que a auditoria tinha aplicado já haviam voltado a `ai_accepted` por uma
-  // reavaliação posterior — a curadoria some e a linha de histórico segue dizendo
-  // "aplicada". Sobrescrever está CERTO (a avaliação nova é evidência mais fresca, e ela
-  // acabou de passar pelo formulário de revisão); o que não pode é o silêncio.
-  const overwrittenSlugs = await markCalibrationOverwritten(
-    submission.workId,
-    submission.scores.map((s) => s.criterionSlug),
-  )
-
-  const { error: upsertError } = await supabase
-    .from("category_scores")
-    .upsert(categoryScores, { onConflict: "work_id,criterion_slug" })
-
-  if (upsertError) return { data: null, error: upsertError.message }
-  if (overwrittenSlugs.length > 0) {
-    console.log(
-      `[calibration] avaliação nova sobrescreveu ${overwrittenSlugs.length} nota(s) calibrada(s) ` +
-        `na obra ${submission.workId}: ${overwrittenSlugs.join(", ")}`,
-    )
-  }
-
-  const { error: workError } = await supabase
-    .from("works")
-    // scores aceitos ⇒ avaliação em dia com as reviews atuais (migration 120)
-    .update({ ai_eval_status: "done", ai_eval_reviews_stale: false })
-    .eq("id", submission.workId)
-
-  if (workError) return { data: null, error: workError.message }
-
-  // Aceitar uma nova avaliação IA muda as notas por critério → invalida o IA Rk
-  // (alignment_score) persistido. Marca como desatualizado (re-rank é manual).
-  await markWorkAlignmentStale(submission.workId)
-
-  // Aceitar a avaliação muda as notas por critério (features do Ridge global) →
-  // marca recálculo pendente em vez de recalcular na hora. Coerente com avaliar
-  // vários títulos em sequência: a Nota Prevista entra no batch e atualiza no
-  // "Recalcular agora" ou no auto-recalc (≥1h sem novas edições).
-  await markRecalcPending("submitAiReview")
-
-  revalidatePath(`/catalog/${submission.workId}`)
-  revalidatePath("/curation/works")
-  revalidatePath("/ranking")
-  revalidateTag("ai-eval-tab-counts", "max")
-  return { data: null, error: null }
 }
 
 export async function skipAiEvaluation(workId: string) {

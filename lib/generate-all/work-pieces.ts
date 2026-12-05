@@ -33,8 +33,6 @@ export type GenerateAllPieceKey = keyof GenerateAllPieces
 
 export interface GenerateAllWorkState {
   pieces: GenerateAllPieces
-  /** Há uma avaliação concluída esperando revisão (`ai_eval_status = review_pending`). */
-  reviewPending: boolean
   /** Reviews úteis (o 💬, `work_card_counts`). `null` = não foi possível ler. */
   usefulReviews: number | null
   /** `estimateCascadeUsd()` — o mesmo número da confirmação da cascata. */
@@ -66,8 +64,6 @@ export interface MissingPiece {
 export type GenerateAllAdvice =
   /** Obra sem notas: o caso da cascata. `fewReviews` quando ainda não vale avaliar. */
   | { kind: "generate"; fewReviews: { useful: number; min: number } | null }
-  /** Avaliação esperando revisão: refazer a descartaria. */
-  | { kind: "review"; missing: MissingPiece[] }
   /** Tem notas e falta alguma peça: os botões delas. */
   | { kind: "missing"; missing: MissingPiece[] }
   /** Tem tudo. */
@@ -85,7 +81,6 @@ export interface GenerateAllView {
   /** Abaixo do piso de avaliação (`MIN_USEFUL_REVIEWS_FOR_EVAL`). */
   fewReviews: boolean
   minUsefulReviews: number
-  reviewPending: boolean
   estimatedUsd: number
 }
 
@@ -140,8 +135,6 @@ export function describeGenerateAll(state: GenerateAllWorkState): GenerateAllVie
       kind: "generate",
       fewReviews: fewReviews && useful != null ? { useful, min: MIN_USEFUL_REVIEWS_FOR_EVAL } : null,
     }
-  } else if (state.reviewPending) {
-    advice = { kind: "review", missing }
   } else if (missing.length > 0) {
     advice = { kind: "missing", missing }
   } else {
@@ -159,7 +152,6 @@ export function describeGenerateAll(state: GenerateAllWorkState): GenerateAllVie
     usefulReviews: useful,
     fewReviews,
     minUsefulReviews: MIN_USEFUL_REVIEWS_FOR_EVAL,
-    reviewPending: state.reviewPending,
     estimatedUsd: state.estimatedUsd,
   }
 }

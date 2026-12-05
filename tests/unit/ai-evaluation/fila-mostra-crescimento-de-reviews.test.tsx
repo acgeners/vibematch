@@ -9,7 +9,6 @@ vi.mock("@/server/actions/ai", () => ({
   triggerAiEvaluation: vi.fn(),
   skipAiEvaluation: vi.fn(),
   prewarmEvaluationContext: vi.fn(),
-  loadAiEvaluationForReview: vi.fn(),
 }))
 vi.mock("@/server/actions/comix-resolver", () => ({ getComixHealthStatus: vi.fn(async () => null) }))
 vi.mock("@/server/actions/ai-eval-read", () => ({ markAiEvalRead: vi.fn(), unmarkAiEvalRead: vi.fn() }))

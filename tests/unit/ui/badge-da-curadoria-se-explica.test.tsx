@@ -149,7 +149,7 @@ describe("o recorte do link é o MESMO que a query do número usa", () => {
     expect(n).toBe(2)
     const statusCall = inCalls.find((c) => c[0] === "ai_eval_status")
     expect(statusCall?.[1]).toEqual([...ATTR_DECISION_EVAL_STATUSES])
-    expect(ATTR_DECISION_EVAL_STATUSES).toEqual(["pending", "review_pending"])
+    expect(ATTR_DECISION_EVAL_STATUSES).toEqual(["pending"])
   })
 })
 
@@ -171,7 +171,7 @@ describe("o painel de filtros não apaga mais o recorte", () => {
     expect(screen.queryByText("alterações não aplicadas")).toBeNull()
   })
 
-  it("aplicar \"Sem avaliação + Aguardando revisão\" mantém o filtro na URL", () => {
+  it("aplicar só \"Sem avaliação\" (o recorte do badge) mantém o filtro na URL", () => {
     renderPanel([...DEFAULT_ATTR_EVAL_FILTERS])
     fireEvent.click(screen.getByText("Reviews novas"))
     fireEvent.click(screen.getByRole("button", { name: /^Aplicar/ }))
