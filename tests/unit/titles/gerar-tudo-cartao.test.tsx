@@ -23,7 +23,7 @@ const ALL: GenerateAllPieces = {
 }
 
 function state(over: Partial<GenerateAllPieces> = {}, extra: Partial<GenerateAllWorkState> = {}): GenerateAllWorkState {
-  return { pieces: { ...ALL, ...over }, reviewPending: false, usefulReviews: 40, estimatedUsd: 0.13, ...extra }
+  return { pieces: { ...ALL, ...over }, usefulReviews: 40, estimatedUsd: 0.13, ...extra }
 }
 
 function banner(workState: GenerateAllWorkState | null, initialStatus: "idle" | "verifying_sources" = "idle") {
@@ -68,7 +68,7 @@ describe("Gerar tudo — cartão", () => {
     expect(screen.getByText("6 de 8 prontas")).toBeTruthy()
     const lista = screen.getByRole("list", { name: /Etapas do Gerar tudo/ })
     expect(within(lista).getAllByText("falta")).toHaveLength(2)
-    expect(screen.getByText(/seriam refeitas sem revisão/)).toBeTruthy()
+    expect(screen.getByText(/^seriam refeitas$/)).toBeTruthy()
     expect(screen.getByText(/“Prever interesse” no card Sinopses/)).toBeTruthy()
     expect(screen.getByText(/“Calcular” no Veredito IA/)).toBeTruthy()
     expect(screen.getByText("$0,13", { exact: false })).toBeTruthy()
@@ -79,12 +79,6 @@ describe("Gerar tudo — cartão", () => {
     expect(screen.getByText("8 de 8 prontas")).toBeTruthy()
     expect(screen.getByText(/já tem tudo/)).toBeTruthy()
     expect(screen.getByText(/Reavaliar com IA/)).toBeTruthy()
-  })
-
-  it("🔴 avaliação esperando revisão: avisa que refazer a descartaria", () => {
-    render(<GenerateAllCard view={describeGenerateAll(state({ verdict: false }, { reviewPending: true, usefulReviews: 9 }))} />)
-    expect(screen.getByText("esperando revisão")).toBeTruthy()
-    expect(screen.getByText(/refazer a descartaria/)).toBeTruthy()
   })
 
   it("🔴 sem notas e com poucas reviews: é o caso, mas diz para esperar", () => {

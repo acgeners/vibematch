@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRefresh } from "@/lib/use-refresh"
 import { useIsAdmin } from "@/components/layout/admin-context"
-import { Loader2, Pencil, Sparkles } from "lucide-react"
+import { Loader2, Pencil, Sparkles, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import { triggerAiEvaluation } from "@/server/actions/ai"
 import { runTask } from "@/lib/tasks-store"
@@ -14,15 +14,14 @@ import {
   getEvaluationInputs,
   updatePrimarySynopsis,
 } from "@/server/actions/manual-reviews"
-import { AiEvaluationReviewForm } from "@/components/ai-evaluation/ai-evaluation-review-form"
+import { AiEvaluationResult } from "@/components/ai-evaluation/ai-evaluation-result"
+import { UndoEvaluationDialog } from "@/components/ai-evaluation/undo-evaluation-dialog"
 import {
-  clearPendingAiReview,
-  setPendingAiReview,
-  usePendingAiReview,
-} from "@/lib/ai-evaluation/pending-review-store"
-import type { CurrentEvaluationMeta } from "@/components/ai-evaluation/ai-evaluation-review-form"
-import { AiEvaluationCompare } from "@/components/ai-evaluation/ai-evaluation-compare"
-import type { CompareEval } from "@/components/ai-evaluation/ai-evaluation-compare"
+  clearAiEvaluationResult,
+  setAiEvaluationResult,
+  useAiEvaluationResult,
+} from "@/lib/ai-evaluation/evaluation-result-store"
+import type { UndoTarget } from "@/server/queries/ai-evaluation-undo"
 import { ExternalManualReviewsSection } from "@/components/titles/external-manual-reviews-section"
 import type { ExternalManualReviewDisplayRow } from "@/server/queries/external-manual-reviews"
 import { Button } from "@/components/ui/button"
@@ -39,10 +38,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { NO_REVIEWS_REASON_LABEL } from "@/lib/ai-evaluation/no-reviews"
-import { SHOW_HAIKU_AB } from "@/lib/ai-evaluation/ab-config"
 import { WORK_ACTION_LABELS } from "@/lib/ui/work-action-labels"
 import type { NoReviewsReason } from "@/lib/ai-evaluation/no-reviews"
-import type { AiEvaluation } from "@/types/domain"
 
 interface AiEvaluationButtonProps {
   workId: string
@@ -52,11 +49,10 @@ interface AiEvaluationButtonProps {
   /** Variante visual. "cta" (default) = botão grande dentro da aba; "compact" = botão pequeno. */
   variant?: "cta" | "compact"
   /**
-   * Última avaliação completada da obra (tipicamente Sonnet). Quando presente,
-   * habilita o botão "Comparar com Haiku 4.5": roda o Haiku e mostra lado a lado
-   * contra esta, sem refazer o modelo atual.
+   * A avaliação em vigor e para onde "Desfazer esta avaliação" volta (migration 231). `null` =
+   * a obra não tem avaliação concluída: não há o que desfazer.
    */
-  latestEvaluation?: CompareEval | null
+  undoTarget?: UndoTarget | null
   /** Gate local aberto? Habilita o editor de reviews EXTERNAS manuais no diálogo. */
   externalEditorEnabled?: boolean
   externalReviews?: ExternalManualReviewDisplayRow[]
@@ -68,7 +64,7 @@ export function AiEvaluationButton({
   hasCriteriaScores,
   coverUrl,
   variant = "cta",
-  latestEvaluation,
+  undoTarget = null,
   externalEditorEnabled = false,
   externalReviews = [],
 }: AiEvaluationButtonProps) {
@@ -83,33 +79,14 @@ export function AiEvaluationButton({
   const evalTaskId = `ai-eval:${workId}`
   const tasks = useAppTasks()
   const myEvalRunning = tasks.some((t) => t.id === evalTaskId && t.status === "running")
-  const [evaluating, setEvaluating] = useState(false)
-  // 🔴 O resultado que espera revisão vive num store de MÓDULO, não em estado de
-  // componente. Este botão mora dentro de `<TabsContent value="ai">`, e o Radix
-  // DESMONTA a aba inativa — trocar de aba (ou navegar) durante os ~17,5s da
-  // avaliação destruía o resultado, e o `setEvaluation` do `onDone` virava no-op
-  // silencioso: a avaliação ficava em `review_pending` e o popup nunca abria.
-  // A presença no store É o "aberto": um `reviewOpen` local traria o bug de volta
-  // pela outra metade.
-  const pendingReview = usePendingAiReview(workId)
-  // Guarda o fechamento acidental do popup de revisão (clique fora / Esc / X): o
-  // resultado da IA ainda não foi aplicado, então dispara uma confirmação antes de descartar.
-  const [confirmDiscardReview, setConfirmDiscardReview] = useState(false)
+  // 🔴 O resultado vive num store de MÓDULO, não em estado de componente. Este botão mora
+  // dentro de `<TabsContent value="ai">`, e o Radix DESMONTA a aba inativa — trocar de aba (ou
+  // navegar) durante os ~17,5s da avaliação destruía o resultado, e o `onDone` virava no-op
+  // silencioso. A presença no store É o "aberto": um `open` local traria o bug de volta pela
+  // outra metade. (As notas já entraram de qualquer jeito: perder isto só perde a tela.)
+  const result = useAiEvaluationResult(workId)
+  const [undoOpen, setUndoOpen] = useState(false)
   const [noReviewConfirm, setNoReviewConfirm] = useState<NoReviewsReason | null | "none">(null)
-  // Comparação Sonnet (existente) vs. Haiku (recém-rodado).
-  // `aFull` só existe quando a coluna A é uma avaliação COMPLETA (tem id) e
-  // portanto pode voltar pro formulário editável. No caminho do Haiku a coluna A
-  // é a `latestEvaluation` — forma frouxa, sem id, já aplicada na obra: ali
-  // "usar A" é literalmente não fazer nada.
-  const [compareData, setCompareData] = useState<{
-    a: CompareEval
-    aFull: AiEvaluation | null
-    b: AiEvaluation
-    // Viajam junto com a comparação porque é a escolha dela que vira revisão —
-    // soltos em estado próprio, morriam na mesma desmontagem do resultado.
-    currentScores: Record<string, number>
-    currentEvaluation: CurrentEvaluationMeta | null
-  } | null>(null)
   // Editor de entradas (sinopse + reviews EXTERNAS manuais) antes de rodar a IA. As reviews
   // externas são persistidas pelo próprio ExternalManualReviewsSection (imediato); aqui só a
   // sinopse é draft/salva no "Avaliar". A avaliação lê as reviews externas do banco.
@@ -162,16 +139,15 @@ export function AiEvaluationButton({
     dispatchEvaluation()
   }
 
-  // Dispara a avaliação em SEGUNDO PLANO via store global. Não bloqueia a UI:
-  // o indicador da sidebar mostra "Avaliando…", você pode navegar, e o resultado
-  // (durável — vai pra fila review_pending) te encontra por toast/badge. Se você
-  // ainda estiver nesta página quando terminar, o review abre inline.
-  const dispatchEvaluation = (opts?: { model?: "sonnet" | "opus" | "haiku"; proceedWithoutReviews?: boolean }) => {
+  // Dispara a avaliação em SEGUNDO PLANO via store global. Não bloqueia a UI: o indicador
+  // mostra "Avaliando…", você pode navegar, e as notas entram sozinhas ao terminar (migration
+  // 231). Se você ainda estiver nesta página, a tela de resultado abre com "antes → agora".
+  const dispatchEvaluation = (opts?: { proceedWithoutReviews?: boolean }) => {
     runTask({
       id: evalTaskId,
       kind: "ai-eval",
       label: `Avaliando: ${workTitle}`,
-      href: "/curation/works",
+      href: `/catalog/${workId}`,
       run: () => triggerAiEvaluation(workId, opts),
       successToast: (result) => {
         if ("data" in result && result.data?.evaluation) {
@@ -179,9 +155,9 @@ export function AiEvaluationButton({
           return {
             message:
               reviewsUsed === 0
-                ? `Avaliação de "${workTitle}" pronta (sem reviews externas)`
-                : `Avaliação de "${workTitle}" pronta (${reviewsUsed} review${reviewsUsed === 1 ? "" : "s"})`,
-            action: { label: "Revisar", href: "/curation/works" },
+                ? `Avaliação de "${workTitle}" aplicada (sem reviews externas)`
+                : `Avaliação de "${workTitle}" aplicada (${reviewsUsed} review${reviewsUsed === 1 ? "" : "s"})`,
+            action: { label: "Ver", href: `/catalog/${workId}` },
           }
         }
         return null // gate ("sem reviews") ou erro → sem toast de sucesso
@@ -196,12 +172,14 @@ export function AiEvaluationButton({
           toast.error(`Erro na avaliação IA: ${("error" in result && result.error) || "resposta vazia"}`)
           return
         }
-        // Vai pro store de módulo: abre agora se a aba estiver montada, e espera
-        // por ela se não estiver (navegação/troca de aba não perdem mais o resultado).
-        setPendingAiReview(workId, {
+        // As notas já entraram: a página precisa reler. O resultado vai pro store de módulo e
+        // abre agora se a aba estiver montada, ou espera por ela se não estiver.
+        refresh()
+        setAiEvaluationResult(workId, {
           evaluation: result.data.evaluation,
           currentScores: result.data.currentScores ?? {},
           currentEvaluation: result.data.currentEvaluation ?? null,
+          appliedScores: result.data.appliedScores ?? {},
         })
       },
     })
@@ -236,42 +214,7 @@ export function AiEvaluationButton({
     dispatchEvaluation()
   }
 
-  /**
-   * Roda `model` e abre a comparação lado a lado contra `baseline` (sem refazer o
-   * modelo já rodado). `proceedWithoutReviews` porque a obra já foi avaliada.
-   *
-   * Duas entradas: o botão "Comparar com Haiku" (baseline = última avaliação
-   * salva) e o "Reavaliar com Opus" de dentro da revisão (baseline = a avaliação
-   * aberta no formulário, que pode ainda não estar salva).
-   */
-  const runModelCompare = async (
-    model: "sonnet" | "opus" | "haiku",
-    baseline: CompareEval | null,
-    baselineFull: AiEvaluation | null = null,
-  ) => {
-    if (!baseline) return
-    setEvaluating(true)
-    const result = await triggerAiEvaluation(workId, { model, proceedWithoutReviews: true })
-    setEvaluating(false)
-    if (("error" in result && result.error) || !("data" in result) || !result.data?.evaluation) {
-      toast.error(`Erro na avaliação: ${("error" in result && result.error) || "resposta vazia"}`)
-      return
-    }
-    setCompareData({
-      a: baseline,
-      aFull: baselineFull,
-      b: result.data.evaluation,
-      currentScores: result.data.currentScores ?? {},
-      currentEvaluation: result.data.currentEvaluation ?? null,
-    })
-  }
-
-  const runHaikuCompare = () => runModelCompare("haiku", latestEvaluation ?? null)
-
-  // `evaluating` (modal bloqueante) cobre só os fluxos interativos (comparar
-  // Haiku / reavaliar dentro do review). `myEvalRunning` é a avaliação principal
-  // em segundo plano. Ambos desabilitam os botões; só `evaluating` abre o modal.
-  const busy = evaluating || myEvalRunning
+  const busy = myEvalRunning
   const label = busy
     ? "Avaliando..."
     : hasCriteriaScores
@@ -291,8 +234,8 @@ export function AiEvaluationButton({
             </p>
             <p className="text-xs text-muted-foreground">
               {hasCriteriaScores
-                ? "Busca reviews externas e gera nova avaliação. Você revisa as notas antes de aplicar."
-                : "Busca reviews externas e cria a avaliação inicial. Você revisa as notas antes de aplicar."}
+                ? "Busca reviews externas e gera nova avaliação. As notas entram na hora; se vier errada, desfaça."
+                : "Busca reviews externas e cria a avaliação inicial. As notas entram na hora; se vier errada, desfaça."}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -309,15 +252,15 @@ export function AiEvaluationButton({
               <Pencil className="h-4 w-4" />
               Editar entradas
             </Button>
-            {SHOW_HAIKU_AB && latestEvaluation && (
+            {undoTarget && (
               <Button
                 variant="outline"
-                onClick={() => void runHaikuCompare()}
+                onClick={() => setUndoOpen(true)}
                 disabled={busy}
-                title="Roda o Haiku 4.5 e compara lado a lado com a avaliação atual, sem refazer o modelo atual."
+                title="Volta às notas e justificativas da avaliação anterior, inteiras."
               >
-                <Sparkles className="h-4 w-4" />
-                Comparar com Haiku 4.5
+                <Undo2 className="h-4 w-4" />
+                Desfazer esta avaliação
               </Button>
             )}
           </div>
@@ -338,45 +281,26 @@ export function AiEvaluationButton({
             <Pencil className="h-4 w-4" />
             Editar entradas
           </Button>
-          {SHOW_HAIKU_AB && latestEvaluation && (
+          {undoTarget && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void runHaikuCompare()}
+              onClick={() => setUndoOpen(true)}
               disabled={busy}
-              title="Roda o Haiku 4.5 e compara lado a lado com a avaliação atual."
+              title="Volta às notas e justificativas da avaliação anterior, inteiras."
             >
-              <Sparkles className="h-4 w-4" />
-              Comparar com Haiku 4.5
+              <Undo2 className="h-4 w-4" />
+              Desfazer esta avaliação
             </Button>
           )}
         </div>
       )}
 
-      <Dialog open={evaluating} onOpenChange={() => undefined}>
-        <DialogContent className="max-w-sm" showCloseButton={false}>
-          <DialogHeader className="items-center text-center">
-            <div className="mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10">
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
-            </div>
-            <DialogTitle>{hasCriteriaScores ? "Reavaliando com IA" : "Avaliando com IA"}</DialogTitle>
-            <DialogDescription>
-              Buscando reviews externas e gerando {hasCriteriaScores ? "uma nova avaliação" : "a avaliação"}. Isso pode levar alguns segundos.
-            </DialogDescription>
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
-
       <Dialog
-        // Some enquanto o comparador está aberto — senão o de comparar empilha por
-        // cima do de revisar, e fechar um revela o outro por baixo. Mesmo padrão
-        // do painel da fila.
-        open={pendingReview != null && compareData == null}
+        open={result != null}
         onOpenChange={(open) => {
-          // Fechar via X/Esc/clique-fora NÃO fecha direto: confirma antes de perder o
-          // resultado. Salvar chama setReviewOpen(false) direto e passa por fora daqui.
-          // O comparador fecha este diálogo por `compareData`, não por aqui.
-          if (!open && compareData == null) setConfirmDiscardReview(true)
+          // Fechar não perde nada: as notas já entraram.
+          if (!open) clearAiEvaluationResult(workId)
         }}
       >
         {/* 🔴 `sm:` obrigatório: o `DialogContent` traz `sm:max-w-lg`, e a variante
@@ -389,38 +313,27 @@ export function AiEvaluationButton({
 
               512px → 20 linhas · 672px → 18 · 768px → 18 · 896px → 17 · 971px → 17
 
-            De 672 para 971 ganha-se **uma linha em nove justificativas** (4% de
-            altura) e paga-se com o diálogo ocupando **94% da janela** em vez de
-            65% — foi assim que a 1ª correção passou de estreito demais a largo
-            demais. 42rem é onde o texto já cabe.
-
-            O `min()` em vez de `sm:max-w-2xl` seco é MARGEM: qualquer `sm:max-w-*`
-            vence o `max-w-[calc(100%-2rem)]` da base, então sem o clamp o diálogo
-            encosta nas duas bordas em janela estreita. */}
+            42rem é onde o texto já cabe. O `min()` em vez de `sm:max-w-2xl` seco é
+            MARGEM: qualquer `sm:max-w-*` vence o `max-w-[calc(100%-2rem)]` da base,
+            então sem o clamp o diálogo encosta nas duas bordas em janela estreita. */}
         <DialogContent className="max-h-[90vh] sm:max-w-[min(42rem,calc(100vw-4rem))] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Revisar avaliação IA</DialogTitle>
+            <DialogTitle>Avaliação IA aplicada</DialogTitle>
             <DialogDescription>
-              Revise as notas da IA e escolha entre a nota atual e a sugerida antes de aplicar na obra.
+              As notas novas já valem na obra. Confira o que mudou; se a avaliação veio errada, desfaça.
             </DialogDescription>
           </DialogHeader>
-          {pendingReview && (
-            <AiEvaluationReviewForm
-              evaluation={pendingReview.evaluation}
+          {result && (
+            <AiEvaluationResult
+              evaluation={result.evaluation}
               workId={workId}
               workTitle={workTitle}
               coverUrl={coverUrl}
-              currentScores={pendingReview.currentScores}
-              currentEvaluation={pendingReview.currentEvaluation}
-              onReevaluate={async (model) => {
-                // Compara em vez de SUBSTITUIR. Antes o resultado do modelo novo
-                // sobrescrevia o formulário e a avaliação anterior sumia da tela
-                // sem chance de comparar — o painel da fila já fazia certo, só
-                // esta porta de entrada é que trocava em silêncio.
-                await runModelCompare(model, pendingReview.evaluation, pendingReview.evaluation)
-              }}
-              onSaved={() => {
-                clearPendingAiReview(workId)
+              currentScores={result.currentScores}
+              currentEvaluation={result.currentEvaluation}
+              appliedScores={result.appliedScores}
+              onUndone={() => {
+                clearAiEvaluationResult(workId)
                 refresh()
               }}
             />
@@ -428,15 +341,17 @@ export function AiEvaluationButton({
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={confirmDiscardReview}
-        onOpenChange={setConfirmDiscardReview}
-        title="Descartar a avaliação?"
-        description="Você perderá o resultado da IA que ainda não foi aplicado. Ele continua pendente e pode ser revisado depois."
-        confirmText="Descartar"
-        cancelText="Continuar revisando"
-        onConfirm={() => clearPendingAiReview(workId)}
-      />
+      {undoTarget && (
+        <UndoEvaluationDialog
+          open={undoOpen}
+          onOpenChange={setUndoOpen}
+          workId={workId}
+          workTitle={workTitle}
+          evaluationId={undoTarget.evaluationId}
+          previous={undoTarget.previous}
+          onUndone={refresh}
+        />
+      )}
 
       {/* Editor de entradas: sinopse usada pela IA + reviews manuais. */}
       <Dialog open={inputsOpen} onOpenChange={(open) => !open && !savingInputs && setInputsOpen(false)}>
@@ -500,40 +415,6 @@ export function AiEvaluationButton({
               Salvar e avaliar
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Comparação Sonnet (atual) vs. Haiku (recém-rodado). */}
-      <Dialog open={compareData != null} onOpenChange={(open) => !open && setCompareData(null)}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Comparar modelos</DialogTitle>
-            <DialogDescription>
-              {`"${workTitle}" — escolha qual avaliação usar.`}
-            </DialogDescription>
-          </DialogHeader>
-          {compareData && (
-            <AiEvaluationCompare
-              a={compareData.a}
-              b={compareData.b}
-              onPick={(which) => {
-                // A escolhida volta pro formulário editável. A coluna A só tem
-                // pra onde voltar quando é uma avaliação completa (`aFull`) —
-                // no A/B do Haiku ela é a nota JÁ aplicada na obra, então
-                // escolhê-la é mesmo só fechar.
-                const chosen = which === "b" ? compareData.b : compareData.aFull
-                if (chosen) {
-                  setPendingAiReview(workId, {
-                    evaluation: chosen,
-                    currentScores: compareData.currentScores,
-                    currentEvaluation: compareData.currentEvaluation,
-                  })
-                }
-                setCompareData(null)
-              }}
-              onClose={() => setCompareData(null)}
-            />
-          )}
         </DialogContent>
       </Dialog>
 

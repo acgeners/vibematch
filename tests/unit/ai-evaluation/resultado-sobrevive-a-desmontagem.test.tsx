@@ -17,8 +17,8 @@ vi.mock("@/components/titles/external-manual-reviews-section", () => ({
 const triggerAiEvaluation = vi.fn()
 vi.mock("@/server/actions/ai", () => ({
   triggerAiEvaluation: (...a: unknown[]) => triggerAiEvaluation(...a),
-  submitAiReview: vi.fn(),
 }))
+vi.mock("@/server/actions/ai-evaluation-undo", () => ({ undoAiEvaluation: vi.fn() }))
 vi.mock("@/server/actions/manual-reviews", () => ({
   getEvaluationInputs: vi.fn(async () => ({ synopsis: "" })),
   updatePrimarySynopsis: vi.fn(async () => ({})),
@@ -26,17 +26,18 @@ vi.mock("@/server/actions/manual-reviews", () => ({
 
 import { act, render, cleanup, screen } from "@testing-library/react"
 import { AiEvaluationButton } from "@/components/titles/ai-evaluation-button"
-import { clearPendingAiReview, readPendingAiReview } from "@/lib/ai-evaluation/pending-review-store"
+import { clearAiEvaluationResult, readAiEvaluationResult } from "@/lib/ai-evaluation/evaluation-result-store"
 import { dismissTask, readTasks } from "@/lib/tasks-store"
 
 /**
- * 🔴 O popup de revisão "às vezes não abria", e o mecanismo é estrutural, não
- * intermitente: o `AiEvaluationButton` mora dentro de `<TabsContent value="ai">` na
- * página da obra, e o Radix DESMONTA a aba inativa (`<Presence present={forceMount
- * || isSelected}>`, e não há `forceMount`). Com o resultado em `useState`, trocar
- * de aba — ou navegar — durante os ~17,5s da avaliação matava o `setEvaluation` do
- * `onDone`: no-op silencioso, avaliação gravada em `review_pending`, popup nunca
- * aberto. A tarefa azul ainda anunciava "pronto".
+ * 🔴 O popup "às vezes não abria", e o mecanismo é estrutural, não intermitente: o
+ * `AiEvaluationButton` mora dentro de `<TabsContent value="ai">` na página da obra, e o
+ * Radix DESMONTA a aba inativa (`<Presence present={forceMount || isSelected}>`, e não há
+ * `forceMount`). Com o resultado em `useState`, trocar de aba — ou navegar — durante os
+ * ~17,5s da avaliação matava o `onDone`: no-op silencioso, popup nunca aberto.
+ *
+ * Desde a migration 231 as notas já entraram quando a avaliação volta; o que se perdia é a
+ * tela de resultado ("antes → agora", com "Desfazer").
  *
  * Teste de RENDER, e o caso que importa é o do MEIO: um teste que só montasse e
  * clicasse passa verde com o bug inteiro no lugar.
@@ -60,6 +61,7 @@ const RESULT = {
     },
     currentScores: { romance: 7 },
     currentEvaluation: null,
+    appliedScores: { romance: { score: 8, source: "ai_accepted" } },
     reviewsUsed: 12,
   },
 }
@@ -75,28 +77,28 @@ async function settle() {
   for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
 }
 
-describe("resultado da avaliação IA sobrevive à desmontagem do componente", () => {
+describe("a tela de resultado da avaliação IA sobrevive à desmontagem do componente", () => {
   beforeEach(() => {
     triggerAiEvaluation.mockReset()
-    clearPendingAiReview("w1")
+    clearAiEvaluationResult("w1")
     for (const t of readTasks()) dismissTask(t.id)
   })
   afterEach(() => {
     cleanup()
-    clearPendingAiReview("w1")
+    clearAiEvaluationResult("w1")
     for (const t of readTasks()) dismissTask(t.id)
   })
 
-  it("abre a revisão quando a aba continua montada (caso feliz)", async () => {
+  it("abre o resultado quando a aba continua montada (caso feliz)", async () => {
     triggerAiEvaluation.mockResolvedValue(RESULT)
     renderButton()
     await act(async () => { screen.getByText("Reavaliar com IA").click() })
     await settle()
 
-    expect(screen.getByText("Revisar avaliação IA")).toBeTruthy()
+    expect(screen.getByText("Avaliação IA aplicada")).toBeTruthy()
   })
 
-  it("🔴 desmontar DURANTE a avaliação (troca de aba) não perde o resultado: remontar abre a revisão", async () => {
+  it("🔴 desmontar DURANTE a avaliação (troca de aba) não perde o resultado: remontar abre a tela", async () => {
     let resolveEval: (v: unknown) => void = () => {}
     triggerAiEvaluation.mockReturnValue(new Promise((r) => { resolveEval = r }))
 
@@ -107,32 +109,32 @@ describe("resultado da avaliação IA sobrevive à desmontagem do componente", (
     // O Radix desmonta a aba inativa — é exatamente isto que acontecia ao ir olhar
     // outra aba da obra enquanto a IA rodava.
     cleanup()
-    expect(screen.queryByText("Revisar avaliação IA")).toBeNull()
+    expect(screen.queryByText("Avaliação IA aplicada")).toBeNull()
 
     // A avaliação termina com o componente FORA da árvore.
     await act(async () => { resolveEval(RESULT) })
     await settle()
-    expect(readPendingAiReview("w1")).not.toBeNull()
+    expect(readAiEvaluationResult("w1")).not.toBeNull()
 
-    // Voltar para a aba remonta o componente: a revisão tem que estar lá.
+    // Voltar para a aba remonta o componente: o resultado tem que estar lá.
     renderButton()
     await settle()
-    expect(screen.getByText("Revisar avaliação IA")).toBeTruthy()
+    expect(screen.getByText("Avaliação IA aplicada")).toBeTruthy()
     expect(screen.getByText(/Comédia romântica isekai/)).toBeTruthy()
   })
 
-  it("descartar limpa o pendente — senão a revisão reabriria em toda volta à aba", async () => {
+  it("fechar limpa o resultado — senão a tela reabriria em toda volta à aba", async () => {
     triggerAiEvaluation.mockResolvedValue(RESULT)
     renderButton()
     await act(async () => { screen.getByText("Reavaliar com IA").click() })
     await settle()
 
-    expect(readPendingAiReview("w1")).not.toBeNull()
-    await act(async () => { clearPendingAiReview("w1") })
-    expect(screen.queryByText("Revisar avaliação IA")).toBeNull()
+    expect(readAiEvaluationResult("w1")).not.toBeNull()
+    await act(async () => { clearAiEvaluationResult("w1") })
+    expect(screen.queryByText("Avaliação IA aplicada")).toBeNull()
   })
 
-  it("o pendente é por OBRA — outra obra não herda a revisão desta", async () => {
+  it("o resultado é por OBRA — outra obra não herda o desta", async () => {
     triggerAiEvaluation.mockResolvedValue(RESULT)
     renderButton()
     await act(async () => { screen.getByText("Reavaliar com IA").click() })
@@ -141,6 +143,6 @@ describe("resultado da avaliação IA sobrevive à desmontagem do componente", (
 
     render(<AiEvaluationButton workId="w2" workTitle="Outra obra" hasCriteriaScores />)
     await settle()
-    expect(screen.queryByText("Revisar avaliação IA")).toBeNull()
+    expect(screen.queryByText("Avaliação IA aplicada")).toBeNull()
   })
 })

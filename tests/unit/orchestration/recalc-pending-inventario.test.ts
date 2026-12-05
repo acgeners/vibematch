@@ -29,11 +29,15 @@ const INVENTARIO: Record<string, boolean> = {
   saveTagPreferences: true, // o recalc global lê as tags do DONO
   taste_profile_new_version: true, // idem, o perfil é lido por id explícito do dono
 
-  // ── Marcam sempre: mexem direto em feature ou rótulo ────────────────────────
-  submitAiReview: false, // as 9 notas
+  // ── Desde a migration 231 a avaliação entra inteira (gatilho no banco) ─────────
+  // `submitAiReview` (a revisão por critério) saiu: quem marca é quem dispara a avaliação e quem
+  // a desfaz. Os dois SABEM que mexeram nas notas de atributo, e declaram.
   // As 6 entradas `calibration-*` saíram em 2026-08-16 com a aposentadoria da auditoria de
-  // critérios — eram os call sites das ações de aceitar/editar/reverter sugestão. O único
-  // caminho que ainda mexe nas 9 notas por decisão humana é o `submitAiReview` acima.
+  // critérios.
+  triggerAiEvaluation: true, // a avaliação concluída já aplicou as notas
+  undoAiEvaluation: true, // as notas voltaram às da avaliação anterior
+
+  // ── Marcam sempre: mexem direto em feature ou rótulo ────────────────────────
   "adult-content-bounds-clamp": false,
   "adult-content-retroactive-bounds": false,
   updateWorkExternalData: false, // ratings, votos, tags, capítulos, status
@@ -58,10 +62,11 @@ const INVENTARIO: Record<string, boolean> = {
   // inteiro POR OBRA, porque ela roda uma vez por obra e não há caller de lote. Agora ela
   // marca e defere, como `createWork` já fazia 11 linhas acima na mesma função.
   //
-  // `true` (declara materialidade): a cascata SABE o que mexeu — as 9 notas de atributo,
-  // via `submitAiReview` no passo de avaliação. Declarar deixa o gate decidir em vez de
-  // marcar por "não sei"; e como o próprio `submitAiReview` já marca, uma cascata que
-  // falhe ANTES deste passo não perde o recálculo.
+  // `true` (declara materialidade): a cascata SABE o que mexeu — as notas de atributo, via
+  // `triggerAiEvaluation` no passo de avaliação (que já entra inteira, migration 231).
+  // Declarar deixa o gate decidir em vez de marcar por "não sei"; e como o próprio
+  // `triggerAiEvaluation` já marca, uma cascata que falhe ANTES deste passo não perde o
+  // recálculo.
   generateAllWorkData: true,
 
   // ── Entraram em 2026-09-25 com a 2ª metade do fix do E2 ────────────────────

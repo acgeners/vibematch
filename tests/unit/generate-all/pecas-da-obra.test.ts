@@ -16,7 +16,7 @@ const ALL: GenerateAllPieces = {
 }
 
 function state(over: Partial<GenerateAllPieces> = {}, extra: Partial<GenerateAllWorkState> = {}): GenerateAllWorkState {
-  return { pieces: { ...ALL, ...over }, reviewPending: false, usefulReviews: 20, estimatedUsd: 0.13, ...extra }
+  return { pieces: { ...ALL, ...over }, usefulReviews: 20, estimatedUsd: 0.13, ...extra }
 }
 
 /**
@@ -78,14 +78,6 @@ describe("Gerar tudo — o que a obra já tem", () => {
     const poucas = describeGenerateAll(state({ digest: false }, { usefulReviews: 2 }))
     if (poucas.advice.kind !== "missing") throw new Error(poucas.advice.kind)
     expect(poucas.advice.missing[0].blocked).toMatch(/precisa de 4 reviews úteis/)
-  })
-
-  it("🔴 avaliação esperando revisão vem antes do que falta (refazer a descartaria)", () => {
-    const v = describeGenerateAll(state({ verdict: false }, { reviewPending: true }))
-    expect(v.mode).toBe("redo")
-    expect(v.advice.kind).toBe("review")
-    if (v.advice.kind !== "review") return
-    expect(v.advice.missing.map((m) => m.key)).toEqual(["verdict"])
   })
 
   it("obra completa não aponta peça nenhuma", () => {

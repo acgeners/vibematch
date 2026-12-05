@@ -27,7 +27,7 @@ const BASE: WorkStatePanelProps = {
   },
   tagCount: 98,
   externalIds: { mangaupdates: "1", anilist: "2" },
-  pending: { verdictStale: false, reviewPending: false, neverEvaluated: false, noDigest: false },
+  pending: { verdictStale: false, neverEvaluated: false, noDigest: false },
 }
 
 function renderPainel(over: Partial<WorkStatePanelProps> = {}) {

@@ -105,7 +105,7 @@ export async function getEvalReadSummary(
 }
 
 /**
- * Membros (ids) da fila de atributos: pending + review_pending, não-arquivadas.
+ * Membros (ids) da fila de atributos: as nunca avaliadas (`pending`), não-arquivadas.
  *
  * ⚠️ Os status vêm de `ATTR_DECISION_EVAL_STATUSES`, o mesmo recorte de que o clique no
  * badge deriva o filtro (`DECISION_QUEUES.focusHref`). Escritos aqui à mão, um estado

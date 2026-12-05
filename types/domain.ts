@@ -316,7 +316,7 @@ export interface AiEvaluationScore {
 export interface AiEvaluation {
   id: string
   work_id: string
-  status: "pending" | "processing" | "completed" | "failed"
+  status: "pending" | "processing" | "completed" | "failed" | "undone"
   model_name: string | null
   prompt_version: string | null
   summary: string | null

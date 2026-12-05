@@ -50,7 +50,7 @@ export function GenerateAllCard({ view }: { view: GenerateAllView }) {
                 <CircleDashed aria-label="falta" className={cn("size-3.5", STATUS_TONE.pending.text)} />
               )}
               <span className={r.has ? "text-muted-foreground" : "text-foreground"}>{r.label}</span>
-              <RowNote rowKey={r.key} has={r.has} reviewPending={view.reviewPending} />
+              <RowNote rowKey={r.key} has={r.has} />
             </li>
           ))}
         </ul>
@@ -80,12 +80,9 @@ export function GenerateAllCard({ view }: { view: GenerateAllView }) {
   )
 }
 
-function RowNote({ rowKey, has, reviewPending }: { rowKey: string; has: boolean; reviewPending: boolean }) {
-  if (rowKey === "scores" && reviewPending) {
-    return <span className={cn(STATUS_CHIP_BASE, STATUS_TONE.pending.chip)}>esperando revisão</span>
-  }
+function RowNote({ rowKey, has }: { rowKey: string; has: boolean }) {
   if (rowKey === "scores" && has) {
-    return <span className="text-[11px] text-muted-foreground">seriam refeitas sem revisão</span>
+    return <span className="text-[11px] text-muted-foreground">seriam refeitas</span>
   }
   if (!has) return <span className={cn(STATUS_CHIP_BASE, STATUS_TONE.pending.chip)}>falta</span>
   return null
@@ -107,16 +104,6 @@ function Advice({ view }: { view: GenerateAllView }) {
           )}
         </p>
       )
-    case "review":
-      return (
-        <div className="grid gap-1.5">
-          <p>
-            Há uma avaliação esperando a sua revisão, e refazer a descartaria. Revise em{" "}
-            <b className="font-semibold">Curadoria da Obra › IA Atributos</b>.
-          </p>
-          <MissingList missing={advice.missing} />
-        </div>
-      )
     case "missing":
       return (
         <div className="grid gap-1.5">
@@ -128,7 +115,7 @@ function Advice({ view }: { view: GenerateAllView }) {
       return (
         <p>
           Esta obra já tem tudo. Se as reviews mudaram, “{WORK_ACTION_LABELS.reevaluate}” na aba Análise da IA refaz só
-          as notas, e com revisão.
+          as notas (e dá para desfazer).
         </p>
       )
   }

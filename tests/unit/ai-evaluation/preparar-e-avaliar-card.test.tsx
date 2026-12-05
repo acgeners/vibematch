@@ -9,7 +9,6 @@ vi.mock("@/server/actions/ai", () => ({
   triggerAiEvaluation: vi.fn(),
   skipAiEvaluation: vi.fn(),
   prewarmEvaluationContext: vi.fn(),
-  loadAiEvaluationForReview: vi.fn(),
 }))
 // Default: o caminho FELIZ. O caso do bloqueio nem chega a chamar a action — é esse o
 // ponto do atalho —, então devolver "blocked" aqui esconderia se ele foi chamado ou não.

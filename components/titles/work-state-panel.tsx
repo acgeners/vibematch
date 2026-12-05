@@ -23,8 +23,8 @@ import { cn } from "@/lib/utils"
  * nunca tiveram tags inferidas. Se isso virasse alerta, o painel estaria âmbar em quase
  * toda obra — e alarme que sempre toca não é lido (a mesma armadilha do `db:health`). Por
  * isso o que é maioria vira NÚMERO na 1ª coluna, e só o raro vira chip: Veredito
- * desatualizado (17 obras · 1,7%), avaliação a revisar (1), nunca avaliada (6),
- * sem síntese (136).
+ * desatualizado (17 obras · 1,7%), nunca avaliada (6), sem síntese (136). ("Avaliação a
+ * revisar" saiu com a migration 231: a avaliação entra inteira, não há o que revisar.)
  *
  * ⚠️ Os chips não navegam. As abas da página são `Tabs` não-controladas (`defaultValue`),
  * então um link daqui pra dentro da aba de Notas exigiria subir o estado das abas pro
@@ -74,7 +74,6 @@ export interface WorkStatePanelProps {
   externalIds: Record<string, string>
   pending: {
     verdictStale: boolean
-    reviewPending: boolean
     neverEvaluated: boolean
     noDigest: boolean
   }
@@ -111,7 +110,6 @@ export function WorkStatePanel({
 }: WorkStatePanelProps) {
   const chips: string[] = []
   if (pending.verdictStale) chips.push("Veredito desatualizado")
-  if (pending.reviewPending) chips.push("Avaliação a revisar")
   if (pending.neverEvaluated) chips.push("Nunca avaliada")
   if (pending.noDigest) chips.push("Sem síntese das reviews")
 

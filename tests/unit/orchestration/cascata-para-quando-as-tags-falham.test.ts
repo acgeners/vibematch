@@ -38,7 +38,6 @@ const triggerAiEvaluation = vi.fn(async () => ({
 }))
 vi.mock("@/server/actions/ai", () => ({
   triggerAiEvaluation: () => triggerAiEvaluation(),
-  submitAiReview: vi.fn(async () => ({})),
 }))
 vi.mock("@/lib/ai-evaluation/synopsis-quality-runner", () => ({ autoPredictSynopsisQuality: vi.fn(async () => ({})) }))
 vi.mock("@/server/actions/recommendations", () => ({ rerankSingleWorkAction: vi.fn(async () => ({})) }))
