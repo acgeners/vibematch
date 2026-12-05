@@ -108,7 +108,7 @@ estava errado.
    sobrescrita é um gatilho no banco (vale para todo escritor de `category_scores`).
 2. ✅ **Correção na página da obra** (#664, no ar em 05/12): corrigir e retirar, crédito e motivo na
    tela.
-3. **Aceite automático e "Desfazer esta avaliação"** (#665, migration 231): a avaliação concluída
+3. ✅ **Aceite automático e "Desfazer esta avaliação"** (#665, migration 231, no ar em 05/12): a avaliação concluída
    entra inteira por gatilho no banco (nota `manual` não muda; correção vence), `review_pending` vira
    `done`, e desfazer volta à anterior inteira (sem anterior, a obra fica sem notas da IA). Decisões
    de 05/12: as 10 obras em `review_pending` são aceitas no deploy; o desfazer aparece também nas 389
