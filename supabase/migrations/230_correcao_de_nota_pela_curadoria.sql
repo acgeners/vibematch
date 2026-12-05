@@ -17,8 +17,9 @@
 --    sem correção ativa é recusado: a origem nunca afirma uma correção que não existe.
 -- 4. A correção reflete na nota (`trg_criterion_corrections_aplica`): criar grava a nota; retirar
 --    devolve a nota que o APP calculou (`retired_to_score`). O banco não calcula esse valor porque a
---    sugestão gravada em `ai_evaluation_scores` é a de antes do limite de `adult_content`, e o
---    limite (tags, classificação, versões) mora no código (`aplicarLimiteAdulto`).
+--    sugestão gravada em `ai_evaluation_scores` já passou pelo limite de `adult_content` que valia
+--    na AVALIAÇÃO, e o limite muda depois (tag reclassificada); o limite de hoje mora no código.
+--    (Corrigido em 05/12: a 1ª versão deste comentário dizia "antes do limite", e estava errada.)
 -- 5. Passivo: as notas `ai_edited` (76 na nuvem em 05/12/2026, todas diferentes da sugestão da
 --    IA, todas com avaliação) viram correções ativas de origem `revisao_antiga`. As `manual`
 --    (46 em obras sem avaliação em vigor) ficam como estão: não há nota da IA a corrigir, e o
@@ -78,7 +79,7 @@ COMMENT ON COLUMN public.criterion_corrections.reason IS
 COMMENT ON COLUMN public.criterion_corrections.origin IS
   'curadoria: corrigida pela tela, com motivo. revisao_antiga: nota mantida na revisão antiga (ai_edited), migrada pela 230 sem motivo próprio.';
 COMMENT ON COLUMN public.criterion_corrections.ai_suggested_score IS
-  'O que a IA sugeriu na avaliação em vigor quando a correção foi feita (antes do limite de adult_content).';
+  'O que a IA sugeriu na avaliação em vigor quando a correção foi feita (já com o limite de adult_content daquela avaliação).';
 COMMENT ON COLUMN public.criterion_corrections.retired_to_score IS
   'A nota que volta a valer ao retirar: a da IA depois dos limites, calculada pelo app.';
 

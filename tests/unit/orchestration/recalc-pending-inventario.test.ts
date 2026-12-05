@@ -108,6 +108,12 @@ const INVENTARIO: Record<string, boolean> = {
   // "Desfazer última" do deck e "Remover" da tela de notas (2026-11-19): apagar a linha tira a nota
   // (rótulo) ou o ♥ (feature) — marca só quando havia um dos dois, como o swipe.
   removeOnboardingWork: false,
+
+  // ── Entraram com a correção de nota pela curadoria (2026-12-05, migration 230) ─
+  // Corrigir e retirar mudam a nota de um critério (feature do Ridge), seja quem for que mude.
+  // Declaram `category_scores`, que é entrada de catálogo: o gate nunca pula.
+  correctCriterionScore: true,
+  retireCriterionCorrection: true,
 }
 
 /**

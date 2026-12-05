@@ -160,6 +160,9 @@ import { verdictBandClass } from "@/lib/ui/verdict-band"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { unstable_cache } from "next/cache"
 import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
+import { getActiveCriterionCorrections } from "@/server/queries/criterion-corrections"
+import { correctionBlockedReason, scoreToRestore } from "@/lib/criteria/correction"
+import { CriterionCorrection } from "@/components/titles/criterion-correction"
 
 interface TitleDetailPageProps {
   params: Promise<{ id: string }>
@@ -441,7 +444,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
 
   // Obra `mixed` (fase 2): UMA obra com DUAS edições. Só ela tem seletor e nota por edição.
   const isMixedWork = isMixedEditionState(work.edition_state)
-  const [editionRows, editionSettings, r18ExtrasWorkIds, tagEditionFlags, ageRatingRows] = await Promise.all([
+  const [editionRows, editionSettings, r18ExtrasWorkIds, tagEditionFlags, ageRatingRows, criterionCorrections] = await Promise.all([
     isMixedWork ? getEditionScoresForWork(work.id as string) : Promise.resolve([] as EditionScoreRow[]),
     isMixedWork ? getMixedEditionSettings() : Promise.resolve(null),
     isMixedWork ? getR18ExtrasWorkIds() : Promise.resolve(null),
@@ -453,6 +456,9 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
         )
       : Promise.resolve(new Map<string, TagEditionFlags>()),
     getAgeRatingForWork(work.id as string),
+    // Correções da curadoria por critério (migration 230): no painel, o motivo substitui a
+    // justificativa da IA, que argumenta por outro número.
+    getActiveCriterionCorrections(work.id as string),
   ])
 
   const configClient = createAdminClient()
@@ -1612,7 +1618,14 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                   iaSuggested != null &&
                   clampAdultContentScore(iaSuggested, adultContentBounds) === score,
               })
-              const isUserEdited = autor === "curadoria" && !(isMixedWork && slug === "adult_content")
+              /**
+               * 🔴 Correção da curadoria (migration 230): a nota é a da correção, com MOTIVO. Vale
+               * pela presença da correção, não pela distância à sugestão — depois de uma reavaliação
+               * a IA pode concordar com a correção, e ela continua sendo quem decidiu.
+               */
+              const correcao =
+                scoreSourceMap[slug] === "curator_corrected" ? (criterionCorrections.get(slug) ?? null) : null
+              const isUserEdited = autor === "curadoria" && correcao == null && !(isMixedWork && slug === "adult_content")
               /**
                * Quarto autor (migration 197): a nota é HERDADA do critério misto — cópia do
                * `fantasy_nobility` da obra, com `source: legacy_split_copy`. Nenhum modelo a
@@ -1695,6 +1708,17 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                       Ajustada por você · a IA sugeria {iaSuggested!.toFixed(1)}
                     </p>
                   )}
+                  {correcao && (
+                    /* Procedência, sem cor de estado, como os outros créditos. O motivo é o texto
+                       que explica ESTE número; a justificativa da IA fica recolhida logo abaixo. */
+                    <div className="space-y-1">
+                      <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+                        Corrigida pela curadoria
+                        {iaSuggested != null ? ` · a IA sugeria ${Number(iaSuggested).toFixed(1)}` : ""}
+                      </p>
+                      <p className="text-xs leading-relaxed text-foreground/90">{correcao.reason}</p>
+                    </div>
+                  )}
                   {isBoundLimited && (
                     /* Mesmo vocabulário do realinhamento que a prosa usa ("definida pelo limite
                        obrigatório"): duas superfícies falando do mesmo fato precisam falar
@@ -1738,9 +1762,17 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                       A justificativa cita conteúdo sexual explícito, que é da versão R18.
                     </p>
                   )}
-                  {parsed?.detail && (
-                    <p className="text-xs leading-relaxed text-muted-foreground">{parsed.detail}</p>
-                  )}
+                  {parsed?.detail &&
+                    (correcao ? (
+                      /* A justificativa da IA argumenta pela nota que ela sugeriu, não pela
+                         corrigida: fica acessível, mas recolhida, para não contradizer o número. */
+                      <details className="text-xs text-muted-foreground">
+                        <summary className="cursor-pointer select-none">Ver a justificativa da IA</summary>
+                        <p className="mt-1 leading-relaxed">{parsed.detail}</p>
+                      </details>
+                    ) : (
+                      <p className="text-xs leading-relaxed text-muted-foreground">{parsed.detail}</p>
+                    ))}
                   {score != null && (
                     <div className="pt-1">
                       <CriterionFitBar
@@ -1754,6 +1786,25 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                         bandLabel={band}
                       />
                     </div>
+                  )}
+                  {isAdmin && (
+                    <CriterionCorrection
+                      workId={work.id as string}
+                      slug={slug}
+                      aiSuggested={iaSuggested == null ? null : Number(iaSuggested)}
+                      currentScore={score ?? null}
+                      corrected={correcao != null}
+                      restoreTo={
+                        iaSuggested == null
+                          ? null
+                          : scoreToRestore({ slug, aiSuggested: Number(iaSuggested), bounds: adultContentBounds })
+                      }
+                      blockedReason={correctionBlockedReason({
+                        slug,
+                        isMixedWork,
+                        aiSuggested: iaSuggested == null ? null : Number(iaSuggested),
+                      })}
+                    />
                   )}
                 </div>,
               )

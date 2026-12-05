@@ -45,8 +45,8 @@ import { resolveOrCreateTags, scheduleTagEnrichment } from "@/lib/tags/ingest"
 import { recomputeAdultAuto } from "@/lib/tags/adult-classify"
 import { recordMangaUpdatesEditionEvidence } from "@/lib/editions/record-edition-evidence"
 import { editionContextFrom } from "@/lib/editions/read-edition"
-import { computeAdultContentBounds, clampAdultContentScore } from "@/lib/ai-evaluation/adult-content-rules"
-import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
+import { clampAdultContentScore } from "@/lib/ai-evaluation/adult-content-rules"
+import { loadAdultContentBounds } from "@/server/queries/adult-content-bounds"
 import { getSynopsisCanonicalOnCreate, getTagInferenceOnCreate, getGenerateAllOnCreate, ensureAdmin, ensurePermission, ensureSignedIn, getOwnerUserId, getSessionUserId } from "@/server/queries/current-user"
 import {
   writeReadingState,
@@ -2227,42 +2227,25 @@ export async function setAdultOverride(id: string, value: boolean | null) {
  * "por obra, sob demanda" do que `scripts/adult-content-retroactive-bounds.ts`
  * faz em lote. Alimenta a fila de drift em /curation/settings (getAdultBoundsDriftQueue).
  */
-function toAdultScoreTier(v: string | null | undefined): "label" | "explicit" | null {
-  return v === "label" || v === "explicit" ? v : null
-}
-
 export async function applyAdultContentBoundsClamp(workId: string): Promise<{ ok: boolean; error?: string }> {
   const gate = await ensureAdmin()
   if (!gate.ok) return { ok: false, error: gate.error }
   const supabase = createAdminClient()
 
-  const [{ data: wt }, { data: wg }, { data: cs }] = await Promise.all([
-    supabase.from("work_tags").select("tags(name, tag_group_id, adult_score_tier)").eq("work_id", workId),
-    supabase.from("work_genres").select("genres(name)").eq("work_id", workId),
-    supabase
-      .from("category_scores")
-      .select("id, score")
-      .eq("work_id", workId)
-      .eq("criterion_slug", "adult_content")
-      .maybeSingle(),
-  ])
+  const { data: cs } = await supabase
+    .from("category_scores")
+    .select("id, score")
+    .eq("work_id", workId)
+    .eq("criterion_slug", "adult_content")
+    .maybeSingle()
   if (!cs) return { ok: false, error: "obra sem nota adult_content" }
 
-  const tags = ((wt ?? []) as unknown as Array<{
-    tags: { name: string; tag_group_id: string | null; adult_score_tier: string | null } | null
-  }>)
-    .map((r) => r.tags)
-    .filter((t): t is { name: string; tag_group_id: string | null; adult_score_tier: string | null } => !!t)
-    .map((t) => ({
-      name: t.name,
-      group: t.tag_group_id ? (TAG_GROUP_ID_TO_NORMALIZED_SLUG[t.tag_group_id] ?? null) : null,
-      scoreTier: toAdultScoreTier(t.adult_score_tier),
-    }))
-  const genres = ((wg ?? []) as unknown as Array<{ genres: { name: string } | null }>)
-    .map((r) => r.genres?.name)
-    .filter((n): n is string => Boolean(n))
-
-  const bounds = computeAdultContentBounds({ tags, genres })
+  let bounds: Awaited<ReturnType<typeof loadAdultContentBounds>>
+  try {
+    bounds = await loadAdultContentBounds(supabase, workId)
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
   const oldScore = Number(cs.score)
   const newScore = clampAdultContentScore(oldScore, bounds)
   if (newScore === oldScore) return { ok: true }
