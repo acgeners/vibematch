@@ -161,7 +161,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { unstable_cache } from "next/cache"
 import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { getActiveCriterionCorrections } from "@/server/queries/criterion-corrections"
-import { getUndoTarget } from "@/server/queries/ai-evaluation-undo"
+import { getEvaluationInForce } from "@/server/queries/evaluation-in-force"
 import { correctionBlockedReason, scoreToRestore } from "@/lib/criteria/correction"
 import { CriterionCorrection } from "@/components/titles/criterion-correction"
 
@@ -929,8 +929,9 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   // acima: oferecer um botão que o servidor recusa é pior que não ter botão. Vale
   // pro "Regerar" da sinopse e pro "Editar capas" da galeria.
   const isAdmin = (await ensureAdmin()).ok
-  // "Desfazer esta avaliação" (migration 231): só a curadoria vê, então só ela paga a leitura.
-  const undoTarget = isAdmin ? await getUndoTarget(work.id as string) : null
+  // A avaliação em vigor: "Desfazer esta avaliação" (migration 231) e os sinais dela (PR 3b). Só a
+  // curadoria vê, então só ela paga a leitura.
+  const evaluationInForce = isAdmin ? await getEvaluationInForce(work.id as string) : null
 
   // Piloto da estimativa de arte: só para quem cura. A estimativa é treinada nos rótulos DELA
   // — servi-la a outra pessoa seria o gosto do dono com cara de fato do catálogo.
@@ -1523,7 +1524,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
         workTitle={work.title}
         hasCriteriaScores={hasCriteriaScores}
         coverUrl={primaryCover}
-        undoTarget={undoTarget}
+        evaluationInForce={evaluationInForce}
         externalEditorEnabled={externalEditorEnabled}
         externalReviews={externalManualReviews}
       />

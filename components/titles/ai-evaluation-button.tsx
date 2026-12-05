@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRefresh } from "@/lib/use-refresh"
 import { useIsAdmin } from "@/components/layout/admin-context"
-import { Loader2, Pencil, Sparkles, Undo2 } from "lucide-react"
+import { Info, Loader2, Pencil, Sparkles, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import { triggerAiEvaluation } from "@/server/actions/ai"
 import { runTask } from "@/lib/tasks-store"
@@ -21,7 +21,8 @@ import {
   setAiEvaluationResult,
   useAiEvaluationResult,
 } from "@/lib/ai-evaluation/evaluation-result-store"
-import type { UndoTarget } from "@/server/queries/ai-evaluation-undo"
+import type { EvaluationInForce } from "@/server/queries/evaluation-in-force"
+import type { EvaluationSignal } from "@/lib/ai-evaluation/eval-signals"
 import { ExternalManualReviewsSection } from "@/components/titles/external-manual-reviews-section"
 import type { ExternalManualReviewDisplayRow } from "@/server/queries/external-manual-reviews"
 import { Button } from "@/components/ui/button"
@@ -49,10 +50,10 @@ interface AiEvaluationButtonProps {
   /** Variante visual. "cta" (default) = botão grande dentro da aba; "compact" = botão pequeno. */
   variant?: "cta" | "compact"
   /**
-   * A avaliação em vigor e para onde "Desfazer esta avaliação" volta (migration 231). `null` =
-   * a obra não tem avaliação concluída: não há o que desfazer.
+   * A avaliação em vigor, para onde "Desfazer esta avaliação" volta (migration 231) e os sinais
+   * dela (PR 3b). `null` = a obra não tem avaliação concluída: não há o que desfazer.
    */
-  undoTarget?: UndoTarget | null
+  evaluationInForce?: EvaluationInForce | null
   /** Gate local aberto? Habilita o editor de reviews EXTERNAS manuais no diálogo. */
   externalEditorEnabled?: boolean
   externalReviews?: ExternalManualReviewDisplayRow[]
@@ -64,7 +65,7 @@ export function AiEvaluationButton({
   hasCriteriaScores,
   coverUrl,
   variant = "cta",
-  undoTarget = null,
+  evaluationInForce = null,
   externalEditorEnabled = false,
   externalReviews = [],
 }: AiEvaluationButtonProps) {
@@ -237,6 +238,7 @@ export function AiEvaluationButton({
                 ? "Busca reviews externas e gera nova avaliação. As notas entram na hora; se vier errada, desfaça."
                 : "Busca reviews externas e cria a avaliação inicial. As notas entram na hora; se vier errada, desfaça."}
             </p>
+            <EvaluationSignalsList signals={evaluationInForce?.signals ?? []} />
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button onClick={() => void handleAiEvaluation()} disabled={busy}>
@@ -252,7 +254,7 @@ export function AiEvaluationButton({
               <Pencil className="h-4 w-4" />
               Editar entradas
             </Button>
-            {undoTarget && (
+            {evaluationInForce && (
               <Button
                 variant="outline"
                 onClick={() => setUndoOpen(true)}
@@ -281,7 +283,7 @@ export function AiEvaluationButton({
             <Pencil className="h-4 w-4" />
             Editar entradas
           </Button>
-          {undoTarget && (
+          {evaluationInForce && (
             <Button
               variant="outline"
               size="sm"
@@ -341,14 +343,14 @@ export function AiEvaluationButton({
         </DialogContent>
       </Dialog>
 
-      {undoTarget && (
+      {evaluationInForce && (
         <UndoEvaluationDialog
           open={undoOpen}
           onOpenChange={setUndoOpen}
           workId={workId}
           workTitle={workTitle}
-          evaluationId={undoTarget.evaluationId}
-          previous={undoTarget.previous}
+          evaluationId={evaluationInForce.evaluationId}
+          previous={evaluationInForce.previous}
           onUndone={refresh}
         />
       )}
@@ -436,5 +438,27 @@ export function AiEvaluationButton({
         }}
       />
     </>
+  )
+}
+
+/**
+ * Os sinais da avaliação em vigor (PR 3b, `lib/ai-evaluation/eval-signals.ts`). Informação, não
+ * bloqueio: dizem quando vale olhar a avaliação e talvez desfazê-la. Texto visível, não tooltip —
+ * no toque o tooltip não abre. Sem cor de alarme: âmbar já é "desatualizado" nesta base.
+ */
+export function EvaluationSignalsList({ signals }: { signals: EvaluationSignal[] }) {
+  if (signals.length === 0) return null
+  return (
+    <ul className="mt-2 space-y-1" aria-label="Sinais da avaliação em vigor">
+      {signals.map((s) => (
+        <li key={s.key} className="flex items-start gap-1.5 text-xs">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span>
+            <span className="font-medium text-foreground">{s.label}.</span>{" "}
+            <span className="text-muted-foreground">{s.detail}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }

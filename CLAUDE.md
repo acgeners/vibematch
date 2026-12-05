@@ -5352,6 +5352,14 @@ A desfeita fica com `status = 'undone'`: quem lê "a avaliação da obra" filtra
 Plano: `PLANO-REVISAO-E-CORRECAO-DE-NOTAS.md`. Testes: `avaliacao-entra-inteira.test.ts`,
 `desfazer-avaliacao-action.test.ts`, `tela-de-resultado.test.tsx`.
 
+**Os sinais da avaliação em vigor informam, não bloqueiam** (PR 3b): "leu poucas reviews" (menos de
+4 úteis), "leu bem menos que a anterior" (menos da metade, anterior com 8+) e "confiança baixa" (o
+limiar de `formula_config`, o mesmo do filtro). Dono da régua: `lib/ai-evaluation/eval-signals.ts`;
+aparecem no bloco da avaliação da página da obra (curadoria) e no filtro "Leu poucas reviews" de
+`/curation/works`. A contagem é a coluna `ai_evaluations.useful_reviews_read` (migration 232, gatilho
+sobre o `raw_response`, mesma régua de 40 caracteres de `isUsefulReviewText`): nunca leia o
+`raw_response` de toda avaliação para contar, ele carrega o texto das reviews.
+
 🔴 **Depois de avaliar, a tela de resultado ("Avaliação IA aplicada") mostra "antes → agora" com a
 nota que VALE** (`AiEvaluationResult`, notas relidas do banco por `triggerAiEvaluation`), nunca a
 sugestão: em critério corrigido ou manual as duas diferem, e a linha diz quem manteve. O resultado

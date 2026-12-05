@@ -379,6 +379,11 @@ export function AiEvaluationFilters({
       tooltip: "Avaliações de baixa confiança da IA",
     },
     {
+      id: "few-reviews",
+      label: "Leu poucas reviews",
+      tooltip: `A avaliação em vigor leu menos de ${MIN_USEFUL_REVIEWS_FOR_EVAL} reviews úteis, ou menos da metade da avaliação anterior (fonte fora do ar?).`,
+    },
+    {
       id: "outdated-model",
       label: "Modelo/prompt antigos",
       tooltip: outdatedDescription,
