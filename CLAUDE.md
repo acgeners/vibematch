@@ -353,12 +353,12 @@ código que muda, é o que ele quer dizer.
 GRAVA (catálogo ou o log de custo em `ai_api_calls`). Mandá-los pro local descartável perde o
 trabalho no próximo `db:pull`, falha mais cara que o egress que o `.env.analysis` evita. Hoje
 cada arquivo `.ts`/`.mjs`/`.js` **rastreado pelo git**, fora do `package.json` e que toca o
-banco declara um dos dois (**115 arquivos, remedidos em 2026-11-22**):
+banco declara um dos dois (**112 arquivos, remedidos em 2026-12-06**):
 
 | declaração | quantos | o que significa |
 |---|---|---|
-| `--env-file=.env.analysis` na linha de uso | **45** | só LÊ ⇒ vai pro local, de graça |
-| `ALVO: NUVEM` no cabeçalho | **58** | GRAVA ⇒ tem que ir pra nuvem |
+| `--env-file=.env.analysis` na linha de uso | **43** | só LÊ ⇒ vai pro local, de graça |
+| `ALVO: NUVEM` no cabeçalho | **57** | GRAVA ⇒ tem que ir pra nuvem |
 | (não tocam o banco) | 9 | fora da régua — entrou o `smoke-browser.mjs`, que só abre rota |
 
 🔴 **A régua tem DOIS rótulos e o mundo tem TRÊS casos — `smoke-logado.mjs` é o terceiro.**
@@ -1809,7 +1809,7 @@ separa de forma material:
 | sinal | separa | cobertura |
 |---|---|---|
 | conteúdo adulto · humor · tragédia | 84% · 81% · 80% | 100% |
-| **arte (percentil)** | **79,8%** | **97,5%** |
+| arte estimada (aposentada em 06/12/2026) | 79,8% | 97,5% |
 | votos · alinhamento · ação | 74% · 73% · 72% | 100% |
 | interesse ♥ | 55,0% | 100% |
 | **publicação (dá pra começar agora?)** | **53,9%** | 100% |
@@ -1824,7 +1824,7 @@ menos que qualquer sinal grátis e só existe em metade dos pares.
 atributos. Eram booleanas (`alignment`/`popularity`/`synopsis`), o que dava duas convenções
 no mesmo diálogo e escondia o lado útil do negativo: hoje dá pra pedir **"mais de nicho"**
 (`popularity: -2`), **"ainda em andamento"** (`publication: -1`) e **"mais antiga"**
-(`recency: -2`). Entraram junto **arte**, **publicação**, **média externa** e **recência**.
+(`recency: -2`). Entraram junto **publicação**, **média externa** e **recência**.
 
 ⚠️ **Nem toda dimensão é BIPOLAR, e forçar simetria mentiria.** "Mais popular" tem oposto
 útil; "sinopse menos interessante" não tem. Quem declara `down: null` em
@@ -1940,12 +1940,15 @@ janela**: medido, a 800px de altura o topo ia a −17px e a 700px o botão de co
 da tela, sem scroll pra alcançá-lo. Hoje a lista rola e o rodapé não (`max-h-[90vh]` +
 `overflow-y-auto` só na lista).
 
-🔴 **A ARTE saiu da página da obra e entrou nas listas** (`ArtCell`) — era o único dos
-separadores fortes visível só onde não ajuda a escolher ENTRE várias. Mostra o
-**percentil**, nunca a estimativa em pontos: a escala é comprimida a ~0,49× a do rótulo, e
-um número em pontos convida à comparação errada com uma nota de critério. Sem estimativa é
-"—", nunca 0 nem "média". ⚠️ Ela é PESSOAL (treinada nos rótulos do dono) e passa pelo
-overlay de `PERSONAL_SCORE_FIELDS` — para quem não é o dono vem NULL, de propósito.
+🔴 **A estimativa de arte das listas foi APOSENTADA em 06/12/2026** (decisão da curadora): a
+coluna Arte, o filtro `?art=`, a ordenação "Arte (est.)", a dimensão Arte do refino, a linha do
+comparador, o card da página da obra e o verbete do `/guide/scores` saíram, e o recálculo
+deixou de calcular. Ela previa só o gosto do dono, na prática respondia "a obra é colorida?" e
+acertava pouco mais que prever a média. `works.art_signal` e `calculated_scores.art_estimate`/
+`art_percentile` ficam no banco como LEGADO (sem migration): o app não as lê nem grava, e o
+overlay de `PERSONAL_SCORE_FIELDS` ainda as anula para quem não é o dono. `?art=` em URL ou
+preset salvo é ignorado. O sinal de arte que segue valendo é o da avaliação por IA (v32,
+`ai_evaluation_art`).
 
 ## O Veredito na Prioridade era um IMPOSTO, não um ajuste
 
@@ -2077,7 +2080,7 @@ de maior conteúdo, mas **o problema nunca foi dela**.
 
 Desde 17/08/2026, com tiers na tela a Lista usa **`TIER_MODE_COLUMN_KEYS`**
 (`work-table-config.ts`) no lugar da config do seletor: `♥ · título · Pub. · Caps. · Ano ·
-Arte · Prioridade · O que a separa · N. Prevista · Chance · Interesse · Int. Previsto · Veredito ·
+Prioridade · O que a separa · N. Prevista · Chance · Interesse · Int. Previsto · Veredito ·
 Média externa · Votos` (+ as duas estruturais).
 
 🔴 **As larguras do modo são PRÓPRIAS (`TIER_MODE_COLUMN_WIDTHS`), e a soma é a largura MEDIDA
@@ -2096,8 +2099,8 @@ a frase do separador nunca desenhada — tudo com a suíte verde.
 
 ⚠️ **Arredonde PRA CIMA: 0,2px viram reticências.** A 1ª rodada do rateio usou o medido
 arredondado ao inteiro mais próximo e `Caps.` pedia **49,2px** com 49,0 concedidos — o
-`text-overflow` dispara em qualquer estouro, e a coluna de 3 dígitos virou "2…". Idem Arte e
-Média externa.
+`text-overflow` dispara em qualquer estouro, e a coluna de 3 dígitos virou "2…". Idem Média
+externa.
 
 | | |
 |---|---|
@@ -2105,10 +2108,10 @@ Média externa.
 | `separator` = **294** | é o degrau do container query (270 de conteúdo) + 24. O clone mede 24px ali — a barra é `absolute` e o `@container` não resolve fora da árvore |
 | `total_votes` = **75** | o pior caso da TELA era "16,2K"; o do CATÁLOGO é 193.712 votos ⇒ "193,7K" |
 | `alignment_score` = **100** | é o botão **"Rankear"** (a pílula pede 83), que aparece nas obras sem Veredito — a maioria desta lista |
-| `title` = **205** | a SOBRA: ele é o único que degrada bem, então absorve o que resta. Era 255; a Chance (50px) entrou pagando com ele (escolha da Ana, 16/11/2026) |
+| `title` = **255** | a SOBRA: ele é o único que degrada bem, então absorve o que resta. A Chance (50px) entrou pagando com ele (16/11/2026) e os 50px da coluna Arte, que saiu em 06/12/2026, voltaram para ele |
 
-⚠️ **O orçamento fecha, mas sem folga — e a mediana do título pede 275px.** A maioria dos nomes
-trunca; o piso do teste é 200px. Os dois candidatos a ceder estão medidos: o botão "Rankear"
+⚠️ **O orçamento fecha, mas sem folga — e a mediana do título pede 275px.** Boa parte dos nomes
+trunca; o piso do teste é 250px. Os dois candidatos a ceder estão medidos: o botão "Rankear"
 (−14px, virando ícone) e a frase do separador (−24px, voltando ao degrau de 270). Nenhum dos
 dois foi feito porque os dois trocam um defeito visível por outro.
 
@@ -2286,10 +2289,10 @@ naquele teste, com o motivo dizendo *"são colunas de um dígito, onde 100 é pl
 `isso NÃO foi conferido` estava escrito ali. Conferido em 19/08/2026: cada um pede **24,4px** e
 recebia **69,5**; juntos reivindicavam **43% do orçamento do `/ranking`**. **A lista de exceções
 está vazia hoje.** Declarar largura por si só não bastava como rede — o teste ganhou a CONTA
-(nota de critério ≤ `art`, que é a coluna numérica de 2 dígitos), porque declarar `100`
-explicitamente passaria pelo caso do fallback. Conferido com 3 sondas. ⚠️ Na mesma varredura, `art` deixou o fallback e ganhou **70px** (é
-um percentil de 2 dígitos, a largura das outras colunas numéricas) e `total_votes` foi de 70
-para **80** — números do mapa GLOBAL, que segue valendo em `/catalog` e fora do modo Agrupar.
+(nota de critério ≤ `chance_score`, uma coluna numérica curta), porque declarar `100`
+explicitamente passaria pelo caso do fallback. Conferido com 3 sondas. ⚠️ Na mesma varredura
+`total_votes` foi de 70 para **80** — número do mapa GLOBAL, que segue valendo em `/catalog` e
+fora do modo Agrupar.
 
 🔴 **Legenda não cabe em cabeçalho de tabela.** Os 3 ícones de força moravam dentro do `<th>`,
 embaixo do nome: pedem **260px** numa linha (a 8,5px; **271px a 9px**), então com a coluna em
@@ -2378,7 +2381,7 @@ justificativa) e o card de reviews (933px). Bússola + Notas calculadas + Extern
 | Aba | Pergunta | O que entra |
 |---|---|---|
 | Visão Geral | *"quero ler isso?"* | Estado da obra · Sinopses + Interesse · Estrutura de abertura |
-| **Análise da IA** | *"o que a IA entendeu dela?"* | Resumo + 9 atributos · síntese das reviews · estimativa de arte · Deep Dive |
+| **Análise da IA** | *"o que a IA entendeu dela?"* | Resumo + 9 atributos · síntese das reviews · Deep Dive |
 | Notas & Avaliações | *"quanto vale perto das outras?"* | Bússola · Notas calculadas + Veredito · Avaliações externas |
 | Meu Status · Recomendações · Gêneros e Tags | como estavam | |
 
@@ -3163,7 +3166,7 @@ some do padrão, continua no seletor porque é o único jeito de ORDENAR por ano
 e alinhamento misto faz o olho reancorar. A exceção é Gêneros·Tags, texto corrido em muitos
 chips, onde a borda esquerda é o que dá o que ler.
 
-⚠️ **Mudar CHAVE de linha exige bump do `ROWS_CONFIG_STORAGE_KEY`** (hoje `v9`; o teste confere, a prosa não).
+⚠️ **Mudar CHAVE de linha exige bump do `ROWS_CONFIG_STORAGE_KEY`** (hoje `v10`; o teste confere, a prosa não).
 `normalizeRowsConfig` descarta chave desconhecida: sem o bump, quem tinha "status" escondido
 veria as duas linhas novas VISÍVEIS — a escolha da pessoa invertida em silêncio.
 
@@ -3232,7 +3235,7 @@ ambíguo ou com o segmento sub-pixel (4 sondas).
 
 Guardado por `tests/unit/ui/comparador-linhas-e-cabecalho.test.ts`.
 
-## Três controles do painel de filtros que mentiam pelo desenho
+## Controles do painel de filtros que mentiam pelo desenho
 
 Todos de 2026-08-14, em `components/ranking/ranking-filters.tsx` (`/ranking` e `/favorites`):
 
@@ -3244,14 +3247,8 @@ dedo. Hoje ele volta ao PADRÃO (`Completed` · `Want to Read + Untracked`), e o
 já usava como filtro implícito. Escrever a lista no `onClick` levaria a um estado que a página
 não reconhece como padrão, e o "Todos" reacenderia no render seguinte.
 
-🔴 **O filtro de arte tinha o mais restritivo no MEIO**: `Tudo · Forte · Sem fraca`, sendo que
-"Forte" é o topo 20% e "Sem fraca" corta só o fundo 20%. Segmentado é lido como escala. Hoje é
-`Tudo · Sem fracas · Top 20%`, com ordem em `ART_FILTER_ORDER` e o "20%" **derivado de
-`ART_BAND_CUTOFFS`** — o número no botão e o que corta a faixa são o mesmo fato.
-
-⚠️ Havia uma 2ª cópia dos rótulos (`ART_FILTER_LABELS`) que **ninguém lia**: repetia palavra por
-palavra o texto de `ART_BAND_LABELS` (o do card da obra) e só era exercitada por um teste que
-lia o objeto, não a tela. Foi apagada; o tooltip do controle deriva de `ART_BAND_LABELS`.
+O filtro de arte (`?art=`, `Tudo · Sem fracas · Top 20%`) saiu em 06/12/2026 com a estimativa
+de arte das listas; `?art=` em URL ou preset salvo é ignorado.
 
 🔴 **A COR do botão ativo era herdada, não escolhida — corrigido em 17/08/2026.** Com NENHUM
 filtro ligado, o card acendia **três pílulas**: "Não" (não esconde nada) e "Tudo" (não filtra
@@ -3267,7 +3264,7 @@ na URL** — `null` limpa o parâmetro ⇒ `selected`; qualquer outro ⇒ `cutti
 | papel | quando | cor |
 |---|---|---|
 | `selected` | é a posição atual e **não tira nada** ("Não", "Tudo") | `primary` |
-| `cutting` | esta opção **remove obras** ("Fortes", "Top 20%"…) | rosa |
+| `cutting` | esta opção **remove obras** ("Fortes", "Todas"…) | rosa |
 | `adult` | 18+ — fato sobre a **OBRA**, não sobre o filtro | vermelho |
 
 ⚠️ **A régua não é "azul = escolhido": é COR = está cortando.** Foi o que decidiu entre as duas
@@ -3281,51 +3278,6 @@ vermelho no próximo botão que alguém adicionar. Por isso `FilterSegment` (era
 (`components/titles/title-filters.tsx`) e passou a derivar do mesmo dono. Guardado por
 `tests/unit/ui/tom-do-segmentado-de-filtro.test.ts`, que **recorta a fonte de cada segmentado**
 e reprova classe de fundo escrita lá dentro (conferido com duas sondas).
-
-🔴 **O rótulo do meio era "Sem os 20% piores" e QUEBRAVA a linha — trocado por "Sem fracas" em
-17/08/2026 (escolha da Ana).** O custo estava medido desde o dia em que ele entrou e foi
-aceito como "não estoura o card": o segmentado ia de 180 para **249px** e a linha quebrava em
-duas. **"Não estoura" não é o mesmo que "cabe"** — a quebra caía justo na largura de uso, com o
-segmentado desalinhado dos dois vizinhos, e sobreviveu três dias a uma medição correta.
-
-Remedido no browser com o CSS e a fonte reais, replicando o grid da linha 2 (`showTierBand`
-ligado ⇒ ramo não-`roomy`). **O orçamento é 218px** (o que cabe no card de 366px do print) e o
-**teto útil é 208px** — a linha "Conteúdo 18+", que acima disso deixa de ser a mais larga:
-
-| rótulo | segmentado | a linha da arte cabe a partir de |
-|---|---|---|
-| `Sem os 20% piores` | 249px ❌ | card **399px** (grid ~1540) |
-| **`Sem fracas`** | **205px** ✅ | card **353px** (grid ~1376) |
-| ~~`Top 80%`~~ | 190px | card 340px |
-
-Com o card em 366px o antigo quebrava e o novo não; a altura cai de 255 para 219px e as três
-trilhas voltam a alinhar. ⚠️ Abaixo de ~350px de card a arte volta a quebrar, **junto com
-"Conteúdo 18+"** — degradação de tela estreita que já existia, não regressão desta troca.
-
-🔴 **A FORMA dos dois botões é diferente de propósito, e a primeira tentativa errou nisso.**
-`Top 80% · Top 20%` era simétrico, 190px e mais curto — e a simetria mentia: fazia o filtro de
-baixo parecer seleção positiva, quando ele é NEGATIVO e deixa passar obra **sem** estimativa
-(`artFilterMatches`). "Sem …" remove uma faixa; "Top …" seleciona um topo.
-
-⚠️ **Todo rótulo negativo COM o número estoura** — medido: `Sem o fundo 20%` 241px,
-`Sem 20% pior` 220px, `Sem o pior 20%` 230px; e os curtos que cabem sem dizer a ponta
-(`Corta 20%` 201px, `Fora 20%` 195px) trocam um erro por outro. Por isso o número **saiu** deste
-botão em vez de a frase encurtar: ele vive no tooltip, e botão sem número não mente sobre corte.
-⚠️ Em compensação a palavra "fraca" foi pro botão sem o "provavelmente" que `ART_BAND_LABELS`
-carrega — quem segura essa leitura é o rótulo **"Arte (estimada)"** ao lado. Se ele sair, o
-botão passa a prometer um julgamento da arte que o dado não paga (Chobits: 38 elogios, zero
-críticas, percentil 5).
-⚠️ **A ↓/↑ foi considerada e recusada** (`Sem ↓20% · Só ↑20%`, 207px): no MESMO painel a ↓ dos
-chips de Ordenação já quer dizer "decrescente".
-⚠️ O **chip de filtro ativo mudou junto** ("Sem a arte fraca (est.)"): chip com um nome ao lado
-de um botão com outro é dois nomes pro mesmo fato a dois centímetros um do outro.
-⚠️ O controle é gateado por dono, então **não dá para vê-lo sem sessão** — as larguras acima
-foram medidas clonando a linha vizinha no browser, com a fonte real, e a árvore desenhada é
-guardada por `tests/unit/ranking/filtro-de-arte-render.test.tsx` (que monta o segmentado pelo
-MESMO `ART_FILTER_ORDER.map` do painel: uma cópia dos três botões passaria verde com o painel
-enumerando à mão de novo).
-⚠️ Os cortes saíram de `lib/art/model.ts` para **`lib/art/bands.ts`** por peso de bundle: o
-painel é `"use client"` e importar o modelo levaria `lib/ml/{ridge,logistic,preprocessing}` junto.
 
 ⚠️ **O chip de ordenação escala com a quantidade de níveis** (`SORT_CHIP_SCALE`): 1 nível ocupa
 a linha (36px/14px), 5 ficam compactos (26px/12px). Duas armadilhas medidas: `SelectTrigger` traz
@@ -4160,9 +4112,9 @@ faz `relatar()` devolver `false`. É o "declara o que esperava achar" do título
 
 ### Onde vale, e a válvula
 
-Aplicado a **20 scripts** de correção: `adult-content-retroactive-bounds` · `normalizar-titulos` · `status-pela-traducao` · `capas-semanal`
+Aplicado a **19 scripts** de correção: `adult-content-retroactive-bounds` · `normalizar-titulos` · `status-pela-traducao` · `capas-semanal`
 · `normalizar-titulos-alternativos` · `reverter-calibracao-auto-aplicada` ·
-`backfill-faixa-citada` · `repick-dead-covers` · `seed-art-signal` · `tag-r19-adult` ·
+`backfill-faixa-citada` · `repick-dead-covers` · `tag-r19-adult` ·
 `push-opening-structure` · `recalcular-vies-da-dona` · `reconciliar-inferencia-estrutural` ·
 `backup-icloud` (não corrige nada, mas o seu "nada a enviar" também prova que olhou) ·
 `limpar-sufixo-legado-mangaupdates` · `conferir-links-comix` · `carregar-classificacao-etaria` ·
@@ -4679,7 +4631,7 @@ igual e passa a querer dizer outra coisa.
 
 ⚠️ **Paginar o que está LONGE do corte é de graça** — `fetchAllRows` para na primeira página
 curta, então é 1 requisição igual à de antes. Por isso foram junto `ingest` de tags 18+ (teto
-medido de 1.614), `tag-review` (894), `art-evidence` (649), `adult-audit` (0) e os 4 contadores
+medido de 1.614), `tag-review` (894), `adult-audit` (0) e os 4 contadores
 de `/curation/works` (558): não custa nada e tira o julgamento do caminho.
 
 Guardado por `tests/unit/orchestration/leitura-de-tabela-grande-tem-teto.test.ts`, que **varre
@@ -5272,7 +5224,8 @@ card continuar dizendo "Avaliar"; 3 sondas). O gate de fontes foi exercitado pon
 
 A avaliação de IA (`requestAiEvaluation`) devolve os 11 critérios **e** a Arte numa chamada só. Nenhuma
 segunda chamada, nenhum pipeline pago separado. Donos: `lib/ai-evaluation/art-signal.ts` (contrato e
-validador), `art-appendix.ts` (apêndice), `art-persistence.ts` (linha de `ai_evaluation_art`, migration 201).
+validador), `art-appendix.ts` (apêndice; os trechos saem de `art-evidence.ts`), `art-persistence.ts`
+(linha de `ai_evaluation_art`, migration 201).
 
 🔴 **Arte nunca derruba os 11.** `art` é obrigatório na TOOL e validado FORA do Zod dos 11: Arte
 ausente ou malformada vira `status = "invalid"`, sem evidência vira `"abstained"`, e em nenhum dos
@@ -5296,9 +5249,9 @@ modo FAIL-SOFT depois das notas (`triggerAiEvaluation`). Aceitar/pular os 11 nã
 linha = **Arte não avaliada** (avaliação antiga, ou fluxo de cadastro `works.ts`, que não grava Arte) —
 nunca `abstained`.
 
-⚠️ **`works.art_signal`/`art_estimate`/`art_percentile` continuam como estão** (filtro, mood). A Arte
-por IA `rated` é o sinal principal candidato; o determinístico fica como fallback e diagnóstico.
-**Nunca combine os dois num número.**
+⚠️ **A estimativa de arte das listas (sem IA) foi aposentada em 06/12/2026**: `works.art_signal` e
+`calculated_scores.art_estimate`/`art_percentile` são colunas legadas que o app não lê nem grava. A
+Arte por IA `rated` é o único sinal de arte; nada a combina com o legado.
 
 ⚠️ `VARIANTE_V30` existe só para o prompt v30 continuar reproduzível em teste; a produção é
 `PRODUCTION_VARIANT` (v32). O SYSTEM_PROMPT da v32 é o da v30, byte a byte; a v32 tem travas
@@ -6475,8 +6428,8 @@ Hoje o limite é testado pelos dois lados.
 
 `/guide/scores` (2026-08-19). O dicionário dos atributos responde "o que significa romance
 7,5?"; este responde o que a **Prioridade**, o **Alinhamento** e o **Veredito** querem dizer,
-e o que **não entra** em nenhum deles. São 26 verbetes em três camadas — o que a tela mostra
-(11), o que alimenta a Nota Prevista (9 + 5 referências) e o que você controla (6) — mais a
+e o que **não entra** em nenhum deles. São 25 verbetes em três camadas — o que a tela mostra
+(10), o que alimenta a Nota Prevista (9 + 4 referências) e o que você controla (6) — mais a
 lista de exclusões e o mapa do fluxo.
 
 🔴 **A derivação que dá sentido à página é a das FEATURES.** `buildScoreGlossary` percorre
@@ -7127,7 +7080,7 @@ que adotar a conveniente ([[gotcha-doc-afirma-correcao-revertida]]).
 
 ## Tests
 
-`npm run test` → **suíte inteira passando** (6.629 testes em 582 arquivos em 05/12/2026, 24 pulados; o número muda a cada PR). O histórico abaixo foi remedido em
+`npm run test` → **suíte inteira passando** (6.589 testes em 578 arquivos em 06/12/2026, 24 pulados; o número muda a cada PR). O histórico abaixo foi remedido em
 2026-09-23, depois do fast-forward para `cab6511` (o rollout dos 11, que trouxe **6 arquivos de
 teste**) e do hardening de alvo/diagnóstico (**+1 arquivo**,
 `orchestration/recalc-scores-alvo-explicito`, e +7 casos em `criterios-existem-antes-de-pagar`).

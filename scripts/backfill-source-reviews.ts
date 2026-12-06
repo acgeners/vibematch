@@ -30,8 +30,8 @@
  * do app ("Buscar reviews") gera o digest; aqui NÃO, porque o ganho dele só aparece na
  * re-avaliação e isso é outra decisão, com outro orçamento.
  *
- * ⚠️ O que a gravação MEXE além de `work_reviews` (de graça, mas visível): `works.reviews_hash`,
- * `works.art_signal` (extração local) e, na obra com avaliação concluída, `ai_eval_reviews_stale`
+ * ⚠️ O que a gravação MEXE além de `work_reviews` (de graça, mas visível): `works.reviews_hash`
+ * e, na obra com avaliação concluída, `ai_eval_reviews_stale`
  * — ela entra na fila "Reviews novas" de `/curation/works`. É o sinal certo (a avaliação não viu
  * essas reviews), e por isso o resumo imprime QUANTAS vão entrar. Obra sem review nova não é
  * gravada, então nada disso muda nela.
@@ -263,7 +263,7 @@ async function main() {
       () => fonte.buscar(alvo),
       // `accumulate` = união por fonte; NUNCA remove review boa de outra fonte.
       // `skipPaidEnrichment` = sem digest/resumo Sonnet. Custo de IA: zero.
-      // Sem review nova a obra NÃO é gravada: o save reescreveria o sinal de arte à toa.
+      // Sem review nova a obra NÃO é gravada: o save reescreveria o fingerprint à toa.
       async (reviews) => {
         novas = soAsNovas(existentes.get(alvo.workId), reviews)
         if (APPLY && novas.length > 0) {

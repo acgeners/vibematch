@@ -74,7 +74,7 @@ export function MoodRefineDialog({
    *
    * 🔴 Só faz sentido no escopo LISTA, e é o que torna o botão honesto: o gatilho
    * diz "mudar o refino", e abrir vazio transformava "mudar" em "refazer do zero" —
-   * quem quisesse trocar arte de +2 para +1 perdia as outras dimensões. No escopo
+   * quem quisesse trocar sinopse de +2 para +1 perdia as outras dimensões. No escopo
    * cluster o popup continua nascendo vazio, porque lá cada comparação é uma
    * pergunta nova sobre outras obras.
    */
@@ -421,8 +421,8 @@ function IntensityScale({
   onChange: (w: AttributeWeight | null) => void
   className?: string
   /**
-   * Dimensão SEM oposto com sentido (arte, alinhamento, sinopse, média externa):
-   * desenha só neutro→priorizar. Oferecer "evitar arte boa" seria um controle que
+   * Dimensão SEM oposto com sentido (alinhamento, sinopse, média externa):
+   * desenha só neutro→priorizar. Oferecer "evitar sinopse boa" seria um controle que
    * não quer dizer nada — ver MOOD_DIMENSION_INFO.
    */
   positiveOnly?: boolean

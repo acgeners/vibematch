@@ -18,7 +18,7 @@
  * | papel | quando | cor |
  * |---|---|---|
  * | `selected` | é a posição atual e ela **não tira nada** da lista ("Não", "Tudo") | `primary` |
- * | `cutting`  | esta opção **remove obras** da lista ("Fortes", "Top 20%"…) | rosa |
+ * | `cutting`  | esta opção **remove obras** da lista ("Fortes", "Todas"…) | rosa |
  * | `adult`    | conteúdo 18+ — fato sobre a **OBRA**, não sobre o filtro | vermelho |
  *
  * ⚠️ `cutting` e `adult` são cores parecidas e isso é de propósito: as duas dizem "esta opção

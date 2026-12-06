@@ -46,7 +46,6 @@ export type AttributeWeight = -2 | -1 | 1 | 2
  *
  * | dimensão | separa | observação |
  * |---|---|---|
- * | `art` | **79,8%** | cobertura 97,5% — um dos separadores mais fortes |
  * | `popularity` | 74,0% | volume de votos |
  * | `alignment` | 73,3% | percentil de alinhamento com o perfil |
  * | `synopsis` | 55,0% | o ♥ do Interesse |
@@ -58,7 +57,6 @@ export type AttributeWeight = -2 | -1 | 1 | 2
  * simétrico (curto e longo são dois alvos, não menos e mais de uma coisa boa).
  */
 export type MoodPracticalDimension =
-  | "art"
   | "alignment"
   | "popularity"
   | "synopsis"
@@ -68,7 +66,6 @@ export type MoodPracticalDimension =
   | "reading"
 
 export const MOOD_PRACTICAL_DIMENSIONS: readonly MoodPracticalDimension[] = [
-  "art",
   "alignment",
   "popularity",
   "synopsis",
@@ -193,8 +190,6 @@ export interface MoodWork {
   totalVotes: number
   /** Interesse na sinopse (♥..♥♥♥♥) — ordinal = nº de ♥. */
   synopsisQuality: string | null
-  /** Percentil da estimativa de arte (0–1). NULL = sem estimativa (3º estado, nunca média). */
-  artPercentile?: number | null
   /** Id do status de publicação — vira "dá pra começar agora?" via `startabilityOf`. */
   publicationStatusId?: number | null
   /** Média externa das plataformas (0–10). */
@@ -233,7 +228,7 @@ export function startabilityOf(publicationStatusId: number | null | undefined): 
      acabou" era tratado como "acabou incompleta", o pior caso possível. O docstring
      já afirmava "cai no meio, não em zero"; a prosa estava certa e o código não.
      NULL faz o cálculo tratar como SEM DADO — contribuição neutra —, que é o
-     tratamento correto de ausência e o mesmo que a obra sem estimativa de arte recebe.
+     tratamento correto de ausência e o mesmo que qualquer dimensão sem dado recebe.
      Afeta 3 obras hoje, mas o modo de falha é o que importa: status novo no Supabase
      entraria calado como "pior caso". */
   return null
@@ -351,10 +346,9 @@ function activeDimensions(mood: MoodRefine, ranges?: MoodCriterionRanges): Dimen
  * coisas é o que mantém `-2` como espelho exato de `+2`.
  *
  * ⚠️ `null` significa SEM DADO e vira contribuição neutra (0,5) no cálculo — nunca
- * zero. Obra sem estimativa de arte não pode afundar por causa disso.
+ * zero. Obra sem o dado não pode afundar por causa disso.
  */
 const PRACTICAL_METRIC: Record<MoodPracticalDimension, (w: MoodWork) => number | null> = {
-  art: (w) => w.artPercentile ?? null,
   alignment: (w) => w.personalFit,
   popularity: (w) => w.totalVotes,
   // O ordinal do Interesse é o nº de ♥ — a string é o dado, o comprimento é a escala.

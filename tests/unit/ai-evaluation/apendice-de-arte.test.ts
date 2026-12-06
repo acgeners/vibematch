@@ -27,7 +27,7 @@ import {
   VARIANTE_V30,
 } from "@/lib/ai-evaluation/service"
 import type { AiEvaluationRequest } from "@/lib/ai-evaluation/service"
-import { classificarEvidenciaDeArte } from "@/lib/art/signal"
+import { classificarEvidenciaDeArte } from "@/lib/ai-evaluation/art-evidence"
 import type { SourcedReview } from "@/lib/external/types"
 import { CRITERION_SLUGS } from "@/types/domain"
 

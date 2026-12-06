@@ -33,14 +33,6 @@ export interface MoodDimensionInfo {
 }
 
 export const MOOD_DIMENSION_INFO: Record<MoodPracticalDimension, MoodDimensionInfo> = {
-  art: {
-    key: "art",
-    name: "Arte",
-    emoji: "🎨",
-    up: "Arte melhor",
-    down: null,
-    hint: "Posição da estimativa de arte no catálogo. Separa 80% das obras empatadas — é um dos sinais mais fortes aqui.",
-  },
   publication: {
     key: "publication",
     name: "História",
@@ -107,7 +99,6 @@ export const MOOD_DIMENSION_INFO: Record<MoodPracticalDimension, MoodDimensionIn
 
 /** Ordem de exibição — as que mais separam obras empatadas primeiro (medido 2026-08-15). */
 const MOOD_DIMENSION_ORDER_ALL: readonly MoodPracticalDimension[] = [
-  "art",
   "popularity",
   "alignment",
   "synopsis",

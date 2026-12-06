@@ -61,7 +61,7 @@ describe("os níveis que valem", () => {
 
   it("sem tags, tudo que é pessoal vai para a média externa (o comportamento de antes)", () => {
     expect(campos(effectiveSortLevels(PADRAO_FREE, "platform"))).toEqual(["platform_avg"])
-    expect(campos(effectiveSortLevels([L("art"), L("alignment_score"), L("title")], "platform"))).toEqual([
+    expect(campos(effectiveSortLevels([L("alignment_score"), L("title")], "platform"))).toEqual([
       "platform_avg",
       "title",
     ])

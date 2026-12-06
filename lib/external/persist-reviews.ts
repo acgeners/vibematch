@@ -3,7 +3,6 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import type { SourcedReview, ExternalSourceId } from "@/lib/external/types"
 import { ensureReviewSummary, ensureReviewDigest } from "@/lib/orchestration/integrations/reviews"
 import { getReviewSynthesisToggles } from "@/server/queries/current-user"
-import { refreshArtSignalForWork } from "@/lib/art/refresh"
 import { pgSafeText } from "@/lib/text/pg-safe-text"
 
 /**
@@ -199,12 +198,6 @@ export async function saveWorkReviews(
   } catch (err) {
     console.error("[work_reviews] fingerprint/stale falhou (migration 120?):", err)
   }
-
-  // Sinal de arte: o pool de reviews mudou, então as menções e o léxico mudaram junto.
-  // Fica ANTES do `skipPaidEnrichment` de propósito — é extração local, não gera custo de
-  // IA, e pular aqui deixaria o caminho barato com sinal permanentemente velho. Não lança
-  // (o próprio helper engole e loga com prefixo `[arte-signal]`).
-  await refreshArtSignalForWork(workId)
 
   // `skipPaidEnrichment`: persiste as reviews (exibição) mas NÃO gera resumo/digest
   // pagos. Usado quando o usuário optou por salvar a obra sem enriquecimento IA

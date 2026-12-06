@@ -170,7 +170,7 @@ export function permutarExtras(coorte: ExperimentWork[], seed: number): Experime
 
 const oof = (ws: ExperimentWork[], criterios: readonly string[]) =>
   expectedOutOfFoldPredictions(
-    ws.map((w) => w.input), ws.map((w) => w.userScore), false, 5, false,
+    ws.map((w) => w.input), ws.map((w) => w.userScore), false, 5,
     { criterionSlugs: criterios },
   )
 
@@ -209,7 +209,7 @@ function braco(ws: ExperimentWork[], criterios: readonly string[]): BracoDoExper
   const pred = oof(ws, criterios)
   if (!pred) return null
   const y = ws.map((w) => w.userScore)
-  const modelo = trainExpectedPredictor(ws.map((w) => w.input), y, false, false, {
+  const modelo = trainExpectedPredictor(ws.map((w) => w.input), y, false, {
     criterionSlugs: criterios,
   })
   const coeficientes = criterios.map((slug, i) => ({

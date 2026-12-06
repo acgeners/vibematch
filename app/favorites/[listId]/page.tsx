@@ -31,7 +31,6 @@ import { CRITERION_SLUGS } from "@/types/domain"
 import type { SynopsisQuality } from "@/types/domain"
 import { MAX_COMPARE_WORKS } from "@/lib/compare-config"
 import { readStatusFilter } from "@/lib/status-filter-toggle"
-import { parseArtFilter } from "@/lib/art/url"
 import { getScoresReader } from "@/server/queries/user-scores"
 import { defaultSortForBasis, resolveSortBasis } from "@/lib/ranking/sort-basis"
 import { getVerdictScale } from "@/server/queries/verdict-scale"
@@ -143,8 +142,8 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
   //
   // Sem modelo (menos de 20 notas), a mesma conversão que `getRanking` aplica: o painel tem de
   // mostrar o Alinhamento que de fato ordena, não a "N. Prevista" que não existe para a pessoa.
-  const artScoresReader = await getScoresReader()
-  const sortBasis = resolveSortBasis(artScoresReader)
+  const scoresReader = await getScoresReader()
+  const sortBasis = resolveSortBasis(scoresReader)
   const defaultSort = defaultSortForBasis(
     isMulti ? "groups:desc,expected_score:desc" : "expected_score:desc",
     sortBasis,
@@ -183,11 +182,6 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
   const adultParam = str("adult")
   const adultFilter = adultParam === "hide" || adultParam === "only" ? adultParam : undefined
 
-  // Estimativa de arte (?art=forte|sem_fraca). Faixa, nunca pontos — ver lib/art/url.ts.
-  const artFilter = parseArtFilter(str("art"))
-  // 🔴 Quem NÃO é o dono não tem estimativa de arte (o overlay a anula), então o controle
-  // não pode aparecer: "Forte" devolveria vazio, indistinguível de "não há obra com arte
-  // forte". O reader foi lido acima, para a ordenação padrão.
   // Régua do Veredito (migration 193) — descreve o catálogo, então vem do servidor.
   const verdictScale = await getVerdictScale()
 
@@ -250,7 +244,6 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
           : listDetail!.workIds,
     includeFinishedDropped: true,
     adultFilter,
-    artFilter,
     groupCountByWorkId: groupCountsFrom(membership),
     sortLevels,
   }
@@ -412,7 +405,6 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
         showTierBand={false}
         showHideAvoided
         preferHideAvoided={preferHideAvoided}
-        showArtFilter={artScoresReader.isOwner}
         // A recorrência só é ordenável onde a contagem é carregada — e o painel precisa
         // CONHECER o campo, senão ele lê `sort=groups:desc` como "N. Prevista" e o
         // "Aplicar filtros" seguinte apaga a ordenação da página.

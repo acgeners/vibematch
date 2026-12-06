@@ -66,7 +66,6 @@ import {
   ensureSignedIn,
   ensurePermission,
   ensureAdmin,
-  getOwnerUserId,
 } from "@/server/queries/current-user"
 import { LABELS } from "@/lib/constants/ui-labels"
 import { getScoreColorThresholds } from "@/server/queries/score-thresholds"
@@ -74,8 +73,6 @@ import { getWorkReviews } from "@/server/queries/work-reviews"
 import { getLastDeepDive } from "@/server/queries/deep-dive"
 import { getOpeningStructure } from "@/server/queries/opening-structure"
 import { OpeningStructureCard } from "@/components/titles/opening-structure-card"
-import { ArtEstimateCard } from "@/components/titles/art-estimate-card"
-import { getArtEvidenceForWork } from "@/server/queries/art-evidence"
 import { getCalibrationProvenanceForWork } from "@/server/queries/calibration"
 import { getSynopsisPredictionForWork } from "@/server/queries/synopsis-quality"
 import { getGenerationReadinessMany } from "@/server/queries/generation-readiness"
@@ -932,12 +929,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   // A avaliação em vigor: "Desfazer esta avaliação" (migration 231) e os sinais dela (PR 3b). Só a
   // curadoria vê, então só ela paga a leitura.
   const evaluationInForce = isAdmin ? await getEvaluationInForce(work.id as string) : null
-
-  // Piloto da estimativa de arte: só para quem cura. A estimativa é treinada nos rótulos DELA
-  // — servi-la a outra pessoa seria o gosto do dono com cara de fato do catálogo.
-  const artEvidence = isAdmin
-    ? await getArtEvidenceForWork(work.id as string, await getOwnerUserId())
-    : null
 
   // O que o "Gerar tudo" encontraria nesta obra (lib/generate-all/work-pieces.ts). Só pra
   // quem cura — o botão não existe para o leitor —, e o único dado novo é a contagem de
@@ -1833,13 +1824,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
           summaryModel: aiProvenance.review_summarizer?.model ?? null,
         }}
       />
-              {/* Estimativa de arte (piloto) — fica na VISÃO GERAL, e depois das sinopses, porque
-                  é EVIDÊNCIA sobre a obra e não nota: as notas moram na aba "Notas & Avaliações",
-                  e pôr um número de 0–10 lá dentro convidaria a comparar com os 9 atributos, numa
-                  escala comprimida a ~0,49× que não é comparável. Coluna principal, não sidebar,
-                  pelo mesmo motivo do card abaixo: as frases dos leitores são a prova, e em 240px
-                  elas virariam tooltip. */}
-              {artEvidence && <ArtEstimateCard data={artEvidence} />}
 
       {/* Consultor IA — Deep Dive (entre as notas e o detalhamento por critério).
           Em obra de leitura ENCERRADA não cabe rodar NOVA análise, mas se já existe uma

@@ -82,7 +82,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { addWorksToList, countSelectedWorksInFolders, removeWorksFromList } from "@/server/actions/lists"
 import type { ListPickerOption, WorkGroupRef } from "@/server/queries/lists"
 import { GroupCountCell } from "@/components/titles/group-count-cell"
-import { AlignmentCell, AlignmentScoreCell, ArtCell, ChanceCell, DecisionCell, ManualInterestCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
+import { AlignmentCell, AlignmentScoreCell, ChanceCell, DecisionCell, ManualInterestCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
 import { computeDecisionScore } from "@/lib/calculations/decision"
 import { CHANCE_LABELS } from "@/lib/calculations/forces"
 import type { VerdictScale } from "@/lib/calculations/decision"
@@ -225,7 +225,6 @@ function workToMoodWork(w: WorkWithRelations, verdictScale: VerdictScale | null)
       (w as { synopsis_quality?: string | null }).synopsis_quality ??
       (w as { predicted_synopsis_quality?: string | null }).predicted_synopsis_quality ??
       null,
-    artPercentile: cs?.art_percentile ?? null,
     publicationStatusId: w.publication_status_id ?? null,
     platformAvg: cs?.platform_avg ?? null,
     year: (w as { year?: number | null }).year ?? null,
@@ -1267,7 +1266,6 @@ function WorkListView({
         />
       )
     },
-    art: (work) => <ArtCell percentile={work.calculated_scores?.art_percentile ?? null} />,
     expected_score: (work) => (
       <ScoreBadge
         score={work.calculated_scores?.expected_score ?? null}

@@ -56,8 +56,6 @@ export interface CompareWork extends HiatusFields {
   totalVotes: number
   /** Chance de gostar (0–100) — Força 1 da Bússola (chance_score calibrado). NULL quando stub/arquivada. */
   chanceScore: number | null
-  /** Percentil da estimativa de arte (0–1). NULL = sem estimativa — nunca "média". */
-  artPercentile: number | null
   alignmentScore: number | null
   alignmentJustification: string | null
   alignmentAt: string | null
@@ -273,7 +271,6 @@ function mapWorkToCompare(
     // 1h ou mais) o comparador mostrava um total e a página da obra outro.
     totalVotes: sumVotes(work.platform_ratings ?? []),
     chanceScore: work.calculated_scores?.chance_score ?? null,
-    artPercentile: work.calculated_scores?.art_percentile ?? null,
     alignmentScore: work.calculated_scores?.alignment_score ?? null,
     alignmentJustification: work.calculated_scores?.alignment_justification ?? null,
     alignmentAt: work.calculated_scores?.alignment_at ?? null,

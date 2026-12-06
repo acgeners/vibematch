@@ -11,7 +11,7 @@
  * é o modelo, e o validador `normalizarArte` confere as citações contra o trecho enviado.
  */
 
-import { classificarEvidenciaDeArte } from "@/lib/art/signal"
+import { classificarEvidenciaDeArte } from "@/lib/ai-evaluation/art-evidence"
 import { deduplicateReviews } from "@/lib/ai-evaluation/review-dedup"
 import type { SourcedReview } from "@/lib/external/types"
 

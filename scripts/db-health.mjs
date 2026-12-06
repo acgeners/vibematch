@@ -538,7 +538,7 @@ if (idsCompartilhados?.idErrado || idsCompartilhados?.duplicataAtiva) {
 }
 
 // A nuvem estar à frente é o REGIME NORMAL — o app roda contra ela, então artefato novo
-// (review_summary, art_signal, digest) nasce lá e o local só o vê no próximo db:pull.
+// (review_summary, digest) nasce lá e o local só o vê no próximo db:pull.
 // Vira nota justamente para o alarme acima significar uma coisa só: dado preso no local.
 if (editadas?.soNuvem) {
   console.log(`\n  ⓘ  ${editadas.soNuvem} obra(s) em que a NUVEM está à frente — rotina, não é problema.`)

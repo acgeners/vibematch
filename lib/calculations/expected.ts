@@ -131,7 +131,7 @@ const MIN_TRAIN = 20
 
 // Quais índices do feature vector pertencem a cada grupo (pra decomposição).
 // Categorical (Status one-hot) é considerado baseline. O tamanho dos blocos
-// baseline e quality é dinâmico por treino (includeArt / includeQuality) — a
+// quality é dinâmico por treino (includeQuality) — a
 // contagem vive dentro de `trainExpectedPredictor`.
 
 export interface ExpectedScoreInput {
@@ -155,16 +155,6 @@ export interface ExpectedScoreInput {
   origin: string
   // Quality (8 granulares; null pra obras não lidas → imputado pela mediana)
   postScores: Partial<Record<PostScoreField, number | null>>
-  /**
-   * EXPERIMENTAL — estimativa 0–10 da nota de arte, produzida por um modelo barato
-   * (tags + digest + léxico). Só entra no Ridge quando `includeArt` é ligado; sem o flag
-   * o campo é ignorado e o vetor de features é byte-idêntico ao de produção.
-   *
-   * 🔴 Quem preencher isto TEM que usar estimativa OUT-OF-FOLD. O rótulo de arte
-   * (`like_art_score`) é 1/7 do `user_score` que o Ridge prevê, nas MESMAS obras —
-   * uma estimativa in-sample põe 1/7 do alvo dentro das features e infla o ganho.
-   */
-  artEstimate?: number | null
 }
 
 export interface ExpectedDecomposition {
@@ -226,7 +216,6 @@ export interface TrainedExpectedPredictor {
 function buildNumericRow(
   input: ExpectedScoreInput,
   includeQuality = false,
-  includeArt = false,
   criterios: readonly string[] = SCORING_CRITERION_SLUGS,
 ): NumericRow {
   const row: (number | null)[] = []
@@ -245,12 +234,6 @@ function buildNumericRow(
   row.push(input.criterionFitScore ?? null)
   row.push(input.releaseAge ?? null)
   row.push(input.runLength ?? null)
-  // ArtEstimate entra no BLOCO BASELINE (logo após RunLength) pra não deslocar os
-  // índices de quality/one-hot da decomposição. Ver `artEstimate` no input.
-  if (includeArt) {
-    const a = input.artEstimate
-    row.push(a == null || !Number.isFinite(a) ? null : a)
-  }
   // post_*_score (8 quality) — só entram no Ridge no plano Pago (L0+), quando
   // existem pra TODA obra (user pós-leitura OU estimativa IA pras não-lidas).
   // No Free ficam de fora (imputação→colapso nas não-lidas). Ver doc-comment.
@@ -279,7 +262,6 @@ export function trainExpectedPredictor(
   trainInputs: ExpectedScoreInput[],
   trainTargets: number[],
   includeQuality = false,
-  includeArt = false,
   opts: ExpectedModelOptions = {},
 ): TrainedExpectedPredictor {
   const criterios = opts.criterionSlugs ?? SCORING_CRITERION_SLUGS
@@ -289,10 +271,7 @@ export function trainExpectedPredictor(
 
   // Feature set numérico depende do plano: Pago (includeQuality) adiciona os
   // 8 quality granulares; Free fica só nos 14 baseline.
-  const nomesBase = baselineNumericFeatures(criterios)
-  const baselineFeatureNames: readonly string[] = includeArt
-    ? [...nomesBase, "ArtEstimate"]
-    : nomesBase
+  const baselineFeatureNames: readonly string[] = baselineNumericFeatures(criterios)
   const baselineCount = baselineFeatureNames.length
   const qualityFeatureNames: readonly string[] = includeQuality ? POST_SCORE_FIELDS : []
   const numericFeatureNames = [...baselineFeatureNames, ...qualityFeatureNames]
@@ -333,7 +312,7 @@ export function trainExpectedPredictor(
     }
   }
 
-  const numericRows = trainInputs.map((inp) => buildNumericRow(inp, includeQuality, includeArt, criterios))
+  const numericRows = trainInputs.map((inp) => buildNumericRow(inp, includeQuality, criterios))
   const categoricalRows = trainInputs.map(buildCategoricalRow)
 
   const numImputer = new MedianImputer().fit(numericRows)
@@ -385,7 +364,7 @@ export function trainExpectedPredictor(
   }
 
   function transform(inputs: ExpectedScoreInput[]): number[][] {
-    const numRows = inputs.map((inp) => buildNumericRow(inp, includeQuality, includeArt, criterios))
+    const numRows = inputs.map((inp) => buildNumericRow(inp, includeQuality, criterios))
     const catRows = inputs.map(buildCategoricalRow)
     const numImp = numImputer.transform(numRows)
     const numSc = numScaler.transform(numImp)
@@ -506,7 +485,6 @@ export function expectedOutOfFoldPredictions(
   targets: number[],
   includeQuality = false,
   kFolds = 5,
-  includeArt = false,
   opts: ExpectedModelOptions = {},
 ): number[] | null {
   if (inputs.length !== targets.length) {
@@ -548,7 +526,7 @@ export function expectedOutOfFoldPredictions(
       }
     }
     if (trIn.length === 0 || teIn.length === 0) continue
-    const predictor = trainExpectedPredictor(trIn, trTg, includeQuality, includeArt, opts)
+    const predictor = trainExpectedPredictor(trIn, trTg, includeQuality, opts)
     if (predictor.isStub) {
       const fallback = trTg.length > 0 ? trTg.reduce((a, b) => a + b, 0) / trTg.length : 7.0
       for (const idx of teOrder) preds[idx] = fallback

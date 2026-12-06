@@ -33,15 +33,15 @@ const ROOT = path.resolve(import.meta.dirname, "..")
 const LOCAL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 const MIGRATION = path.join(ROOT, "supabase/migrations/202_canonical_contract.sql")
 
-// Linha que o recalc grava (rowsComArte de `server/actions/calculations.ts`), SEM o contrato.
+// Linha que o recalc grava (`rows` de `server/actions/calculations.ts`), SEM o contrato.
 const COLS_RECALC = [
   "total_votes", "platform_avg", "ia_eval", "ia_eval_normalized", "chapters_normalized", "calc_score",
   "expected_score", "expected_baseline", "expected_quality_adj", "expected_is_stub", "mae_calc", "rmse_calc",
   "personal_fit", "personal_fit_percentile", "chance_score", "chance_is_stub", "tag_overlap_net",
-  "formula_version", "calculated_at", "art_estimate", "art_percentile",
+  "formula_version", "calculated_at",
 ]
 const VALS_RECALC = (exp) =>
-  `100, 7.1, 6.2, 6.4, 0.5, 6.9, ${exp}, 7, 0, false, 0.6, 0.8, 0.5, 50, 55, false, 1, 'v15', now(), null, null`
+  `100, 7.1, 6.2, 6.4, 0.5, 6.9, ${exp}, 7, 0, false, 0.6, 0.8, 0.5, 50, 55, false, 1, 'v15', now()`
 const upsertCs = (w, exp, contrato) => {
   const cols = [...COLS_RECALC, ...(contrato ? ["scoring_contract"] : [])]
   const vals = `${VALS_RECALC(exp)}${contrato ? `, '${contrato}'` : ""}`

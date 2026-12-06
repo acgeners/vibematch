@@ -46,10 +46,10 @@ function input(i: number, extra: Partial<ExpectedScoreInput> = {}): ExpectedScor
   }
 }
 
-function trained(includeQuality = false, includeArt = false) {
-  const inputs = Array.from({ length: 40 }, (_, i) => input(i, { artEstimate: 5 + (i % 5) } as Partial<ExpectedScoreInput>))
+function trained(includeQuality = false) {
+  const inputs = Array.from({ length: 40 }, (_, i) => input(i))
   const targets = inputs.map((inp, i) => 5 + (inp.categoryScores.romance ?? 5) * 0.3 + (i % 3) * 0.2)
-  return { predictor: trainExpectedPredictor(inputs, targets, includeQuality, includeArt), inputs }
+  return { predictor: trainExpectedPredictor(inputs, targets, includeQuality), inputs }
 }
 
 describe("explain: a justificativa é a MESMA conta da previsão", () => {
@@ -82,8 +82,8 @@ describe("explain: a justificativa é a MESMA conta da previsão", () => {
 })
 
 describe("grupos: entrada nova do modelo nunca cai em 'Outros' calada", () => {
-  it("toda entrada possível do modelo tem grupo próprio (com qualidade e arte ligadas)", () => {
-    const { predictor } = trained(true, true)
+  it("toda entrada possível do modelo tem grupo próprio (com qualidade ligada)", () => {
+    const { predictor } = trained(true)
     const semGrupo = predictor.featureNames.filter((n) => groupOfFeature(n) === "outros")
     expect(semGrupo).toEqual([])
     // E toda uma tem NOME legível (o dono é `resolveFeatureLabel`): nome cru na tela é o mudo.
