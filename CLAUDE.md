@@ -1947,8 +1947,8 @@ deixou de calcular. Ela previa só o gosto do dono, na prática respondia "a obr
 acertava pouco mais que prever a média. `works.art_signal` e `calculated_scores.art_estimate`/
 `art_percentile` ficam no banco como LEGADO (sem migration): o app não as lê nem grava, e o
 overlay de `PERSONAL_SCORE_FIELDS` ainda as anula para quem não é o dono. `?art=` em URL ou
-preset salvo é ignorado. O sinal de arte que segue valendo é o da avaliação por IA (v32,
-`ai_evaluation_art`).
+preset salvo é descartado pelos painéis (ver a seção dos filtros). O sinal de arte que segue
+valendo é o da avaliação por IA (v32, `ai_evaluation_art`).
 
 ## O Veredito na Prioridade era um IMPOSTO, não um ajuste
 
@@ -3248,7 +3248,12 @@ já usava como filtro implícito. Escrever a lista no `onClick` levaria a um est
 não reconhece como padrão, e o "Todos" reacenderia no render seguinte.
 
 O filtro de arte (`?art=`, `Tudo · Sem fracas · Top 20%`) saiu em 06/12/2026 com a estimativa
-de arte das listas; `?art=` em URL ou preset salvo é ignorado.
+de arte das listas. **Filtro aposentado sai do RASCUNHO, não só da consulta:** os painéis
+(`RankingFilters`, `TitleFilters`) passam a URL aplicada e todo preset por
+`dropRetiredFilterParams` (`lib/ranking/retired-params.ts`, lista `RETIRED_FILTER_PARAMS`);
+sem isso o `art` de um link ou preset antigo contava como filtro e voltava a cada "Aplicar".
+Filtro aposentado novo entra nessa lista. Guardado por
+`tests/unit/ranking/filtro-aposentado-nao-volta.test.tsx` (render, 5 sondas).
 
 🔴 **A COR do botão ativo era herdada, não escolhida — corrigido em 17/08/2026.** Com NENHUM
 filtro ligado, o card acendia **três pílulas**: "Não" (não esconde nada) e "Tudo" (não filtra
@@ -7080,7 +7085,7 @@ que adotar a conveniente ([[gotcha-doc-afirma-correcao-revertida]]).
 
 ## Tests
 
-`npm run test` → **suíte inteira passando** (6.589 testes em 578 arquivos em 06/12/2026, 24 pulados; o número muda a cada PR). O histórico abaixo foi remedido em
+`npm run test` → **suíte inteira passando** (6.597 testes em 579 arquivos em 06/12/2026, 24 pulados; o número muda a cada PR). O histórico abaixo foi remedido em
 2026-09-23, depois do fast-forward para `cab6511` (o rollout dos 11, que trouxe **6 arquivos de
 teste**) e do hardening de alvo/diagnóstico (**+1 arquivo**,
 `orchestration/recalc-scores-alvo-explicito`, e +7 casos em `criterios-existem-antes-de-pagar`).

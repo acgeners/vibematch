@@ -19,6 +19,7 @@ import {
   selectedOptionLabel,
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
+import { dropRetiredFilterParams } from "@/lib/ranking/retired-params"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   Command,
@@ -821,7 +822,8 @@ export function TitleFilters({
 }: TitleFiltersProps) {
   const router = useRouter()
   const appliedSearchParams = useSearchParams()
-  const appliedSearchString = appliedSearchParams.toString()
+  // Sem os filtros aposentados (`?art=`): mesma régua do painel do /ranking.
+  const appliedSearchString = dropRetiredFilterParams(appliedSearchParams.toString())
   const [draftSearch, setDraftSearch] = useState(appliedSearchString)
   const searchParams = useMemo(() => new URLSearchParams(draftSearch), [draftSearch])
   const [, startTransition] = useTransition()

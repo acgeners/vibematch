@@ -50,6 +50,7 @@ import { ActiveFilterChips } from "@/components/ranking/active-filter-chips"
 import { CollapseIconTrigger, CollapseTitleTrigger } from "@/components/ui/collapse-trigger"
 import type { ActiveFilterChip, ActiveFilterValue } from "@/components/ranking/active-filter-chips"
 import { filterSegmentClass, filterSegmentRole } from "@/lib/ui/filter-segment-tone"
+import { dropRetiredFilterParams } from "@/lib/ranking/retired-params"
 import { hideAvoidedOffValue, resolveHideAvoided } from "@/lib/tags/hide-avoided"
 import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 
@@ -2355,7 +2356,9 @@ export function RankingFilters({
     : "minmax(0,1.4fr) minmax(0,2.1fr) minmax(0,1.3fr)"
   const router = useRouter()
   const appliedSearchParams = useSearchParams()
-  const appliedSearchString = appliedSearchParams.toString()
+  // Sem os filtros APOSENTADOS (`?art=` de link antigo ou preset): eles não entram no rascunho,
+  // não contam como filtro aplicado e não voltam à URL no "Aplicar".
+  const appliedSearchString = dropRetiredFilterParams(appliedSearchParams.toString())
   const [draftSearch, setDraftSearch] = useState(appliedSearchString)
 
   // 🔴 O rascunho ADOTA a URL sempre que ela muda por fora do painel.
@@ -2412,7 +2415,7 @@ export function RankingFilters({
   const appliedPreset = useMemo(() => {
     const canon = canonicalizeQuery(appliedSearchString)
     if (!canon) return null
-    return presets.find((p) => canonicalizeQuery(p.query) === canon) ?? null
+    return presets.find((p) => canonicalizeQuery(dropRetiredFilterParams(p.query)) === canon) ?? null
   }, [appliedSearchString, presets])
 
   const updateParams = useCallback(
@@ -2453,7 +2456,9 @@ export function RankingFilters({
     startTransition(() => router.replace(basePath))
   }
 
-  const applyPreset = (query: string) => {
+  const applyPreset = (savedQuery: string) => {
+    // Preset salvo antes de um filtro ser aposentado ainda o carrega — ele sai aqui.
+    const query = dropRetiredFilterParams(savedQuery)
     setDraftSearch(query)
     const target = query ? `${basePath}?${query}` : basePath
     startTransition(() => router.replace(target))
