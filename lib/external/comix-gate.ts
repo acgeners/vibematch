@@ -1,8 +1,6 @@
 import { isFlareSolverrCircuitOpen } from "./flaresolverr"
 import { isSidecarBlockedFor } from "./comix-render-client"
-
-/** Host da Comix — o alvo cujo bloqueio no sidecar interessa a este gate. */
-const COMIX_HOST = "comix.to"
+import { COMIX_HOST } from "./comix-domain"
 
 /**
  * ComixGate — fonte ÚNICA da saúde observada do Comix.
@@ -45,6 +43,9 @@ export type ComixFailure =
   // A Comix respondeu, mas sem a forma esperada: página 200 sem o objeto da obra (remodelada),
   // ou o envelope de threads sem o que a coleta precisa. Era aceito como sucesso até 2026-10-07.
   | "invalid_response"
+  // O domínio em uso serve só a lista "Official Domains" (o `comix.to` em 12/2026): a Comix
+  // mudou de endereço e `COMIX_ORIGIN` (`comix-domain.ts`) está velho.
+  | "domain_moved"
 
 export type ComixHealthState = "ok" | "degraded" | "down" | "unknown"
 

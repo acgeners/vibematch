@@ -23,6 +23,7 @@ import {
 } from "@/server/actions/comix-resolver"
 import type { WorkDeadComix, WorkMissingComix } from "@/server/queries/comix-coverage"
 import { formatProvenanceWhen } from "@/lib/date-utils"
+import { COMIX_ORIGIN } from "@/lib/external/comix-domain"
 
 type Status = Awaited<ReturnType<typeof getComixResolverStatus>>
 
@@ -47,7 +48,7 @@ const byTitle = (a: WorkMissingComix, b: WorkMissingComix) => a.title.localeComp
  * quando a busca é feita à mão.
  */
 const comixSearchUrl = (title: string) =>
-  `https://comix.to/browse?q=${encodeURIComponent(title)}&sort=${encodeURIComponent("relevance:desc")}`
+  `${COMIX_ORIGIN}/browse?q=${encodeURIComponent(title)}&sort=${encodeURIComponent("relevance:desc")}`
 
 /**
  * O nome da obra abre a página dela, em ABA NOVA: a lista é uma fila de curadoria, e trocar de
@@ -289,7 +290,7 @@ export function ResolveComixPanel({
               <p className="text-sm font-semibold text-foreground">Código não funciona (404)</p>
             </div>
             <p className="text-xs text-muted-foreground">
-              Obras com código da Comix cuja página não existe mais. Procure a obra na comix.to e cole o
+              Obras com código da Comix cuja página não existe mais. Procure a obra na Comix e cole o
               código novo, ou marque{" "}
               <Ban className="inline size-3.5 align-text-bottom text-destructive" aria-label="não existe" /> se
               ela saiu da Comix.
@@ -332,7 +333,7 @@ export function ResolveComixPanel({
           </div>
           <p className="text-xs text-muted-foreground">
             Obras sem hid da Comix. Cole o hid (ex.: <span className="font-mono">003kd</span>) ou a URL
-            da comix.to. Se a obra <strong className="font-medium text-foreground">não existe</strong> na
+            da Comix. Se a obra <strong className="font-medium text-foreground">não existe</strong> na
             Comix, marque{" "}
             <Ban className="inline size-3.5 align-text-bottom text-destructive" aria-label="não existe" />.
           </p>

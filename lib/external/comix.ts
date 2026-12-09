@@ -5,8 +5,12 @@ import { fetchHtmlWithCfFallback, isCloudflareChallenge, isCfBypassUnavailable }
 import { recordComixOk, recordComixFailure } from "./comix-gate"
 import type { ComixFailure } from "./comix-gate"
 import { mangaUpdatesSlugToId } from "./mangaupdates-id"
+import { COMIX_ORIGIN, comixWorkUrl, isComixDomainListPage } from "./comix-domain"
 
-const COMIX_BASE = "https://comix.to/api/v1"
+export { comixWorkUrl }
+
+// O domínio tem dono (`comix-domain.ts`): o `comix.to` virou só a lista de domínios em 12/2026.
+const COMIX_BASE = `${COMIX_ORIGIN}/api/v1`
 
 // Teto de espera da NOSSA conexão com o FlareSolverr nas chamadas do comix. O
 // default (5s) é curto pra um solve FRIO de Cloudflare: o comix passou a desafiar
@@ -26,14 +30,14 @@ export const COMIX_CF_ABORT_MS = 25000
 // chamada paga o solve (~11 s local, ~24 s frio na Fly) e a cadeia de reviews estoura os 25 s
 // — aí a sessão volta, e com ela os 2 GB.
 
-// The comix.to API only responds with full data when called as an XHR
+// The Comix API only responds with full data when called as an XHR
 // (same origin pattern). Without X-Requested-With the detail endpoint returns 404.
 const HEADERS: Record<string, string> = {
   Accept: "application/json",
   "User-Agent":
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
   "X-Requested-With": "XMLHttpRequest",
-  Referer: "https://comix.to/",
+  Referer: `${COMIX_ORIGIN}/`,
 }
 
 // Navegação de página (HTML SSR), não-XHR. A página /title/{hid} responde ao
@@ -41,7 +45,7 @@ const HEADERS: Record<string, string> = {
 const HTML_HEADERS: Record<string, string> = {
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "User-Agent": HEADERS["User-Agent"],
-  Referer: "https://comix.to/",
+  Referer: `${COMIX_ORIGIN}/`,
 }
 
 // Choke point ÚNICO de falhas do Comix: além de logar, reporta ao ComixGate
@@ -59,6 +63,7 @@ export type ComixUnavailableReason =
   | "server_error" // HTTP 5xx
   | "fetch_failed" // rede, ou status HTTP sem outra leitura
   | "invalid_response" // JSON inválido, payload sem o envelope, página 200 sem a obra
+  | "domain_moved" // o domínio serve só a lista "Official Domains": trocar `COMIX_ORIGIN`
 
 /**
  * A Comix não respondeu — e quem coleta reviews precisa saber disso. `fetchComixReviews` LANÇA
@@ -94,6 +99,19 @@ interface ComixPlainFailure {
 function comixUnavailable(url: string, f: ComixPlainFailure): { kind: "unavailable"; reason: ComixUnavailableReason } {
   logComixFailure(url, f.failure, f.detail)
   return { kind: "unavailable", reason: f.reason }
+}
+
+/**
+ * O domínio respondeu com a lista "Official Domains" (`isComixDomainListPage`): `COMIX_ORIGIN`
+ * está velho. NÃO é `not_found` — a lista vem com 404 em todo `/title/{hid}`, e tratá-la como
+ * ausência marcaria como mortos todos os códigos da Comix — nem bloqueio que o bypass atravessa.
+ */
+function comixDomainMoved(url: string, status: number): { kind: "unavailable"; reason: ComixUnavailableReason } {
+  return comixUnavailable(url, {
+    reason: "domain_moved",
+    failure: "domain_moved",
+    detail: `status=${status} · o domínio serve só a lista "Official Domains"; troque COMIX_ORIGIN`,
+  })
 }
 
 /** Status HTTP de uma resposta que NÃO é desafio do Cloudflare. 404/410 = a coisa pedida não existe. */
@@ -215,10 +233,18 @@ async function fetchComixJson(path: string): Promise<unknown | null> {
         }
       } else {
         const body = await res.text()
+        if (isComixDomainListPage(body)) {
+          comixDomainMoved(url, res.status)
+          return null
+        }
         directBodyLooksLikeChallenge = isCloudflareChallenge(body)
       }
     } else {
       const body = await res.text().catch(() => "")
+      if (isComixDomainListPage(body)) {
+        comixDomainMoved(url, res.status)
+        return null
+      }
       // API gateada (login): o 403 já traz "Missing token." em JSON no corpo
       // direto → abre o circuito aqui e desiste, SEM cair no fallback de
       // Cloudflare (que só devolveria o mesmo erro pagando o solve).
@@ -286,6 +312,7 @@ async function fetchComixHtmlOutcome(url: string, isValid: (html: string) => boo
   try {
     const res = await fetch(url, { headers: HTML_HEADERS, cache: "no-store" })
     const body = await res.text()
+    if (isComixDomainListPage(body)) return comixDomainMoved(url, res.status)
     if (res.ok) {
       if (!isCloudflareChallenge(body) && isValid(body)) {
         recordComixOk()
@@ -368,6 +395,7 @@ async function fetchComixThreadJsonOutcome(path: string): Promise<ComixFetchOutc
   try {
     const res = await fetch(url, { headers: HEADERS, cache: "no-store" })
     const body = await res.text()
+    if (isComixDomainListPage(body)) return comixDomainMoved(url, res.status)
     if (res.ok) {
       const envelope = parseComixEnvelope(body)
       if (envelope) {
@@ -481,11 +509,6 @@ export interface ComixDetail {
   links?: { anilist?: string; mu?: string; mal?: string; md?: string }
 }
 
-/** URL canônica da obra no comix.to. Só o hid já resolve (sem precisar do slug). */
-export function comixWorkUrl(hid: string): string {
-  return `https://comix.to/title/${hid}`
-}
-
 function mapStatus(status: unknown): PublicationStatus {
   if (typeof status !== "string") return "Unknown"
   switch (status.toLowerCase()) {
@@ -518,14 +541,15 @@ export function comixChapterCount(item: { latestChapter?: unknown } | null | und
   return typeof latest === "number" && Number.isFinite(latest) && latest > 0 ? latest : undefined
 }
 
-/** Domínio contra o qual a capa RELATIVA da Comix é resolvida (as imagens moram nele, não no da API). */
-const COMIX_SITE_ORIGIN = "https://comix.to"
+/** Domínio contra o qual a capa RELATIVA da Comix é resolvida: o do site (`comix-domain.ts`). */
+const COMIX_SITE_ORIGIN = COMIX_ORIGIN
 
 /**
  * A URL da capa a partir do `poster` da Comix, sempre ABSOLUTA.
  *
  * 🔴 Até ~11/2026 o `poster` vinha absoluto (`https://static.comix.to/…`); desde então vem como
- * caminho (`/images/covers/…`), servido por `comix.to` (o mesmo caminho em `static.comix.to` dá 404).
+ * caminho (`/images/covers/…`), servido pelo domínio do site (o mesmo caminho em `static.comix.to`
+ * dá 404). As capas já gravadas em `comix.to/images/…` seguem carregando (medido em 09/12).
  * Repassado cru, o caminho virava capa gravada em `work_covers` que o navegador buscava no domínio
  * do APP (5 obras entre 12 e 14/11) e derrubava a checagem de imagem do canário
  * ("Failed to parse URL"). URL absoluta passa intacta.

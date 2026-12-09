@@ -11,7 +11,9 @@ const DEFAULT_UA =
 
 export const config = {
   port: num(process.env.PORT, 8790),
-  origin: process.env.COMIX_ORIGIN?.trim() || "https://comix.to",
+  // Tem que ser o `COMIX_ORIGIN` do app (lib/external/comix-domain.ts; um teste confere). Este
+  // pacote é separado e não importa de lá. O comix.to virou só a lista de domínios em 12/2026.
+  origin: process.env.COMIX_ORIGIN?.trim() || "https://comix.li",
   userAgent: process.env.COMIX_USER_AGENT?.trim() || DEFAULT_UA,
 
   // Concorrência / fila (§5)
@@ -48,6 +50,10 @@ export const config = {
   renderAllowedHosts: (process.env.RENDER_ALLOWED_HOSTS?.trim()
     ? process.env.RENDER_ALLOWED_HOSTS.split(",")
     : [
+        // Os domínios oficiais da Comix (COMIX_OFFICIAL_HOSTS, lib/external/comix-domain.ts).
+        "comix.li",
+        "comix.st",
+        "comix.ws",
         "comix.to",
         "anime-planet.com",
         "mangago.me",

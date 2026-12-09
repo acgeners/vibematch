@@ -34,7 +34,7 @@ describe("criação — o campo de hid da Comix no passo de fontes", () => {
     render(<ExternalSearch titleQuery="Obra Nova" onSelect={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { name: /Buscar dados/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Usar" }))
-    expect(await screen.findByPlaceholderText("hid ou URL da comix.to")).toBeTruthy()
+    expect(await screen.findByPlaceholderText("hid ou URL da Comix")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Validar e adicionar" })).toBeTruthy()
   })
 })
@@ -44,7 +44,7 @@ describe("criação — o hid colado não se perde em silêncio", () => {
     render(<ExternalSearch titleQuery="Obra Nova" onSelect={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { name: /Buscar dados/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Usar" }))
-    return screen.findByPlaceholderText("hid ou URL da comix.to")
+    return screen.findByPlaceholderText("hid ou URL da Comix")
   }
   const seguir = () => screen.getByRole("button", { name: "Buscar dados dessas fontes" })
 

@@ -71,6 +71,7 @@ import { ptBR } from "date-fns/locale"
 import { checkReadingUpdates, type ReadingUpdateResult } from "@/server/actions/reading"
 import { setChaptersRead, setReadingStatusForWorks, archiveWork } from "@/server/actions/works"
 import { continueReadingUrl } from "@/lib/reading/read-url"
+import { comixWorkUrl } from "@/lib/external/comix-domain"
 import { ReadingCalendar, CalendarLegend } from "@/components/reading/reading-calendar"
 import {
   ReadingActiveFilters,
@@ -483,11 +484,6 @@ const DATE_SORTERS: Record<Exclude<SortKey, "progress">, (a: ReadingWork, b: Rea
   last_read: byDate((w) => w.lastReadAt, "desc"),
   released: byDate((w) => w.lastChapterReleasedAt, "desc"),
   predicted: byDate((w) => w.nextChapterPredictedAt, "asc"),
-}
-
-/** URL canônica da obra no comix (o hid sozinho já resolve). Espelha comixWorkUrl do server. */
-function comixUrlFor(hid: string): string {
-  return `https://comix.to/title/${hid}`
 }
 
 /** Localiza pra PT a string relativa da comix (ex.: "8mos ago" → "8 meses atrás"). Fallback: cru. */
@@ -1586,7 +1582,7 @@ function ReadingCard({
     checkedUrl: result?.latestUrl,
     savedUrl: work.latestChapterUrl,
     comixHid: work.comixHid,
-    comixUrl: comixUrlFor,
+    comixUrl: comixWorkUrl,
   })
   // Data do último cap: absoluta da fonte (mangago) ou relativa da comix pós-check;
   // senão a cacheada no DB (load).

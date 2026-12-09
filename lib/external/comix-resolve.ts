@@ -1,4 +1,5 @@
 import { linksFromItem } from "./comix"
+import { COMIX_ORIGIN } from "./comix-domain"
 import { bestTitleMatch, normalizeText } from "./title-match"
 import { httpComixRenderClient } from "./comix-render-client"
 import type { ComixResolveInput, ComixSidecarItem, ComixRenderClient } from "./comix-render-client"
@@ -48,7 +49,6 @@ const CACHE_TTL_HIT_MS = num(process.env.COMIX_RESOLVE_TTL_HIT_MS, 24 * 60 * 60_
 const CACHE_TTL_MISS_MS = num(process.env.COMIX_RESOLVE_TTL_MISS_MS, 6 * 60 * 60_000)
 const CACHE_MAX = num(process.env.COMIX_RESOLVE_CACHE_MAX, 1000)
 
-const COMIX_ORIGIN = "https://comix.to"
 
 // ---- URL absoluta ----------------------------------------------------------
 

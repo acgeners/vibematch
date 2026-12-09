@@ -12,6 +12,7 @@ vi.mock("@/server/actions/comix-resolver", () => ({
 }))
 
 import { ResolveComixPanel } from "@/components/settings/resolve-comix-panel"
+import { COMIX_ORIGIN } from "@/lib/external/comix-domain"
 
 /**
  * O painel da Comix só via "sem código" e "não existe na Comix". Código que devolve 404 contava
@@ -68,7 +69,7 @@ describe("o botão de busca na Comix", () => {
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) {
       const url = new URL(link.getAttribute("href") ?? "")
-      expect(url.origin + url.pathname).toBe("https://comix.to/browse")
+      expect(url.origin + url.pathname).toBe(`${COMIX_ORIGIN}/browse`)
       expect(url.searchParams.get("sort")).toBe("relevance:desc")
     }
   })

@@ -1,3 +1,5 @@
+import { withCurrentComixOrigin } from "@/lib/external/comix-domain"
+
 /**
  * Onde o "Continuar lendo" da /reading leva, decidido na checagem de capítulos e gravado em
  * `works.latest_chapter_url` (migration 221). PURO.
@@ -24,6 +26,9 @@ export function pickReadUrl(args: {
 /**
  * O link do card: o desta checagem (se a pessoa acabou de verificar), senão o gravado pela última
  * checagem, senão a Comix pelo hid (obra nunca checada — o comportamento de antes).
+ *
+ * O link GRAVADO da Comix passa pelo domínio de hoje (`withCurrentComixOrigin`): em 12/2026 o
+ * comix.to virou só a lista de domínios, e 420 links gravados abriam essa lista no lugar da obra.
  */
 export function continueReadingUrl(args: {
   checkedUrl: string | null | undefined
@@ -31,5 +36,5 @@ export function continueReadingUrl(args: {
   comixHid: string | null
   comixUrl: (hid: string) => string
 }): string | null {
-  return args.checkedUrl ?? args.savedUrl ?? (args.comixHid ? args.comixUrl(args.comixHid) : null)
+  return withCurrentComixOrigin(args.checkedUrl ?? args.savedUrl ?? null) ?? (args.comixHid ? args.comixUrl(args.comixHid) : null)
 }

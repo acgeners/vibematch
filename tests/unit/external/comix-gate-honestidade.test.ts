@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { COMIX_ORIGIN } from "@/lib/external/comix-domain"
 
 // O gate é ESTADO DE MÓDULO: cada teste precisa de instância limpa.
 async function freshGate() {
@@ -58,7 +59,7 @@ describe("ComixGate: a cegueira do sidecar é VISÍVEL", () => {
     vi.restoreAllMocks()
   })
 
-  it("sidecar barrado na comix.to aparece no status SEM rebaixar o estado", async () => {
+  it("sidecar barrado no domínio da Comix aparece no status SEM rebaixar o estado", async () => {
     // Degradação, não falha: com o FlareSolverr de pé a fonte segue entregando. Mas
     // sem esta visibilidade o bloqueio durou 13 dias sem mover nenhum indicador.
     vi.resetModules()
@@ -76,7 +77,7 @@ describe("ComixGate: a cegueira do sidecar é VISÍVEL", () => {
         ),
       ),
     )
-    await renderHtmlViaSidecar("https://comix.to/title/0zex5")
+    await renderHtmlViaSidecar(`${COMIX_ORIGIN}/title/0zex5`)
 
     const s = gate.getComixStatus()
     expect(s.sidecarBlocked).toBe(true)

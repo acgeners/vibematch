@@ -3,16 +3,17 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { comixCoverUrl, fetchComixById } from "@/lib/external/comix"
+import { COMIX_ORIGIN } from "@/lib/external/comix-domain"
 
-// Desde ~11/2026 o `poster` da Comix vem como CAMINHO (`/images/covers/…`), servido por
-// `comix.to`. Repassado cru, ele virava capa gravada que o navegador buscava no domínio do app
+// Desde ~11/2026 o `poster` da Comix vem como CAMINHO (`/images/covers/…`), servido pelo
+// domínio do site (`COMIX_ORIGIN`). Repassado cru, ele virava capa gravada que o navegador buscava no domínio do app
 // (5 obras entre 12 e 14/11) e derrubava a checagem de imagem do canário ("Failed to parse URL").
 
 const RELATIVA = "/images/covers/d5/2d/d52d1e7c50cd843c170189dead04a7918f33cb07.jpg"
 
 describe("comixCoverUrl — a capa sai sempre absoluta", () => {
-  it("caminho relativo é resolvido contra comix.to (não contra static.comix.to, onde dá 404)", () => {
-    expect(comixCoverUrl({ large: RELATIVA })).toBe(`https://comix.to${RELATIVA}`)
+  it("caminho relativo é resolvido contra o domínio do site (não contra static.comix.to, onde dá 404)", () => {
+    expect(comixCoverUrl({ large: RELATIVA })).toBe(`${COMIX_ORIGIN}${RELATIVA}`)
   })
 
   it("URL absoluta do formato antigo passa intacta", () => {
@@ -22,12 +23,12 @@ describe("comixCoverUrl — a capa sai sempre absoluta", () => {
 
   it("sem large, usa o medium — também resolvido", () => {
     expect(comixCoverUrl({ medium: "/images/covers/aa/bb/c@280.jpg" })).toBe(
-      "https://comix.to/images/covers/aa/bb/c@280.jpg",
+      `${COMIX_ORIGIN}/images/covers/aa/bb/c@280.jpg`,
     )
   })
 
   it("large vazio não esconde o medium", () => {
-    expect(comixCoverUrl({ large: "  ", medium: RELATIVA })).toBe(`https://comix.to${RELATIVA}`)
+    expect(comixCoverUrl({ large: "  ", medium: RELATIVA })).toBe(`${COMIX_ORIGIN}${RELATIVA}`)
   })
 
   it.each([[null], [undefined], ["x"], [{}], [{ large: 42 }], [{ large: "javascript:alert(1)" }]])(
@@ -56,6 +57,6 @@ describe("fetchComixById — o detalhe que o canário e o cadastro consomem", ()
       vi.fn(async () => new Response(html, { status: 200, headers: { "content-type": "text/html" } })),
     )
     const detalhe = await fetchComixById("003kd")
-    expect(detalhe?.coverUrl).toBe(`https://comix.to${RELATIVA}`)
+    expect(detalhe?.coverUrl).toBe(`${COMIX_ORIGIN}${RELATIVA}`)
   })
 })
