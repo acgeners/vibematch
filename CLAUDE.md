@@ -6946,8 +6946,16 @@ O import deixou de ser `ensureAdmin`-only: o gate é `ensureReadingStateWriter` 
 > hoje a checagem de capítulos da `/reading` e o lote "Capítulos e status". Ela pergunta pela
 > configuração, não por "estou no Fly".
 >
-> **A capa da Comix (`poster`) vem como caminho (`/images/covers/…`), servido por `comix.to`** (o
-> mesmo caminho em `static.comix.to` dá 404). Dono: `comixCoverUrl` (`lib/external/comix.ts`), que
+> **O domínio da Comix tem dono: `COMIX_ORIGIN` (`lib/external/comix-domain.ts`); nunca escreva
+> `comix.<tld>` à mão.** O site muda de endereço: em 12/2026 o `comix.to` passou a servir só a lista
+> "Official Domains" (404 em todo `/title/{hid}`). Trocar de novo = `COMIX_ORIGIN` + o default do
+> sidecar (`services/comix-render/src/config.ts`) + reiniciar o sidecar; `comix-mudou-de-dominio.test.ts`
+> confere as cópias. 🔴 A lista de domínios com 404 é "indisponível", nunca "obra não existe":
+> tratada como 404, a checagem de capítulos marcaria TODO vínculo da Comix como código morto
+> (`isComixDomainListPage`). Link gravado com domínio antigo passa por `withCurrentComixOrigin`.
+>
+> **A capa da Comix (`poster`) vem como caminho (`/images/covers/…`), servido pelo domínio do site**
+> (o mesmo caminho em `static.comix.to` dá 404). Dono: `comixCoverUrl` (`lib/external/comix.ts`), que
 > devolve sempre URL absoluta. Repassado cru, o caminho vira capa gravada que o navegador busca no
 > domínio do app, e a checagem de imagem do "Testar agora" reprova. O host não bloqueia referer, então
 > não passa pelo image-proxy.

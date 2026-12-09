@@ -27,6 +27,7 @@ import { fetchComicKClient, fetchAnimePlanetClient } from "@/lib/external/client
 import { PLATFORM_LABELS } from "@/lib/constants/criteria"
 import { SELECTABLE_EXTERNAL_SOURCES, sourceOrderIndex } from "@/lib/external/source-order"
 import { sourceLabel } from "@/lib/external/source-labels"
+import { comixWorkUrl } from "@/lib/external/comix-domain"
 import { getCoverImageSrc } from "@/lib/image-proxy"
 import { SMALL_COVER_WIDTH } from "@/lib/cover-quality"
 import { cn, titleToSlug } from "@/lib/utils"
@@ -196,7 +197,7 @@ function sourceEntryUrl(source: ExternalSourceId, externalId: string): string | 
     case "mangadex": return `https://mangadex.org/title/${id}`
     case "kitsu": return `https://kitsu.app/manga/${id}`
     case "comick": return `https://comick.io/comic/${id}`
-    case "comix": return `https://comix.to/title/${id}`
+    case "comix": return comixWorkUrl(id)
     case "outros": return null
   }
 }
@@ -1491,7 +1492,7 @@ export function ExternalSearch({
                         )}
                         <p className="text-[11px] text-muted-foreground">
                           A busca da Comix é bloqueada — cole o hid (ex.: <span className="font-mono">003kd</span>) ou a
-                          URL da comix.to. O título é validado antes de vincular.
+                          URL da Comix. O título é validado antes de vincular.
                         </p>
                         <div className="flex items-center gap-2">
                           <Input
@@ -1503,7 +1504,7 @@ export function ExternalSearch({
                                 void handleAddComixManual()
                               }
                             }}
-                            placeholder="hid ou URL da comix.to"
+                            placeholder="hid ou URL da Comix"
                             disabled={validatingComix}
                             className="h-8 text-xs"
                           />

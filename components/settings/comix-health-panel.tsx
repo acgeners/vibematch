@@ -11,6 +11,7 @@ import type { SettingsAccent } from "@/lib/settings-accent"
 import { cn } from "@/lib/utils"
 import { checkComixHealth } from "@/server/actions/comix-resolver"
 import { refreshChrome } from "@/lib/chrome-refresh"
+import { COMIX_HOST } from "@/lib/external/comix-domain"
 
 // Deriva o shape do retorno da action (arquivo "use server" não exporta tipos).
 type ComixHealthResult = Awaited<ReturnType<typeof checkComixHealth>>
@@ -23,7 +24,7 @@ type ComixCheckKey = ComixHealthResult["checks"][number]["key"]
 const FAILURE_HINT: Record<ComixCheckKey, string> = {
   flaresolverr: "Só informativo: a Comix não depende dele.",
   detail:
-    "A página do canário não abriu. Abra comix.to no navegador: se abrir, a Comix está barrando este servidor — ligue o Docker (FlareSolverr) e teste de novo; se não abrir, ela está fora do ar.",
+    `A página do canário não abriu. Abra ${COMIX_HOST} no navegador: se abrir, a Comix está barrando este servidor — ligue o Docker (FlareSolverr) e teste de novo; se não abrir, ela está fora do ar ou mudou de domínio (o domínio antigo mostra a lista dos que funcionam).`,
   reviews:
     "Os comentários vêm de outra rota da Comix. Enquanto falhar, as obras seguem com as reviews já guardadas e as novas não chegam.",
   image:

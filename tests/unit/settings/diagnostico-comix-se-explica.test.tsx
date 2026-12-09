@@ -9,6 +9,7 @@ vi.mock("@/lib/chrome-refresh", () => ({ refreshChrome: vi.fn() }))
 
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { ComixHealthPanel } from "@/components/settings/comix-health-panel"
+import { COMIX_HOST } from "@/lib/external/comix-domain"
 
 /**
  * 🔴 O toast dizia "Comix com problemas — veja o diagnóstico abaixo." Ele aparece no canto
@@ -60,7 +61,7 @@ describe("diagnóstico da Comix", () => {
     })
     const linha = screen.getByText(ERRO_LONGO)
     expect(linha.className).not.toMatch(/\btruncate\b/)
-    expect(screen.getByText(/Abra comix\.to no navegador/)).toBeTruthy()
+    expect(screen.getByText(new RegExp(`Abra ${COMIX_HOST.replace(".", "\\.")} no navegador`))).toBeTruthy()
     expect(screen.queryByText(/Os comentários vêm de outra rota/)).toBeNull()
   })
 

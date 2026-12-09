@@ -605,7 +605,7 @@ interface ComixManualResult {
  */
 export async function validateComixHid(hidOrUrl: string): Promise<ComixManualResult> {
   const hid = extractComixHid(hidOrUrl)
-  if (!hid) return { ok: false, error: "Não consegui extrair um hid válido (cole o hid ou a URL da comix.to)." }
+  if (!hid) return { ok: false, error: "Não consegui extrair um hid válido (cole o hid ou a URL da obra na Comix)." }
 
   const detail = await fetchComixById(hid)
   if (!detail || !detail.title) {
@@ -634,9 +634,12 @@ export async function validateComixHid(hidOrUrl: string): Promise<ComixManualRes
   }
 }
 
-// Hid canário pra o diagnóstico: obra antiga/estável e popular na Comix ("Jinx"),
-// que existe e tem comentários. Não depende de nenhuma obra do catálogo do usuário.
-const COMIX_CANARY_HID = "003kd"
+// Hid canário pra o diagnóstico: obra antiga/estável e popular na Comix, que existe e tem
+// comentários. Não depende de nenhuma obra do catálogo do usuário.
+// 🔴 Era "003kd" ("Jinx") até 09/12/2026, quando a obra saiu da Comix (404 do próprio site,
+// "No query results", nos três domínios). Hoje: "Kuroko's Basketball" — concluída, cadastro antigo
+// (hid de 4 letras), 9 comentários medidos em 09/12. Se o canário der 404, troque-o aqui.
+const COMIX_CANARY_HID = "21mk"
 
 // Tipos NÃO exportados: arquivo "use server" só pode exportar funções async. O client
 // deriva o shape via `Awaited<ReturnType<typeof checkComixHealth>>` (mesmo padrão de
@@ -736,7 +739,7 @@ export async function checkComixHealth(): Promise<ComixHealthResult> {
   }
 
   // 4. Imagem — fora do FlareSolverr. Testa o cover do detalhe direto (desde ~11/2026 em
-  // `comix.to/images/…`; as capas antigas seguem em `static.comix.to`). 403 = CF bloqueou.
+  // `<domínio do site>/images/…`; as capas antigas seguem em `static.comix.to`). 403 = CF bloqueou.
   const coverUrl = detail?.coverUrl ?? null
   if (!coverUrl) {
     checks.push({ ok: false, key: "image", label: "Imagem (CDN)", detail: "sem cover no detalhe pra testar" })

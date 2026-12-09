@@ -66,6 +66,7 @@ export function reasonLabel(raw: string): { label: string; tone: FailureTone } {
   if (/\bblocked\b/.test(raw)) return { label: "bloqueado pelo site", tone: "failed" }
   if (/server_error/.test(raw)) return { label: "erro no site", tone: "failed" }
   if (/invalid_response/.test(raw)) return { label: "resposta inválida", tone: "failed" }
+  if (/domain_moved/.test(raw)) return { label: "a Comix mudou de domínio", tone: "failed" }
   if (/\btimeout\b/.test(raw)) return { label: "tempo esgotado", tone: "failed" }
   if (/fetch_failed/.test(raw)) return { label: "sem resposta", tone: "failed" }
   return { label: raw, tone: "failed" }

@@ -335,7 +335,7 @@ export function SourceSelectionStep({ workId, onConfirm, onCancel, confirmLabel 
             {source === "comix" && (
               <div className="mt-1 space-y-1.5 rounded-md border border-dashed border-border p-2">
                 <p className="text-[11px] text-muted-foreground">
-                  Não achou? Cole o hid (ex.: <span className="font-mono">003kd</span>) ou a URL da comix.to.
+                  Não achou? Cole o hid (ex.: <span className="font-mono">003kd</span>) ou a URL da Comix.
                 </p>
                 <div className="flex items-center gap-2">
                   <Input
@@ -344,7 +344,7 @@ export function SourceSelectionStep({ workId, onConfirm, onCancel, confirmLabel 
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void handleManualComix()
                     }}
-                    placeholder="hid ou URL da comix.to"
+                    placeholder="hid ou URL da Comix"
                     disabled={savingManual}
                     className="h-8 text-xs"
                   />

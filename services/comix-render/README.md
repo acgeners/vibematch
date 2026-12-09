@@ -1,6 +1,6 @@
 # comix-render (sidecar)
 
-Serviço isolado que resolve a **URL de uma obra no comix.to a partir do título**, usando um
+Serviço isolado que resolve a **URL de uma obra na Comix a partir do título**, usando um
 browser real (Playwright/Chromium) — o único jeito de passar pelo token anti-bot do Comix, que
 assina a query inteira. Ver `DESIGN-COMIX-RENDER-SIDECAR.md` na raiz do repo.
 
@@ -31,7 +31,7 @@ rastreio ponta a ponta). Toda linha de log é JSON com `reqId`.
 npm install
 npm run dev          # tsx watch, sobe em :8790
 npm test             # unit (pool/metrics/contract) — sem browser
-npm run smoke        # ao vivo contra comix.to real (exige hid 3ezr0)
+npm run smoke        # ao vivo contra a Comix real (exige hid 3ezr0)
 npm run typecheck
 ```
 
@@ -46,7 +46,7 @@ npm run typecheck
 | `NAV_TIMEOUT_MS` / `XHR_TIMEOUT_MS` | 12000 / 8000 | `page.goto` / espera do XHR |
 | `MAX_JOBS_PER_BROWSER` | 500 | reciclagem proativa do browser (quando ocioso) |
 | `RESULT_LIMIT_DEFAULT` / `RESULT_LIMIT_MAX` | 12 / 28 | slice de `items` |
-| `COMIX_ORIGIN` | https://comix.to | origem |
+| `COMIX_ORIGIN` | https://comix.li | origem (tem que ser o `COMIX_ORIGIN` de `lib/external/comix-domain.ts`) |
 | `COMIX_USER_AGENT` | (Chrome 124) | UA do browser |
 
 ## Deploy (Fly)

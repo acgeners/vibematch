@@ -18,6 +18,7 @@ vi.mock("@/server/actions/works", () => ({
 
 import { ReadingList } from "@/components/reading/reading-list"
 import { continueReadingUrl, pickReadUrl } from "@/lib/reading/read-url"
+import { comixWorkUrl } from "@/lib/external/comix-domain"
 import type { ReadingWork } from "@/server/queries/reading"
 
 // Dois defeitos da /reading, achados em 2026-11-11 depois do lote de capítulos:
@@ -26,7 +27,7 @@ import type { ReadingWork } from "@/server/queries/reading"
 //   · o "Arquivar" aparecia para qualquer leitor, mas arquiva a obra no catálogo de TODOS e o
 //     servidor recusa quem não é curador — botão oferecido que só devolvia erro.
 
-const comixUrl = (hid: string) => `https://comix.to/title/${hid}`
+const comixUrl = comixWorkUrl
 const MANGAGO = "https://www.mangago.me/read-manga/obra/"
 
 describe("pickReadUrl — o link que a checagem grava", () => {

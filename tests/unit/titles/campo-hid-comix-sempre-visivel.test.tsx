@@ -32,7 +32,7 @@ import { SourceSelectionStep } from "@/components/titles/source-selection-step"
 describe("o campo de hid manual da Comix", () => {
   it("aparece mesmo com o sidecar configurado, para trocar um hid morto", async () => {
     render(<SourceSelectionStep workId="w1" onConfirm={vi.fn()} onCancel={vi.fn()} />)
-    expect(await screen.findByPlaceholderText("hid ou URL da comix.to")).toBeTruthy()
+    expect(await screen.findByPlaceholderText("hid ou URL da Comix")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Validar e adicionar" })).toBeTruthy()
   })
 })
@@ -40,7 +40,7 @@ describe("o campo de hid manual da Comix", () => {
 describe("Atualizar dados — hid colado e não adicionado", () => {
   it("🔴 trava o Continuar até validar ou apagar", async () => {
     render(<SourceSelectionStep workId="w1" onConfirm={vi.fn()} onCancel={vi.fn()} />)
-    const campo = await screen.findByPlaceholderText("hid ou URL da comix.to")
+    const campo = await screen.findByPlaceholderText("hid ou URL da Comix")
     const continuar = () => screen.getByRole("button", { name: "Continuar" })
     expect(continuar()).toHaveProperty("disabled", false)
     fireEvent.change(campo, { target: { value: "abc12" } })

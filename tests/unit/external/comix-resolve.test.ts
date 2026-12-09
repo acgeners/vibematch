@@ -13,10 +13,11 @@ import type {
   ComixResolveInput,
 } from "@/lib/external/comix-resolve"
 import { linksFromItem, mangaUpdatesSlugToId } from "@/lib/external/comix"
+import { COMIX_ORIGIN } from "@/lib/external/comix-domain"
 import fixture from "@/tests/fixtures/comix-render/browse-relevance-i-adopted.json"
 
 const ITEMS = fixture.items as ComixSidecarItem[]
-const TARGET = { hid: "3ezr0", url: "https://comix.to/title/3ezr0-i-adopted-the-protagonist-and-the-genre-changed" }
+const TARGET = { hid: "3ezr0", url: `${COMIX_ORIGIN}/title/3ezr0-i-adopted-the-protagonist-and-the-genre-changed` }
 
 /** Cliente de sidecar fake, configurável, com contador de chamadas. */
 function fakeClient(resp: ComixSidecarResponse): ComixRenderClient & { calls: number } {

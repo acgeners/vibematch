@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Batch resolver de hids da Comix (comix.to).
+ * Batch resolver de hids da Comix (domínio: COMIX_ORIGIN em lib/external/comix-domain.ts).
  *
  * PORQUÊ: desde ~2026-06 a API de busca da Comix (`/api/v1/manga?keyword=`) exige
  * um token de assinatura `_=` gerado no client por JS ofuscado — não dá pra buscar
@@ -28,7 +28,7 @@
  * 403 "Invalid token." (o token NÃO é single-use; o control repetido segue 200). Não há
  * setting de conteúdo no localStorage anônimo (`list.filters` não tem o campo). Logo NÃO
  * dá pra alargar o filtro por código. Obras estritamente adultas (erotica/pornographic)
- * só aparecem com uma SESSÃO LOGADA do comix.to com conteúdo adulto habilitado na conta:
+ * só aparecem com uma SESSÃO LOGADA da Comix com conteúdo adulto habilitado na conta:
  * como o script reusa o userDataDir (.cache/comix-chrome), logar UMA vez nesse profile
  * (headful) + habilitar adulto deve fazer as buscas seguintes herdarem o content_rating
  * da conta (a SPA assina o param mais largo). Sem conta, segue só até `suggestive`.
@@ -156,7 +156,9 @@ async function ensureSearchPage() {
   if (searchPage && !searchPage.isClosed()) return searchPage
   searchPage = await browser.newPage()
   await searchPage.setUserAgent(UA)
-  await searchPage.goto("https://comix.to/", { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {})
+  // O domínio tem dono (lib/external/comix-domain.ts); este .mjs não importa TS, e um teste
+  // confere que o literal bate. O comix.to virou só a lista de domínios em 12/2026.
+  await searchPage.goto("https://comix.li/", { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {})
   await sleep(5000) // deixa o Cloudflare resolver + a SPA montar o nav
   return searchPage
 }
