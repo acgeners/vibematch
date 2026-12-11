@@ -49,7 +49,7 @@ import { PublicationStatusBadge, PersonalStatusBadge, AiStatusBadge } from "@/co
 import { WorkContentChip } from "@/components/ui/work-content-chip"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { formatRelativeDate, formatFullDateTime } from "@/lib/date-utils"
-import { AlignmentCell, AlignmentScoreCell, ArtCell, ChanceCell, DecisionCell, ManualInterestCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
+import { AlignmentCell, AlignmentScoreCell, ChanceCell, DecisionCell, ManualInterestCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
 import { BussolaPlane } from "@/components/ranking/bussola-plane"
 import { computeWorkForces } from "@/lib/calculations/forces"
 import { LABELS } from "@/lib/constants/ui-labels"
@@ -564,7 +564,6 @@ function renderCell(
         moodAdjusted={moodAdjusted}
       />
     )
-  if (col.key === "art") return <ArtCell percentile={entry.artPercentile} />
   if (col.key === "expected_score") {
     const expectedBadge = (
       <ScoreBadge score={entry.expectedScore} size="sm" showStub={entry.expectedIsStub} thresholds={scoreThresholds?.expected} />
@@ -636,7 +635,6 @@ function toMoodWork(e: RankingEntry): MoodWork {
     // mesma régua do recalc. Sem isso, a dimensão "sinopse interessante" ficaria
     // neutra nas ~10% de obras que você ainda não avaliou.
     synopsisQuality: e.synopsisQuality ?? e.predictedSynopsisQuality,
-    artPercentile: e.artPercentile,
     publicationStatusId: e.publicationStatusId,
     platformAvg: e.platformAvg,
     year: e.year,

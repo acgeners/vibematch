@@ -59,7 +59,8 @@ describe("o que compara é LINHA, o que identifica é cabeçalho", () => {
     //   v6 → v7: entra a linha "grupos" (recorrência nos grupos de favoritos).
     //   v7 → v8: entra "tags-density" (o % de tags amadas/evitadas).
     //   v8 → v9: entra "score:art" (Arte) no grupo Notas.
-    expect(drawer).toContain('const ROWS_CONFIG_STORAGE_KEY = "compare_rows_config_v9"')
+    //   v9 → v10: sai "score:art" (estimativa de arte aposentada, 06/12/2026).
+    expect(drawer).toContain('const ROWS_CONFIG_STORAGE_KEY = "compare_rows_config_v10"')
   })
 })
 
@@ -124,11 +125,11 @@ describe("cor de tema", () => {
   })
 })
 
-describe("linha Arte (pedido de 16/11/2026)", () => {
+describe("linha Arte: aposentada com a estimativa de arte das listas (06/12/2026)", () => {
   const fonte = readFileSync(join(process.cwd(), "components/titles/work-compare-drawer.tsx"), "utf8")
-  it("existe no grupo Notas e é desenhada pela MESMA célula das listas (percentil, nunca pontos)", () => {
-    expect(fonte).toContain('{ key: "score:art", label: "Arte" }')
-    expect(fonte).toMatch(/key: "score:art"[\s\S]{0,600}<ArtCell percentile=\{w\.artPercentile\} \/>/)
+  it("não existe mais linha nem célula de arte estimada no comparador", () => {
+    expect(fonte).not.toContain('key: "score:art"')
+    expect(fonte).not.toMatch(/ArtCell|artPercentile/)
   })
 })
 

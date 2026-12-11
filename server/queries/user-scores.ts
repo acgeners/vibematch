@@ -68,16 +68,12 @@ export const PERSONAL_SCORE_FIELDS = [
   "rmse_calc",
   "confidence",
   /**
-   * 🔴 A estimativa de arte é PESSOAL, apesar de morar em `calculated_scores`: ela é treinada
-   * nos `like_art_score` DO DONO. Deixá-la passar pelo overlay publicaria o gosto dele por
-   * arte com cara de fato do catálogo — exatamente o que o doc-comment acima descreve.
-   *
-   * ⚠️ Não está no select de `loadUserScores` de propósito: `user_calculated_scores` ainda não
-   * tem a coluna. O efeito é o certo pro estado de hoje — pra quem não é o dono ela vira NULL
-   * e NÃO é restaurada, então a pessoa simplesmente não tem estimativa de arte, em vez de ter
-   * a de outra pessoa. Quando o recalc per-user aprender a estimar arte, a coluna entra lá e
-   * este campo passa a ser lido como os demais.
+   * Colunas LEGADAS da estimativa de arte das listas (aposentada em 06/12/2026): o app não as
+   * lê nem grava mais, mas elas seguem no banco com o último valor, treinado nos rótulos DO
+   * DONO, e o `calculated_scores(*)` da página da obra ainda as traz. Ficam aqui só para o
+   * overlay anulá-las para quem não é o dono. Saem junto com as colunas, numa migration.
    */
+  "art_estimate",
   "art_percentile",
   /**
    * O contrato com que a linha foi calculada (mig 202). Pessoal como a linha: quem lê a previsão por

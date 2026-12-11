@@ -20,11 +20,10 @@ export function resolveSortBasis(reader: { hasModel: boolean; hasAlignment?: boo
 const MODEL_FIELDS = new Set(["expected_score", "recommended", "decision", "chance_score"])
 
 /**
- * Pessoais sem substituto: a arte é estimada pelos rótulos DO DONO (nula para os demais) e o
- * Veredito é por obra, pago. Ordenar por um campo todo-nulo devolveria ordem arbitrária com cara
- * de "ordenado por arte".
+ * Pessoal sem substituto: o Veredito é por obra, pago. Ordenar por um campo todo-nulo devolveria
+ * ordem arbitrária com cara de "ordenado por Veredito".
  */
-const NO_FALLBACK_FIELDS = new Set(["art", "alignment_score"])
+const NO_FALLBACK_FIELDS = new Set(["alignment_score"])
 
 interface Level {
   field: string

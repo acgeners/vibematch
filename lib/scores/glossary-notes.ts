@@ -69,11 +69,6 @@ export const SCORE_NOTES: Record<string, ScoreNote> = {
     title: "É a única nota da página que não é sobre você.",
     body: "Ela pondera as plataformas pelo número de votos, então uma nota 9,5 com 40 votos pesa menos que uma 8,2 com 12 mil. Contra o gosto do dono ela é o sinal mais fraco de todos os que entram no modelo (correlação 0,271, contra 0,646 da Nota Prevista) — o que não a torna inútil: ela é o que sobra quando não há modelo nenhum.",
   },
-  art_signal: {
-    tone: "contexto",
-    title: "Sai como percentil, nunca em pontos.",
-    body: "A estimativa é comprimida — vive num intervalo bem menor que o dos atributos —, então um número em pontos convidaria a comparar com uma nota de critério e daria a impressão errada de precisão. Ela também é pessoal: treinada nos seus rótulos de arte, e por isso não aparece para quem não os tem.",
-  },
   synopsis_q: {
     tone: "contexto",
     title: "É o único sinal que você dá antes de ler.",

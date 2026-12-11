@@ -121,13 +121,6 @@ export const WORK_TABLE_COLUMNS: WorkColumnDef[] = [
   // Prioridade — âncora na Prevista (que já embute o Alinhamento calibrado) +
   // Veredito IA quando há. Default visível em /favorites; opcional nos demais namespaces.
   { key: "decision", label: LABELS.decision.short, configLabel: LABELS.decision.short, description: LABELS.decision.tooltip_full, align: "center", group: "notas" },
-  // Arte — PERCENTIL, nunca a estimativa em pontos (comprimida a ~0,49× a escala do
-  // rótulo, então um número em pontos convida à comparação errada com uma nota de
-  // critério). Entrou nas listas em 2026-08-15 porque é um dos separadores mais fortes
-  // entre obras empatadas: medido, separa 79,8% dos pares dentro dos grupos de mesma
-  // Prioridade exibida, com 97,5% de cobertura. Vivia só na página da obra — ou seja,
-  // exatamente onde não ajuda a ESCOLHER entre várias.
-  { key: "art", label: "Arte", configLabel: "Arte (percentil)", description: "Posição da estimativa de arte no catálogo (0–100). É estimativa: a escala é comprimida e a precisão no topo é ~55%, então serve pra comparar obras entre si, não como nota. Vazia quando não há estimativa.", align: "center", group: "notas" },
   // Novo (Fase 1.5): expected_score é o L1 que substitui o trio N.IA/N.Pr/N.Final
   { key: "expected_score", label: LABELS.expected_score.short, configLabel: LABELS.expected_score.full, description: LABELS.expected_score.tooltip_full, align: "center", group: "notas" },
   // Sua nota (user_score), vinda do espelho de QUEM OLHA (`user_work_state`, via
@@ -360,7 +353,7 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   decision: 90,
   expected_score: 90,
   user_score: 80,
-  // "62%": três glifos monoespaçados, como as outras numéricas de 70 (`art`).
+  // "62%": três glifos monoespaçados, como as outras numéricas de 70.
   chance_score: 70,
   personal_fit: 64,
   calc_score: 80,
@@ -379,10 +372,6 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   // já declarava; o mapa global tinha ficado para trás.
   alignment_score: 100,
   synopsis_pred: 110,
-  // Arte é um percentil de 2 dígitos: 70 é a largura das outras colunas numéricas. Estava sem
-  // entrada e herdava o fallback de 100 — 30px a mais que nunca foram escolhidos, e que no
-  // modo Agrupar saem da conta do separador.
-  art: 70,
   // 🔴 Esta linha FALTAVA, e a coluna caía no fallback `?? 100` — largura menor que a trilha
   // + o ícone (144px medidos), então a FRASE ("8,8 a mais alta do grupo +1,2σ"), que é o
   // conteúdo da coluna, tinha −44px para caber e nunca era desenhada. O título também
@@ -428,8 +417,8 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
  *
  * 🔴 **A régua de quem entra: responde "destas empatadas, qual eu escolho?".** Ligar o Agrupar
  * troca a PERGUNTA da tela — de "meu catálogo em N colunas" para a escolha dentro de um tier.
- * Entram o eixo do tier (`decision`), o separador, o estado da obra (publicação, capítulos, ano,
- * arte), as notas que sustentam a escolha, e as **três forças** que o separador compara
+ * Entram o eixo do tier (`decision`), o separador, o estado da obra (publicação, capítulos, ano),
+ * as notas que sustentam a escolha, e as **três forças** que o separador compara
  * (`why-this-work.ts`: chance = `chance_score` · avaliação = `platform_avg` · alcance =
  * `total_votes`).
  *
@@ -446,7 +435,8 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
  * de fato pede — medidos, não herdados do mapa global.
  *
  * 🔴 **A Chance entrou pagando com o TÍTULO** (escolha da Ana, 16/11/2026): 50px tirados
- * dele, que caiu de 255 para 205px. Ela fica ao lado da Nota Prevista — o mesmo par do card.
+ * dele. Ela fica ao lado da Nota Prevista — o mesmo par do card. Os 50px da coluna Arte, que
+ * saiu com a estimativa de arte das listas (06/12/2026), voltaram para o título (255px).
  *
  * 🔴 **`decision` e `expected_score` NÃO são redundantes, e a intuição erra o lado.** Dentro de
  * um tier o campo ORDENADO é o constante — os tiers são construídos por `displayTierKey` sobre
@@ -474,7 +464,6 @@ export const TIER_MODE_COLUMN_KEYS = [
   "publication_status",
   "chapters_total",
   "year",
-  "art",
   // a decisão: o eixo do tier, e o que separa quem empatou nele
   "decision",
   "separator",
@@ -526,21 +515,21 @@ export const TIER_MODE_TABLE_WIDTH = 1442
  * 🔴 **Todo valor é o teto ARREDONDADO PRA CIMA, e o sub-pixel não é preciosismo.** A 1ª
  * rodada usou o medido arredondado ao inteiro mais próximo, e `Caps.` pedia **49,2px** com
  * 49,0 concedidos: o `text-overflow` do navegador dispara em QUALQUER estouro, então 0,2px
- * viraram "2…" numa coluna de três dígitos. O mesmo em Arte e Média externa. Ao mexer aqui,
+ * viraram "2…" numa coluna de três dígitos. O mesmo em Média externa. Ao mexer aqui,
  * arredonde para cima e confira na tela — a diferença entre caber e truncar é décimo de pixel.
  *
  * Três não saem de `max-content`, e cada um tem motivo:
  * - `separator` = **294** — o degrau do container query da célula (270px de conteúdo) + 24. Um
  *   clone mede 24px ali, porque a barra é `absolute` e o `@container` não resolve fora da
  *   árvore; medir o pedido dela pelo clone daria "cabe em qualquer lugar".
- * - `title` = a SOBRA (**205**). Ele é o único que degrada bem — reticências num nome são
+ * - `title` = a SOBRA (**255**). Ele é o único que degrada bem — reticências num nome são
  *   esperadas —, então é ele que absorve o que resta depois de todo o resto receber o pedido.
  * - `total_votes` = **75** e não os 66 medidos: o pior caso da TELA era "16,2K", e o do
  *   CATÁLOGO é 193.712 votos ⇒ "193,7K". Coluna de número dimensionada pela amostra visível
  *   trunca no dia em que a obra popular aparece.
  *
- * ⚠️ **O orçamento fecha, mas sem folga: o título ficou em 205px e a mediana dele pede 275.**
- * Ou seja, a maioria dos nomes trunca — o preço aceito por ter a Chance no modo. Os dois candidatos a ceder, se um dia isso incomodar, estão MEDIDOS: o
+ * ⚠️ **O orçamento fecha, mas sem folga: o título tem 255px e a mediana dele pede 275.**
+ * Ou seja, boa parte dos nomes trunca. Os dois candidatos a ceder, se um dia isso incomodar, estão MEDIDOS: o
  * botão "Rankear" (−14px, virando ícone) e a frase do separador (−24px, voltando ao degrau
  * de 270). Nenhum dos dois foi feito porque os dois trocam um defeito visível por outro.
  *
@@ -558,11 +547,10 @@ export const TIER_MODE_COLUMN_WIDTHS: Record<string, number> = {
   select: 41,
   rank: 41,
   fav: 53,
-  title: 205,
+  title: 255,
   publication_status: 92,
   chapters_total: 50,
   year: 58,
-  art: 50,
   decision: 62,
   separator: 294,
   expected_score: 58,

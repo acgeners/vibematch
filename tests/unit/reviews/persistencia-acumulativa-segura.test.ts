@@ -77,13 +77,11 @@ const hoisted = vi.hoisted(() => {
     from,
     ensureReviewSummary: vi.fn(async () => ({ status: "skipped" })),
     ensureReviewDigest: vi.fn(async () => ({ status: "skipped" })),
-    refreshArtSignalForWork: vi.fn(async () => {}),
   }
 })
 const { db, rowsOf, ensureReviewSummary, ensureReviewDigest } = hoisted
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: hoisted.from }) }))
-vi.mock("@/lib/art/refresh", () => ({ refreshArtSignalForWork: hoisted.refreshArtSignalForWork }))
 vi.mock("@/server/queries/current-user", () => ({
   getReviewSynthesisToggles: async () => ({ summaryEnabled: true, digestEnabled: true }),
 }))

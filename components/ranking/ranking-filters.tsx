@@ -49,15 +49,8 @@ import type { SortBasis } from "@/lib/ranking/sort-basis"
 import { ActiveFilterChips } from "@/components/ranking/active-filter-chips"
 import { CollapseIconTrigger, CollapseTitleTrigger } from "@/components/ui/collapse-trigger"
 import type { ActiveFilterChip, ActiveFilterValue } from "@/components/ranking/active-filter-chips"
-import {
-  ART_FILTER_CHIP_LABELS,
-  ART_FILTER_ORDER,
-  ART_FILTER_PARAM,
-  ART_FILTER_SEGMENT_LABELS,
-  ART_FILTER_TOOLTIPS,
-  parseArtFilter,
-} from "@/lib/art/url"
 import { filterSegmentClass, filterSegmentRole } from "@/lib/ui/filter-segment-tone"
+import { dropRetiredFilterParams } from "@/lib/ranking/retired-params"
 import { hideAvoidedOffValue, resolveHideAvoided } from "@/lib/tags/hide-avoided"
 import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 
@@ -112,9 +105,6 @@ const SORTABLE_FIELD_GROUPS: Array<{ label: string; fields: Array<{ value: strin
       { value: "total_votes", label: LABELS.total_votes.short },
       { value: "synopsis_q", label: LABELS.synopsis_q.short },
       { value: "synopsis_pred", label: LABELS.synopsis_pred.short },
-      // Ordena pelo PERCENTIL da estimativa. "(est.)" no rótulo é obrigatório: sem ele, a
-      // opção promete uma nota de arte que não existe.
-      { value: "art", label: "Arte (est.)" },
     ],
   },
   {
@@ -723,18 +713,6 @@ interface RankingFiltersProps {
    *  um controle que marca e não filtra, sem erro nenhum.
    *  (Esta linha já disse "só /ranking"; o /favorites passou a parsear e ela ficou
    *  para trás — confira na página antes de confiar.) */
-  /**
-   * Mostra o segmentado "Arte (estimada)" (?art=forte|sem_fraca).
-   *
-   * 🔴 Gate por DONO, e não por preferência: a estimativa de arte é treinada nos rótulos
-   * `like_art_score` DELE, então `art_percentile` chega null pelo overlay para todo mundo
-   * mais. Sem o gate, um visitante veria o controle e o "Forte" devolveria lista vazia — que
-   * é indistinguível de "não existe obra com arte forte".
-   *
-   * ⚠️ `isOwner` é o proxy CERTO hoje e ERRADO amanhã: quando o recalc per-user aprender a
-   * estimar arte, isto vira "tem modelo de arte", como `PERSONAL_SORT_FIELDS` já faz.
-   */
-  showArtFilter?: boolean
   /** Oferece "Grupos" (recorrência nos grupos de favoritos) como nível de ordenação.
    *  Só em /favorites: é a única tela que carrega a contagem. */
   showGroupsSort?: boolean
@@ -1438,11 +1416,10 @@ interface GenreRuleGridProps {
 }
 
 /**
- * Um botão de segmentado de FILTRO do rascunho — usado por "Esconder tags evitadas" e por
- * "Arte (estimada)".
+ * Um botão de segmentado de FILTRO do rascunho — usado por "Esconder tags evitadas".
  *
  * 🔴 Chamava-se `HideAvoidedSegment` e acendia o ativo SEMPRE em rosa. O nome era o problema:
- * o rosa veio da stance de "tag evitada", e quando o filtro de arte reusou o componente ele
+ * o rosa veio da stance de "tag evitada", e quando outro filtro reusou o componente ele
  * herdou uma cor que fala de tags — inclusive no "Tudo", que não filtra nada. Quem decide o
  * tom agora é `lib/ui/filter-segment-tone.ts`, a partir do VALOR que o botão grava na URL:
  * `null` limpa o parâmetro ⇒ `selected`; qualquer outro corta obras ⇒ `cutting`.
@@ -2352,7 +2329,6 @@ export function RankingFilters({
   confidenceVotes,
   showTopN = true,
   showTierBand = true,
-  showArtFilter = false,
   showGroupsSort = false,
   showAdultFilter = false,
 }: RankingFiltersProps) {
@@ -2380,7 +2356,9 @@ export function RankingFilters({
     : "minmax(0,1.4fr) minmax(0,2.1fr) minmax(0,1.3fr)"
   const router = useRouter()
   const appliedSearchParams = useSearchParams()
-  const appliedSearchString = appliedSearchParams.toString()
+  // Sem os filtros APOSENTADOS (`?art=` de link antigo ou preset): eles não entram no rascunho,
+  // não contam como filtro aplicado e não voltam à URL no "Aplicar".
+  const appliedSearchString = dropRetiredFilterParams(appliedSearchParams.toString())
   const [draftSearch, setDraftSearch] = useState(appliedSearchString)
 
   // 🔴 O rascunho ADOTA a URL sempre que ela muda por fora do painel.
@@ -2437,7 +2415,7 @@ export function RankingFilters({
   const appliedPreset = useMemo(() => {
     const canon = canonicalizeQuery(appliedSearchString)
     if (!canon) return null
-    return presets.find((p) => canonicalizeQuery(p.query) === canon) ?? null
+    return presets.find((p) => canonicalizeQuery(dropRetiredFilterParams(p.query)) === canon) ?? null
   }, [appliedSearchString, presets])
 
   const updateParams = useCallback(
@@ -2464,10 +2442,6 @@ export function RankingFilters({
   // da pessoa — a mesma régua do servidor, senão o painel desenharia "Não" sobre uma lista filtrada.
   const hideAvoidedMode = resolveHideAvoided(searchParams.get("hide_avoided"), preferHideAvoided)
 
-  // Estimativa de arte: lê do RASCUNHO como todo o resto do painel — navegar por fora dele
-  // apagaria a escolha no Aplicar seguinte.
-  const artMode = parseArtFilter(searchParams.get(ART_FILTER_PARAM)) ?? "off"
-
   // Top N (URL pode sobrescrever a preferência do DB). Alimenta o campo "Obras exibidas".
   const urlTopN = num(searchParams.get("top_n"))
 
@@ -2482,7 +2456,9 @@ export function RankingFilters({
     startTransition(() => router.replace(basePath))
   }
 
-  const applyPreset = (query: string) => {
+  const applyPreset = (savedQuery: string) => {
+    // Preset salvo antes de um filtro ser aposentado ainda o carrega — ele sai aqui.
+    const query = dropRetiredFilterParams(savedQuery)
     setDraftSearch(query)
     const target = query ? `${basePath}?${query}` : basePath
     startTransition(() => router.replace(target))
@@ -2757,16 +2733,6 @@ export function RankingFilters({
       label: "Top N",
       values: [{ text: searchParams.get("top_n") as string }],
       onClear: () => updateParams({ top_n: null }),
-    })
-  }
-  if (showArtFilter && artMode !== "off") {
-    // Chip com o rótulo CURTO e o "(est.)" preservado: sem ele, a barra de filtros ativos
-    // afirmaria "Arte forte" como fato, que é a única leitura que a medição não sustenta.
-    activeFilterChips.push({
-      key: "art",
-      label: "Arte (estimada)",
-      values: [{ text: ART_FILTER_CHIP_LABELS[artMode] }],
-      onClear: () => updateParams({ [ART_FILTER_PARAM]: null }),
     })
   }
   pushRangeChip("chapters", LABELS.chapters_total.short, "min_chapters", "max_chapters")
@@ -3383,7 +3349,7 @@ export function RankingFilters({
                   // isto (medido nas duas versões) — não foi introduzido aqui.
                   ["--l2cols"]: [
                     roomy ? "minmax(410px,1.15fr)" : "minmax(318px,1.6fr)",
-                    showHideAvoided || showArtFilter || showAdultFilter
+                    showHideAvoided || showAdultFilter
                       ? roomy
                         ? "minmax(350px,1fr)"
                         : "minmax(0,1.3fr)"
@@ -3479,7 +3445,7 @@ export function RankingFilters({
               </FilterSection>
 
               {/* Conteúdo exibido — filtros que escondem/mostram obras (tags evitadas + 18+) */}
-              {(showHideAvoided || showArtFilter || showAdultFilter) && (
+              {(showHideAvoided || showAdultFilter) && (
                 <FilterSection
                   title="Conteúdo exibido"
                   className="flex flex-col"
@@ -3534,46 +3500,6 @@ export function RankingFilters({
                           </div>
                         </TooltipProvider>
                       </div>
-                    )}
-
-                    {/*
-                      Arte ESTIMADA. É estimativa a partir de tags, reviews e do eixo "arte" do
-                      digest — nunca a arte olhada. Por isso o controle é de FAIXA e não de
-                      número: a estimativa é comprimida a ~0,49x a escala do rótulo, e um
-                      limiar em pontos devolveria 56% do catálogo onde a taxa real é 75%.
-
-                      🔴 Os dois lados tratam "sem estimativa" ao contrário — está nos tooltips
-                      porque é a diferença que a pessoa não tem como deduzir da tela.
-                    */}
-                    {showArtFilter && (
-                    <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${roomy ? "justify-between" : ""}`}>
-                      <Label
-                        className="w-24 shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground leading-tight"
-                        title="Estimativa de quanto você tende a gostar da arte, inferida de tags, reviews e do resumo de reviews. Não é uma avaliação da arte — e obra sem sinal fica sem estimativa."
-                      >
-                        Arte<br />(estimada)
-                      </Label>
-                      {/* A ORDEM vem de `ART_FILTER_ORDER` (exigência crescente) e os RÓTULOS
-                          de `ART_FILTER_SEGMENT_LABELS`, que derivam o "%" dos cortes de faixa.
-                          Enumerar os três botões à mão aqui foi o que deixou o mais restritivo
-                          no meio e o texto divergindo do card da obra. */}
-                      <TooltipProvider delayDuration={150} disableHoverableContent>
-                        <div className="inline-flex rounded-md border border-border/70 bg-background/60 p-0.5">
-                          {ART_FILTER_ORDER.map((value) => (
-                            <FilterSegment
-                              key={value ?? "off"}
-                              value={value ?? null}
-                              onSelect={(v) => updateParams({ [ART_FILTER_PARAM]: v })}
-                              active={artMode === (value ?? "off")}
-                              label={value ? ART_FILTER_SEGMENT_LABELS[value] : "Tudo"}
-                              tooltip={
-                                value ? ART_FILTER_TOOLTIPS[value] : "Não filtra por arte."
-                              }
-                            />
-                          ))}
-                        </div>
-                      </TooltipProvider>
-                    </div>
                     )}
 
                     {showAdultFilter && (

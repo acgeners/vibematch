@@ -42,11 +42,10 @@ describe("dicionário dos números", () => {
   it("toda entrada do Ridge tem verbete — feature nova reprova aqui", () => {
     // A checagem que dá sentido à página. `EXPECTED_BASELINE_FEATURES` é a lista real de
     // entradas do modelo; os 9 critérios entram por um verbete só (o dicionário deles já
-    // existe), e as categóricas + ArtEstimate completam o vetor.
+    // existe), e as categóricas completam o vetor.
     const criterios = new Set<string>(CRITERION_SLUGS)
     const esperadas = [
       ...EXPECTED_BASELINE_FEATURES,
-      "ArtEstimate",
       ...EXPECTED_CATEGORICAL_FEATURES,
     ].filter((f) => !criterios.has(f))
 

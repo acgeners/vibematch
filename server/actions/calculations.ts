@@ -77,9 +77,6 @@ import { exigirContratoDeScoring } from "@/server/queries/canonical-contract"
 import { assertRecalcCodeAllowed } from "@/server/recalc/code-guard"
 import { reconcileStructuralInferenceForRecalc, recalcPendingAfter } from "@/server/editions/structural-inference-sync"
 import type { DeclaredTagPref } from "@/server/queries/tag-preferences"
-import { loadArtLabels } from "@/server/queries/pilot-taste"
-import { computeArtForCatalog } from "@/lib/art/model"
-import { parseArtSignal } from "@/lib/art/signal"
 import type { TasteProfilePayload } from "@/lib/ai-recommendation/types"
 import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
 import { applyTransitionalFantasy, resolveTransitionalFantasy } from "@/lib/calculations/fantasy-scoring-transition"
@@ -141,11 +138,6 @@ export interface RawWork {
   platform_ratings: any[]
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   work_tags?: any[]
-  /**
-   * `works.art_signal` cru (jsonb). NÃO entra em nenhum cálculo de nota — alimenta só o
-   * estimador de arte, que é critério de ordenação/filtro. Ver `lib/art/`.
-   */
-  art_signal?: unknown
   /** `works.edition_state` (mig 204). Só `mixed` tem nota por edição. */
   edition_state?: string | null
   /**
@@ -695,7 +687,7 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
   //
   // `loadOwnerLabels` falha alto se os rótulos sumirem — porque um Ridge sem rótulos não
   // reclama: ele cai na média do treino e devolve 878 notas plausíveis e erradas.
-  const [worksRes, weightsRes, configRes, tasteProfile, declaredTagPrefs, ownerLabels, artLabels, editionCtx] =
+  const [worksRes, weightsRes, configRes, tasteProfile, declaredTagPrefs, ownerLabels, editionCtx] =
     await Promise.all([
       // 🔴 `.limit(2000)` NÃO é honrado — o PostgREST corta em 1000. Medido em 2026-09-08:
       // 1.010 obras ativas na nuvem, então 10 delas ficavam FORA do recalc: nunca entravam
@@ -717,9 +709,6 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
       getOwnerUserId().then((id) => loadCurrentTasteProfile(id)),
       getDeclaredTagPreferences(supabase, { headless }),
       loadOwnerLabels(),
-      // Rótulos de arte DO DONO — mesmo motivo do `getOwnerUserId` acima: sem sessão, resolver
-      // pelo usuário corrente treinaria o estimador do catálogo no gosto de outra pessoa.
-      getOwnerUserId().then((id) => loadArtLabels(id, supabase)),
       // Nota por EDIÇÃO das obras mixed (migs 213/214) + a edição padrão DO DONO — explícito, pelo
       // mesmo motivo do perfil acima: sem sessão, "o usuário corrente" seria o singleton por acaso.
       getOwnerUserId().then(async (id): Promise<RecalcEditionContext> => {
@@ -819,34 +808,12 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
     cvSig, oofBucketBreakdown,
   } = computeRecalc({ works, weights, config, tasteProfile, declaredTagPrefs, includeQuality, aiQualityByWork, effectiveInterestByWork })
 
-  // ---------- 6b) Estimativa de arte ----------
-  // 🔴 FORA do `computeRecalc` de propósito: a arte NÃO entra em nenhuma nota (plugada no
-  // Ridge dá ΔMAE −0,005, com IC excluindo o +0,007 teórico — ela é 1/7 do `user_score`, logo
-  // entra com a variância dividida por 49). O que ela é: critério de ORDENAÇÃO e FILTRO, e
-  // `computeRecalc` tem 14 chamadores que não têm por que carregar este passo.
-  //
-  // Barato aqui porque a metade cara já foi paga na escrita: `works.art_signal` traz 6 números
-  // por obra, e o digest — que é parte do que torna `works` cara de ler — fica fora do select.
-  const artResult = computeArtForCatalog(
-    rawWorks.map((raw) => ({
-      id: raw.id,
-      signal: parseArtSignal(raw.art_signal),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      tagSlugs: (raw.work_tags ?? []).map((wt: any) => wt?.tags?.slug).filter(Boolean) as string[],
-      label: artLabels.get(raw.id) ?? null,
-    })),
-  )
-  // Linha NOVA em vez de mutação: `rows` segue indo intacta pro espelho per-user, que tem
-  // allowlist própria de colunas — e a arte é catálogo, não estado pessoal.
-  const rowsComArte = rows.map((row) => ({
-    ...row,
-    art_estimate: artResult.get(row.work_id as string)?.estimate ?? null,
-    art_percentile: artResult.get(row.work_id as string)?.percentile ?? null,
-  }))
-
+  // A estimativa de arte das listas (passo "6b": `art_estimate`/`art_percentile`) foi aposentada
+  // em 06/12/2026. As colunas ficam no banco como legado: o upsert não as cita, então elas
+  // guardam o último valor e nada mais as lê.
   const { error: upsertErr } = await supabase
     .from("calculated_scores")
-    .upsert(rowsComArte, { onConflict: "work_id" })
+    .upsert(rows, { onConflict: "work_id" })
   if (upsertErr) throw new Error(upsertErr.message)
 
   // A régua do Veredito na Prioridade (migration 193). Medida sobre o CATÁLOGO,

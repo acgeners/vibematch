@@ -34,7 +34,6 @@ function obra(id: string, over: Partial<MoodWork> = {}): MoodWork {
     personalFit: 0.5,
     totalVotes: 1000,
     synopsisQuality: "♥♥",
-    artPercentile: 0.5,
     publicationStatusId: PUB("Ongoing"),
     platformAvg: 7,
     year: 2020,
@@ -58,16 +57,16 @@ describe("mood aplicado à lista", () => {
 
   it("reordena pela Prioridade ajustada, e o valor bate com o dono do cálculo", () => {
     const lista = [
-      obra("baixa-arte", { artPercentile: 0.1 }),
-      obra("alta-arte", { artPercentile: 0.95 }),
-      obra("media-arte", { artPercentile: 0.5 }),
+      obra("baixa-externa", { platformAvg: 1 }),
+      obra("alta-externa", { platformAvg: 9.5 }),
+      obra("media-externa", { platformAvg: 5 }),
     ]
-    const mood: MoodRefine = { attributes: {}, practical: { art: 2 } }
+    const mood: MoodRefine = { attributes: {}, practical: { platform: 2 } }
 
     const r = applyMoodToList(lista, mood)
 
     expect(r.active).toBe(true)
-    expect(r.works.map((w) => w.id)).toEqual(["alta-arte", "media-arte", "baixa-arte"])
+    expect(r.works.map((w) => w.id)).toEqual(["alta-externa", "media-externa", "baixa-externa"])
     // 🔴 Não recalcula: os valores TÊM que ser os de `computeMoodAdjusted`, senão a
     // lista ordena por um número e a célula imprime outro.
     const dono = computeMoodAdjusted(lista, mood)
@@ -77,17 +76,17 @@ describe("mood aplicado à lista", () => {
   })
 
   it("EXCLUI antes de normalizar — a obra fora não estica a régua de quem ficou", () => {
-    // A cancelada é a única com arte no topo. Se ela participasse do min/max, as
+    // A cancelada é a única com média externa no topo. Se ela participasse do min/max, as
     // duas que sobram seriam comprimidas contra ela e a distância entre elas
     // encolheria; excluída de verdade, a régua passa a ser só delas.
     const lista = [
-      obra("fica-1", { artPercentile: 0.2 }),
-      obra("fica-2", { artPercentile: 0.4 }),
-      obra("sai", { artPercentile: 1, publicationStatusId: PUB("Cancelled") }),
+      obra("fica-1", { platformAvg: 2 }),
+      obra("fica-2", { platformAvg: 4 }),
+      obra("sai", { platformAvg: 10, publicationStatusId: PUB("Cancelled") }),
     ]
     const mood: MoodRefine = {
       attributes: {},
-      practical: { art: 2 },
+      practical: { platform: 2 },
       exclude: ["pub:cancelled"],
     }
 
@@ -109,11 +108,11 @@ describe("mood aplicado à lista", () => {
 
   it("o CONJUNTO muda o resultado — por isso o comparador herda em vez de recalcular", () => {
     const lista = [
-      obra("x", { artPercentile: 0.5 }),
-      obra("y", { artPercentile: 0.6 }),
-      obra("z", { artPercentile: 1 }),
+      obra("x", { platformAvg: 5 }),
+      obra("y", { platformAvg: 6 }),
+      obra("z", { platformAvg: 10 }),
     ]
-    const mood: MoodRefine = { attributes: {}, practical: { art: 2 } }
+    const mood: MoodRefine = { attributes: {}, practical: { platform: 2 } }
 
     const naLista = applyMoodToList(lista, mood)
     // O mesmo par, sozinho: `computeMoodFit` renormaliza no universo que recebe.
@@ -127,7 +126,7 @@ describe("mood aplicado à lista", () => {
     expect(
       moodDimensionCount({
         attributes: { romance: 2 },
-        practical: { art: 1, popularity: -2 },
+        practical: { platform: 1, popularity: -2 },
         chapters: "curto",
         exclude: ["pub:hiatus", "read:finished"],
       }),

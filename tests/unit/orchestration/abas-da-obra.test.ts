@@ -71,10 +71,6 @@ describe("abas da página da obra", () => {
     // `CRITERION_SLUGS.map` e reprovou quando ele virou `for`, com a grade no mesmo lugar.
     expect(ia).toContain("<CriteriaGrid")
     expect(ia).toContain("<WorkReviewsCard")
-    // A estimativa de arte é PILOTO e ainda não está no repositório — quando entrar, é
-    // aqui que ela mora (é leitura da IA sobre as reviews, não ficha da obra). Condicional
-    // pra régua valer sem depender de trabalho não commitado.
-    if (SOURCE.includes("ArtEstimateCard")) expect(ia).toContain("<ArtEstimateCard")
     expect(ia).toContain("<DeepDiveButton")
     // A ação mora onde o resultado aparece: avaliar produz os 9 atributos + o resumo.
     expect(ia).toContain("<AiEvaluationButton")
@@ -100,7 +96,6 @@ describe("abas da página da obra", () => {
     // Estrutura de abertura responde "como a obra começa?" — decisão de leitura, junto da
     // sinopse. É IA por procedência, mas a régua das abas é a pergunta, não quem escreveu.
     expect(geral).toContain("<OpeningStructureCard")
-    if (SOURCE.includes("ArtEstimateCard")) expect(geral).not.toContain("<ArtEstimateCard")
   })
 
   it("o resumo da avaliação abre o bloco de critérios, e não é mais card próprio", () => {

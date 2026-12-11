@@ -9,7 +9,6 @@ import { SYNOPSIS_QUALITY_LABELS } from "@/lib/constants/criteria"
 import { useRerankSingleWork } from "@/components/ranking/use-rerank-single-work"
 import { AlignmentTooltipContent, VerdictTooltipContent } from "@/components/ranking/score-tooltip-content"
 import type { AlignmentPayload } from "@/components/ranking/score-tooltip-content"
-import { ART_BAND_LABELS, artBandFromPercentile } from "@/lib/art/bands"
 import { verdictBandClass } from "@/lib/ui/verdict-band"
 import { ConfidenceMark } from "@/components/ui/confidence-mark"
 import { displayChance } from "@/lib/calculations/forces"
@@ -517,54 +516,6 @@ export function ChanceCell({ chanceScore }: { chanceScore: number | null | undef
         <TooltipContent side="top" className="max-w-[260px]">
           <p className="text-[11px] text-background/80">
             {chance}% de chance de você dar 8 ou mais a esta obra.
-          </p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  )
-}
-
-/**
- * Cell da ARTE nas listas — o PERCENTIL (0–100), nunca a estimativa em pontos.
- *
- * 🔴 A estimativa em pontos é comprimida a ~0,49× a escala do rótulo, então um número
- * em pontos convida à comparação errada com uma nota de critério; a posição relativa é
- * a única coisa que significa algo (ver lib/art/model.ts). Por isso a coluna mostra
- * percentil e o nome da faixa vive no tooltip.
- *
- * ⚠️ Ela existe nas listas desde 2026-08-15 porque é um dos separadores mais fortes
- * entre obras EMPATADAS: medido, separa 79,8% dos pares dentro dos grupos de mesma
- * Prioridade exibida (cobertura 97,5%). Vivia só na página da obra — o único lugar onde
- * ela não ajuda a escolher ENTRE várias.
- *
- * ⚠️ Sem estimativa é "—", nunca 0 nem "média": é um terceiro estado. E para quem não é
- * o dono ela vem NULL de propósito (é treinada nos rótulos DELE — ver PERSONAL_SCORE_FIELDS).
- */
-export function ArtCell({ percentile }: { percentile: number | null }) {
-  const band = artBandFromPercentile(percentile)
-  if (percentile == null || band == null) {
-    return <span className="font-mono text-sm text-muted-foreground">—</span>
-  }
-  const pct = Math.round(percentile * 100)
-  // Tom só nos EXTREMOS: a faixa do meio é "sem destaque", e pintá-la faria a coluna
-  // inteira colorida — o alarme que sempre toca.
-  const tone =
-    band === "forte"
-      ? "text-emerald-600 dark:text-emerald-400"
-      : band === "fraca"
-        ? "text-rose-600 dark:text-rose-400"
-        : "text-muted-foreground"
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className={cn("cursor-help font-mono text-sm tabular-nums", tone)}>{pct}</span>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-[260px] space-y-1">
-          <p className="text-xs font-semibold">{ART_BAND_LABELS[band]}</p>
-          <p className="text-[11px] text-background/70">
-            Percentil {pct} do catálogo. É estimativa — a escala é comprimida, então serve pra
-            comparar obras entre si, não como nota.
           </p>
         </TooltipContent>
       </Tooltip>

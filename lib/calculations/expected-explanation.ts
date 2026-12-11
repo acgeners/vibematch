@@ -79,7 +79,7 @@ export const EXPLANATION_GROUP_LABELS: Record<ExplanationGroupKey, string> = {
 
 /** Grupo de cada entrada do modelo. Entrada nova cai em "outros" — nunca some da conta. */
 export function groupOfFeature(name: string): ExplanationGroupKey {
-  if (name in CRITERIA_INFO || name === "IA(n)" || name === "ArtEstimate") return "atributos"
+  if (name in CRITERIA_INFO || name === "IA(n)") return "atributos"
   if (["SinopseScore", "LovedTagOverlap", "AvoidedTagOverlap", "CriterionFitScore"].includes(name)) return "gosto"
   if (name === "Nota.M" || name === "LogVotos") return "externa"
   if (["Cps.N", "ReleaseAge", "RunLength"].includes(name) || name.startsWith("Status_") || name.startsWith("Origin_"))

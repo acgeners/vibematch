@@ -54,7 +54,7 @@ describe("o campo que ordena de fato", () => {
   })
 
   it("um campo só é oferecido quando ordena por ele mesmo", () => {
-    for (const f of ["expected_score", "decision", "chance_score", "recommended", "art", "alignment_score"]) {
+    for (const f of ["expected_score", "decision", "chance_score", "recommended", "alignment_score"]) {
       expect(isSortFieldAvailable(f, "alignment"), f).toBe(false)
       expect(isSortFieldAvailable(f, "expected"), f).toBe(true)
     }
@@ -109,7 +109,6 @@ describe("o painel mostra a ordenação que vale, não a que a URL pediu", () =>
       LABELS.alignment_score.short,
       CHANCE_LABELS.full,
       "Recomendado",
-      "Arte (est.)",
     ]) {
       expect(nomes, ausente).not.toContain(ausente)
     }

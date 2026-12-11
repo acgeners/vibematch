@@ -29,7 +29,8 @@ import { CRITERION_SLUGS } from "@/types/domain"
  * piso, ele deixa todas as OUTRAS estreitas — 900px de um orçamento de 2.076px (43%).
  *
  * (`art` saiu daqui em 17/08 — ganhou 70px, a largura das outras colunas numéricas, porque no
- * modo Agrupar os 30px de fallback saíam da conta do separador.)
+ * modo Agrupar os 30px de fallback saíam da conta do separador. A coluna inteira saiu em
+ * 06/12/2026, com a estimativa de arte das listas.)
  */
 const SEM_LARGURA_DECLARADA = new Set<string>([])
 
@@ -52,15 +53,16 @@ describe("toda coluna da tabela declara a própria largura", () => {
     expect(orfas, `já têm largura e podem sair da lista: ${orfas.join(", ")}`).toEqual([])
   })
 
-  it("nota de critério não pede mais largura que uma coluna numérica de 2 dígitos", () => {
+  it("nota de critério não pede mais largura que uma coluna numérica curta", () => {
     // O `?? 100` não é pego pelo caso acima se alguém DECLARAR 100. O que o impede de voltar
     // é a conta: a nota de critério é o menor conteúdo da tabela (um dígito, 24,4px medidos —
-    // 32,8 no 🔥), então ela não pode pedir mais que `art`, que é um percentil de 2 dígitos.
+    // 32,8 no 🔥), então ela não pode pedir mais que a Chance ("62%", três glifos). Até 06/12/2026
+    // a referência era `art`, um percentil de 2 dígitos com a mesma largura, que saiu da tabela.
     // Com os nove a 100, eles sozinhos reivindicavam 43% do orçamento do /ranking.
     const criterio = CRITERION_SLUGS.map((slug) => DEFAULT_COLUMN_WIDTHS[`crit_${slug}`])
     for (const largura of criterio) {
       expect(largura).toBeGreaterThan(0)
-      expect(largura).toBeLessThanOrEqual(DEFAULT_COLUMN_WIDTHS.art)
+      expect(largura).toBeLessThanOrEqual(DEFAULT_COLUMN_WIDTHS.chance_score)
     }
   })
 

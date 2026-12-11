@@ -230,20 +230,6 @@ const MEDIDAS: ReadonlyArray<Omit<ScoreEntry, "role" | "note">> = [
     href: null,
   },
   {
-    key: "art_signal",
-    name: "Arte (estimada)",
-    slug: "art_signal",
-    producer: "modelo",
-    scale: "percentil 0–100",
-    summary:
-      "Uma estimativa de o quanto você gostaria da arte, treinada nos seus próprios rótulos de arte. Aparece como percentil dentro do catálogo, nunca em pontos.",
-    feedsExpected: "sim, quando existe estimativa",
-    where: "coluna Arte do /ranking e do /favorites",
-    movedBy: [],
-    coverage: null,
-    href: null,
-  },
-  {
     key: "platform_avg",
     name: LABELS.platform_avg.full,
     slug: "platform_avg",
@@ -402,14 +388,6 @@ const FEATURE_INFO: Record<
     summary:
       "Quantos anos a obra durou (ano de fim menos ano de início). Explica parte da diferença entre duas obras de atributos parecidos.",
   },
-  ArtEstimate: {
-    sameAs: "art_signal",
-    name: "Arte estimada",
-    scale: "percentil",
-    producer: "modelo",
-    coverage: null,
-    summary: "A estimativa de arte, quando o seu modelo de arte já tem rótulos suficientes.",
-  },
   Status: {
     name: "Status de publicação",
     scale: "categoria",
@@ -529,13 +507,10 @@ function withRole(
  * Os nove atributos aparecem como uma entrada só, apontando para o dicionário deles: no
  * vetor de features eles são nove colunas, mas na tela nove verbetes idênticos dizendo
  * "veja o outro dicionário" seriam nove vezes a mesma linha.
- *
- * ⚠️ `ArtEstimate` só entra no modelo quando há rótulos de arte suficientes, e por isso é
- * a única condicional — ela aparece na página marcada como tal.
  */
 export function buildFeatureEntries(): ScoreEntry[] {
   const criterios = new Set<string>(CRITERION_SLUGS)
-  const nomes = [...EXPECTED_BASELINE_FEATURES, "ArtEstimate", ...EXPECTED_CATEGORICAL_FEATURES]
+  const nomes = [...EXPECTED_BASELINE_FEATURES, ...EXPECTED_CATEGORICAL_FEATURES]
 
   const out: ScoreEntry[] = [
     {

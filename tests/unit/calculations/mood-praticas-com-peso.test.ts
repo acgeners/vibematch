@@ -36,19 +36,19 @@ function cluster(): MoodWork[] {
       id: "concluida-popular-antiga",
       decisionScore: 8.2, scores: {}, totalChapters: 200, personalFit: 0.3,
       totalVotes: 50_000, synopsisQuality: "♥♥",
-      artPercentile: 0.30, publicationStatusId: ID("Completed"), platformAvg: 7.5, year: 2015,
+      publicationStatusId: ID("Completed"), platformAvg: 7.5, year: 2015,
     },
     {
       id: "hiato-nicho-nova",
       decisionScore: 8.2, scores: {}, totalChapters: 40, personalFit: 0.3,
       totalVotes: 300, synopsisQuality: "♥♥",
-      artPercentile: 0.95, publicationStatusId: ID("Hiatus"), platformAvg: 8.9, year: 2025,
+      publicationStatusId: ID("Hiatus"), platformAvg: 8.9, year: 2025,
     },
     {
       id: "andamento-medio",
       decisionScore: 8.2, scores: {}, totalChapters: 100, personalFit: 0.3,
       totalVotes: 5_000, synopsisQuality: "♥♥",
-      artPercentile: 0.60, publicationStatusId: ID("Ongoing"), platformAvg: 8.0, year: 2021,
+      publicationStatusId: ID("Ongoing"), platformAvg: 8.0, year: 2021,
     },
   ]
 }
@@ -57,10 +57,6 @@ const primeiro = (mood: Parameters<typeof sortByMoodAdjusted>[1]) =>
   sortByMoodAdjusted(cluster(), mood).map((w) => w.id)[0]
 
 describe("cada dimensão prática move a ordem no sentido escolhido", () => {
-  it("arte ↑ põe a de melhor arte no topo", () => {
-    expect(primeiro({ attributes: {}, practical: { art: 2 } })).toBe("hiato-nicho-nova")
-  })
-
   it("popularidade ↑ põe a mais votada no topo; ↓ põe a de NICHO", () => {
     expect(primeiro({ attributes: {}, practical: { popularity: 2 } })).toBe("concluida-popular-antiga")
     expect(primeiro({ attributes: {}, practical: { popularity: -2 } })).toBe("hiato-nicho-nova")
@@ -187,29 +183,29 @@ describe("leitura — 'continuar' × 'começar'", () => {
 
 describe("magnitude e ausência", () => {
   it("++ pesa o dobro de + quando duas dimensões disputam", () => {
-    // Arte favorece a de hiato; popularidade favorece a concluída.
-    const arteForte = computeMoodAdjusted(cluster(), { attributes: {}, practical: { art: 2, popularity: 1 } })
-    const empatado = computeMoodAdjusted(cluster(), { attributes: {}, practical: { art: 1, popularity: 1 } })
+    // Média externa favorece a de hiato; popularidade favorece a concluída.
+    const externaForte = computeMoodAdjusted(cluster(), { attributes: {}, practical: { platform: 2, popularity: 1 } })
+    const empatado = computeMoodAdjusted(cluster(), { attributes: {}, practical: { platform: 1, popularity: 1 } })
     const gap = (m: Map<string, number | null>) => m.get("hiato-nicho-nova")! - m.get("concluida-popular-antiga")!
-    expect(gap(arteForte)).toBeGreaterThan(gap(empatado))
+    expect(gap(externaForte)).toBeGreaterThan(gap(empatado))
   })
 
   /**
-   * 🔴 Sem dado a contribuição é NEUTRA (0,5), nunca zero: 2,5% das obras não têm
-   * estimativa de arte, e afundá-las por dado ausente puniria a obra errada.
+   * 🔴 Sem dado a contribuição é NEUTRA (0,5), nunca zero: afundar a obra por dado
+   * ausente puniria a obra errada.
    */
-  it("obra sem estimativa de arte não afunda por causa disso", () => {
+  it("obra sem média externa não afunda por causa disso", () => {
     const works = cluster()
-    works[1] = { ...works[1], artPercentile: null }
-    const adj = computeMoodAdjusted(works, { attributes: {}, practical: { art: 2 } })
-    // Com arte 0,30 contra "sem dado", a de arte baixa NÃO pode ficar acima da neutra.
+    works[1] = { ...works[1], platformAvg: null }
+    const adj = computeMoodAdjusted(works, { attributes: {}, practical: { platform: 2 } })
+    // Com 7,5 contra "sem dado", a de média baixa NÃO pode ficar acima da neutra.
     expect(adj.get("hiato-nicho-nova")!).toBeGreaterThan(adj.get("concluida-popular-antiga")!)
   })
 
   it("a correção continua limitada ao MAE — o mood não inventa distância", () => {
     const adj = computeMoodAdjusted(cluster(), {
       attributes: {},
-      practical: { art: 2, popularity: 2, recency: 2, platform: 2, publication: 2 },
+      practical: { popularity: 2, recency: 2, platform: 2, publication: 2 },
     })
     for (const w of cluster()) {
       expect(Math.abs(adj.get(w.id)! - w.decisionScore!)).toBeLessThanOrEqual(0.9 + 1e-9)
@@ -243,8 +239,8 @@ describe("rótulos e cálculo descrevem o MESMO conjunto", () => {
   })
 
   it("o ++ aparece no rótulo só na intensidade máxima", () => {
-    expect(moodDimensionLabel("art", 2)).toContain("++")
-    expect(moodDimensionLabel("art", 1)).not.toContain("++")
+    expect(moodDimensionLabel("platform", 2)).toContain("++")
+    expect(moodDimensionLabel("platform", 1)).not.toContain("++")
     expect(moodDimensionLabel("popularity", -2)).toContain("++")
   })
 })

@@ -41,9 +41,10 @@ const ESTRUTURAIS = ["select", "rank"] as const
  * Três não vêm de `max-content`:
  * - `separator` 294 — o degrau do container query (270 de conteúdo) + 24. O clone mede 24px
  *   ali, porque a barra é `absolute` e o `@container` não resolve fora da árvore.
- * - `title` 200 — piso escolhido: ele é o único que degrada bem (reticências num nome são
- *   esperadas), e por isso é ele que absorve a sobra do orçamento. Caiu de 250 quando a Chance
- *   entrou no modo pagando com o título (escolha da Ana, 16/11/2026).
+ * - `title` 250 — piso escolhido: ele é o único que degrada bem (reticências num nome são
+ *   esperadas), e por isso é ele que absorve a sobra do orçamento. Caiu para 200 quando a Chance
+ *   entrou no modo pagando com o título (escolha da Ana, 16/11/2026) e voltou a 250 quando a
+ *   coluna Arte saiu com a estimativa de arte das listas (06/12/2026).
  * - `total_votes` 74 — o pior caso da TELA era "16,2K", o do CATÁLOGO é 193.712 votos
  *   ⇒ "193,7K". Dimensionar coluna de número pela amostra visível trunca no dia da obra popular.
  */
@@ -51,13 +52,12 @@ const PEDE: Record<string, number> = {
   select: 40,
   rank: 41,
   fav: 52,
-  title: 200,
+  title: 250,
   publication_status: 92,
   // ⚠️ 50 e não 49: o medido é 49,2 e o `text-overflow` dispara em QUALQUER estouro — 0,2px
-  // viraram "2…" numa coluna de 3 dígitos. Idem `art` e `platform_avg`. Arredonde PRA CIMA.
+  // viraram "2…" numa coluna de 3 dígitos. Idem `platform_avg`. Arredonde PRA CIMA.
   chapters_total: 50,
   year: 58,
-  art: 50,
   decision: 62,
   separator: 294,
   expected_score: 58,
@@ -141,10 +141,11 @@ describe("o conjunto do modo Agrupar", () => {
     // Ele é o único que degrada bem, então o orçamento fecha nele: o que sobra depois de todo
     // mundo receber o que pede vai pro título. Sem o piso, "fechar" viraria comer o título.
     //
-    // ⚠️ O piso é 200 e o título tem 205. Era 250 até a Chance entrar no modo pagando com o
-    // título (escolha da Ana, 16/11/2026). A MEDIANA dos títulos pede 275px, então a maioria
-    // trunca. Baixar daqui de novo é decidir que o nome da obra deixa de identificar a linha.
-    expect(larguraReal("title")).toBeGreaterThanOrEqual(200)
+    // ⚠️ O piso é 250 e o título tem 255. Caiu para 205 quando a Chance entrou no modo pagando
+    // com o título (16/11/2026) e voltou quando a coluna Arte saiu (06/12/2026): os 50px dela
+    // são do título. A MEDIANA dos títulos pede 275px, então boa parte ainda trunca. Baixar
+    // daqui é decidir que o nome da obra deixa de identificar a linha.
+    expect(larguraReal("title")).toBeGreaterThanOrEqual(250)
   })
 })
 
