@@ -9,6 +9,7 @@ import { InMemoryJobStore } from "@/lib/orchestration/jobs"
 import { computeInputHash } from "@/lib/ai-recommendation/taste-profile"
 import type { RatedWorkInput, TasteProfilePayload, TasteProfileRow } from "@/lib/ai-recommendation/types"
 import { __resetSingleFlight } from "@/lib/ai-cache/single-flight"
+import { NO_OWN_ASSESSMENT } from "@/lib/ai-recommendation/own-assessment"
 
 afterEach(() => __resetSingleFlight())
 
@@ -44,7 +45,7 @@ function ratedWorks(n: number, score = 8): RatedWorkInput[] {
     id: `w${i}`,
     title: `t${i}`,
     userScore: score,
-    postScores: {},
+    ownAssessment: NO_OWN_ASSESSMENT,
     personalStatus: null,
     synopsis: null,
     categoryScores: {},

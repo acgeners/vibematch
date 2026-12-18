@@ -34,6 +34,16 @@ export const MODEL = SONNET_MODEL
 // precedência sobre o review_summary-texto no tailBlock.
 export const PROMPT_VERSION = "v7"
 
+/**
+ * Versão do texto do PERFIL DE GOSTO — separada da do ranking (`PROMPT_VERSION`) desde a v8: até a
+ * v7 as duas andavam juntas, e subir a compartilhada por uma mudança só do perfil marcaria os
+ * rankings com uma versão cujo texto não mudou.
+ * v8 (17/12/2026): a avaliação pessoal de cada obra sai de `own-assessment.ts` — as categorias de
+ * gosto como fonte principal (com o Final só quando avaliado) e a avaliação antiga de qualidade só
+ * como reserva, rotulada como outra régua. Entra no `input_hash` (`computeInputHash`).
+ */
+export const TASTE_PROFILE_PROMPT_VERSION = "v8"
+
 const CRITERION_SLUG_ENUM = [...CRITERION_SLUGS]
 
 const TASTE_PROFILE_TOOL: Anthropic.Messages.Tool = {
@@ -196,7 +206,7 @@ export async function generateTasteProfile(
       },
       {
         operation: "recommendation_taste_profile",
-        promptVersion: PROMPT_VERSION,
+        promptVersion: TASTE_PROFILE_PROMPT_VERSION,
         attempt,
         metadata: { nWorks: works.length },
       },
@@ -232,7 +242,7 @@ export async function generateTasteProfile(
     return {
       profile: normalized,
       modelName: MODEL,
-      promptVersion: PROMPT_VERSION,
+      promptVersion: TASTE_PROFILE_PROMPT_VERSION,
       rawResponse: toolUse.input,
       usage,
       apiCallId,

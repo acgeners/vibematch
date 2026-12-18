@@ -55,6 +55,7 @@ import {
   buildRatedTagCounts,
   mergeDeclaredTagPreferences,
 } from "@/lib/ai-recommendation/taste-profile-heuristic"
+import { NO_OWN_ASSESSMENT } from "@/lib/ai-recommendation/own-assessment"
 import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
 import { SCORING_CRITERION_SLUGS } from "@/lib/calculations/scoring-features"
 import {
@@ -586,7 +587,7 @@ function computeHonestExpectedCvMae(
         id: w.id,
         title: "",
         userScore: w.userScore,
-        postScores: {},
+        ownAssessment: NO_OWN_ASSESSMENT,
         personalStatus: null,
         synopsis: null,
         categoryScores: w.trainCategoryScores,

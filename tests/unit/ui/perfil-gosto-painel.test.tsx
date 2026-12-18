@@ -76,6 +76,8 @@ const STATUS: ProfileStatus = {
     lovedJaccard: 0.9,
     avoidedJaccard: 1,
     fractionNew: 0,
+    reassessed: null,
+    fractionReassessed: 0,
     ageDays: 9,
   },
   regenCostUsd: 0.4,
@@ -432,5 +434,23 @@ describe("selo 18+ nas duas trilhas", () => {
     const adulta = screen.getByText("Obra 11").closest("li")!
     expect(within(adulta).getByTitle("Conteúdo adulto (18+)")).toBeTruthy()
     expect(within(screen.getByText("Obra 12").closest("li")!).queryByTitle("Conteúdo adulto (18+)")).toBeNull()
+  })
+})
+
+describe("defasagem por obras reavaliadas", () => {
+  // O gatilho "obras reavaliadas" (categorias de gosto mudaram sem as tags mudarem) deixa a barra de
+  // tags perto de zero — sem o chip, o perfil marcado como desatualizado pareceria não ter causa.
+  const comStaleness = (over: Partial<ProfileStatus["staleness"] & object>) =>
+    renderPanel({ status: { ...STATUS, staleness: { ...STATUS.staleness!, ...over } } })
+
+  it("nomeia quantas obras foram reavaliadas, e acende quando foi esse o motivo", () => {
+    comStaleness({ stale: true, reason: "reassessed", driftPct: 0, reassessed: 31, fractionReassessed: 0.155 })
+    const chip = screen.getByText(/31 obras reavaliadas/)
+    expect(chip.getAttribute("title")).toMatch(/gatilho que marcou/)
+  })
+
+  it("perfil sem o retrato (gerado antes de 12/2026): não afirma '0 reavaliadas'", () => {
+    comStaleness({ reassessed: null })
+    expect(screen.queryByText(/reavaliad/)).toBeNull()
   })
 })

@@ -1,9 +1,11 @@
 import "server-only"
+import { createHash } from "node:crypto"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { buildTasteProfileHeuristic } from "./taste-profile-heuristic"
 import { computeInputHash } from "./taste-profile"
 import { getRatedWorksForProfile } from "@/server/queries/recommendations"
 import { classifyProfileStaleness, type HeuristicFingerprint } from "./profile-staleness"
+import { assessmentSignature } from "./own-assessment"
 import type { RatedWorkInput, ProfileTag } from "./types"
 
 /**
@@ -26,6 +28,20 @@ export * from "./profile-staleness"
 const tagNames = (ts: ProfileTag[] | undefined): string[] =>
   [...new Set((ts ?? []).map((t) => t.name.toLowerCase()))].sort()
 
+/**
+ * O retrato da avaliação pessoal de cada obra (ver `HeuristicFingerprint.assessments`). Mora AQUI, no
+ * mesmo objeto, para que todo lugar que já compara o fingerprint gravado com o atual enxergue o
+ * gatilho "obras reavaliadas" sem nenhum argumento novo — um segundo parâmetro seria esquecido no
+ * próximo chamador, e a defasagem passaria a depender de qual tela perguntou.
+ */
+export function assessmentSnapshot(ratedWorks: RatedWorkInput[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const w of ratedWorks) {
+    out[w.id.slice(0, 8)] = createHash("sha256").update(assessmentSignature(w.ownAssessment)).digest("hex").slice(0, 8)
+  }
+  return out
+}
+
 /** Fingerprint heurístico de um conjunto de obras rotuladas (determinístico, $0). */
 export function computeHeuristicFingerprint(ratedWorks: RatedWorkInput[]): HeuristicFingerprint {
   const h = buildTasteProfileHeuristic(ratedWorks)
@@ -36,6 +52,7 @@ export function computeHeuristicFingerprint(ratedWorks: RatedWorkInput[]): Heuri
       .filter(([, v]) => v != null)
       .map(([k]) => k)
       .sort(),
+    assessments: assessmentSnapshot(ratedWorks),
   }
 }
 
@@ -50,6 +67,8 @@ export interface ProfileDriftResult {
   avoidedJaccard: number
   /** Nº de tags loved/avoided que entraram ou saíram desde o gen. */
   changedTags: number
+  /** Obras reavaliadas desde a geração; null quando o perfil não tem o retrato. */
+  reassessed: number | null
   ratedNow: number
 }
 
@@ -57,7 +76,7 @@ export async function getProfileDrift(): Promise<ProfileDriftResult> {
   const supabase = createAdminClient()
   const rated = await getRatedWorksForProfile()
   const base: ProfileDriftResult = {
-    available: false, stale: false, driftPct: 0, lovedJaccard: 1, avoidedJaccard: 1, changedTags: 0, ratedNow: rated.length,
+    available: false, stale: false, driftPct: 0, lovedJaccard: 1, avoidedJaccard: 1, changedTags: 0, reassessed: null, ratedNow: rated.length,
   }
 
   const { data: row, error } = await supabase
@@ -87,6 +106,7 @@ export async function getProfileDrift(): Promise<ProfileDriftResult> {
     lovedJaccard: st.lovedJaccard,
     avoidedJaccard: st.avoidedJaccard,
     changedTags: st.changedTags,
+    reassessed: st.reassessed,
     ratedNow: rated.length,
   }
 }
