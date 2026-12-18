@@ -11,7 +11,7 @@ import type { TasteCriterion, TasteScoreKey } from "@/server/queries/pilot-taste
  */
 
 /**
- * As categorias que entram na conta: todas menos o "Final" (`allowsNa`) e o "geral" (`isOverall`) —
+ * As categorias OBRIGATÓRIAS da conta: todas menos o "Final" (`allowsNa`) e o "geral" (`isOverall`) —
  * o mesmo recorte de `TASTE_LABEL_KEYS` no servidor, derivado dos critérios porque aquele módulo é
  * `server-only`. `tests/unit/ratings/nota-que-vale.test.ts` reprova se os dois divergirem.
  */
@@ -19,25 +19,35 @@ export function labelCriteria(criteria: Pick<TasteCriterion, "key" | "allowsNa" 
   return criteria.filter((c) => !c.allowsNa && !c.isOverall).map((c) => c.key)
 }
 
+/** A categoria OPCIONAL da conta: o Final (`allowsNa`), que entra na média quando avaliado. */
+export function optionalLabelCriteria(criteria: Pick<TasteCriterion, "key" | "allowsNa" | "isOverall">[]): TasteScoreKey[] {
+  return criteria.filter((c) => c.allowsNa && !c.isOverall).map((c) => c.key)
+}
+
 export interface TasteLabelState {
-  /** Quantas das categorias da conta já têm estrela. */
+  /** Quantas das categorias OBRIGATÓRIAS já têm estrela. */
   filled: number
-  /** Quantas entram na conta (7). */
+  /** Quantas são obrigatórias (7). */
   needed: number
-  /** Média das preenchidas, com uma casa — com todas, é a nota que vira `user_score`. */
+  /**
+   * Média das preenchidas (as obrigatórias e o Final, quando avaliado), com uma casa — com as 7
+   * completas, é a nota que vira `user_score`.
+   */
   average: number | null
   complete: boolean
 }
 
-/** A mesma conta de `computeTasteUserScore`: média simples das categorias da conta, uma casa. */
+/** A mesma conta de `computeTasteUserScore`: média simples das 7 e do Final, quando avaliado; uma casa. */
 export function tasteLabelState(
   criteria: Pick<TasteCriterion, "key" | "allowsNa" | "isOverall">[],
   scores: Partial<Record<TasteScoreKey, number | null>>,
 ): TasteLabelState {
   const keys = labelCriteria(criteria)
-  const values = keys.map((k) => scores[k]).filter((v): v is number => v != null)
+  const required = keys.map((k) => scores[k]).filter((v): v is number => v != null)
+  const optional = optionalLabelCriteria(criteria).map((k) => scores[k]).filter((v): v is number => v != null)
+  const values = [...required, ...optional]
   const average = values.length > 0 ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null
-  return { filled: values.length, needed: keys.length, average, complete: keys.length > 0 && values.length === keys.length }
+  return { filled: required.length, needed: keys.length, average, complete: keys.length > 0 && required.length === keys.length }
 }
 
 export type RatingSource = "categories" | "legacy" | "direct" | null

@@ -68,7 +68,7 @@ describe("cada caminho entrega o contexto de versão", () => {
     const flow = semComentarios(ler("components/titles/post-reading-flow.tsx"))
     expect(flow.match(/activeEdition=\{edition\?\.active \?\? null\}/g)).toHaveLength(2)
     expect(semComentarios(ler("components/titles/work-status-form.tsx"))).toMatch(/updateWorkStatus\(workId, normalized, activeEdition\)/)
-    expect(semComentarios(ler("components/pilot/post-taste-assessment.tsx"))).toMatch(/savePilotTaste\(workId, payload, !s\.endingApplicable, s\.activeEdition\)/)
+    expect(semComentarios(ler("components/pilot/post-taste-assessment.tsx"))).toMatch(/savePilotTaste\(workId, payload, [^,]+, s\.activeEdition\)/)
   })
   it("o viés da pós-leitura recebe o cliente de CATÁLOGO (estado e notas por versão não têm policy)", () => {
     const src = semComentarios(ler("server/actions/post-reading-attributes.ts"))

@@ -27,23 +27,31 @@ export const TASTE_SCORE_KEYS = [
 export type TasteScoreKey = (typeof TASTE_SCORE_KEYS)[number]
 
 /**
- * Os eixos que COMPÕEM o rótulo de gosto (`user_score`): os 7 aspectos, SEM o "Final"
- * (`like_ending_score`). O experimento de rótulo (PR #153, `scripts/taste-label-experiment.ts`)
- * mostrou que incluir o Final como componente do rótulo PIORA a previsão (R² 0.472 → 0.419);
- * ele continua sendo exibido e pode virar feature, mas não entra no rótulo. Conjunto FIXO de
- * propósito — ver `computeTasteUserScore`.
+ * Os eixos OBRIGATÓRIOS do rótulo de gosto (`user_score`): os 7 aspectos, SEM o "Final"
+ * (`like_ending_score`). Sem os 7 não há nota. O Final é opcional (só existe para obra terminada) e
+ * entra na média quando avaliado — ver `computeTasteUserScore`. Conjunto FIXO de propósito.
  */
 export const TASTE_LABEL_KEYS = TASTE_SCORE_KEYS.filter(
   (k) => k !== "like_ending_score",
 ) as Array<Exclude<TasteScoreKey, "like_ending_score">>
 
+/** O Final: opcional na nota — entra na média quando avaliado (decisão da Ana, 12/2026). */
+export const TASTE_OPTIONAL_LABEL_KEY = "like_ending_score" satisfies TasteScoreKey
+
 /**
  * Deriva a nota pessoal (`user_score`) da avaliação por GOSTO: média simples dos 7 eixos
- * fixos (`TASTE_LABEL_KEYS`). É esta a nota que treina o Ridge do dono, a Chance e o ledger.
+ * fixos (`TASTE_LABEL_KEYS`) e do Final, quando ele foi avaliado. É esta a nota que treina o
+ * Ridge do dono, a Chance e o ledger.
  *
- * ⚠️ Conjunto FIXO, tudo-ou-nada: se QUALQUER um dos 7 falta, devolve `null` (não grava). O
- * experimento mostrou que "média dos disponíveis" injeta ruído (nº de eixos heterogêneo derruba
- * o R² 0.472 → 0.419) — por isso não caímos numa média parcial.
+ * ⚠️ As 7 são tudo-ou-nada: se QUALQUER uma falta, devolve `null` (não grava) — média parcial
+ * injeta ruído. O Final não é obrigatório: só existe para obra terminada.
+ *
+ * ⚠️ Quem lê as categorias do banco para chegar a esta nota precisa ler as 8 (`TASTE_SCORE_KEYS`):
+ * lendo só as 7, a conta sai sem o Final e devolve a média antiga, sem erro nenhum.
+ *
+ * O PR #153 (07/2026) mediu que incluir o Final deixa a nota menos previsível pelo modelo (R² 0,472
+ * → 0,419, na época de 6 categorias e com média parcial). A Ana decidiu incluí-lo em 12/2026: a
+ * nota tem de representar o gosto, e o final só se conhece depois de ler.
  */
 export function computeTasteUserScore(
   scores: Partial<Record<TasteScoreKey, number | null>>,
@@ -55,6 +63,8 @@ export function computeTasteUserScore(
     vals.push(Number(v))
   }
   if (vals.length === 0) return null
+  const fim = scores[TASTE_OPTIONAL_LABEL_KEY]
+  if (fim != null && Number.isFinite(Number(fim))) vals.push(Number(fim))
   const mean = vals.reduce((a, b) => a + b, 0) / vals.length
   return Math.round(mean * 10) / 10
 }

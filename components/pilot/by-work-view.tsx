@@ -8,6 +8,7 @@ import { cn, titleToSlug } from "@/lib/utils"
 import { TasteStars } from "@/components/pilot/taste-stars"
 import { fmtLastRead, isAnswered } from "@/components/pilot/pilot-shared"
 import { isFullyReadPersonalStatus } from "@/lib/constants/status-lookups"
+import { endingEditable } from "@/lib/ratings/ending-on-reread"
 import type { WorkState } from "@/components/pilot/pilot-shared"
 import type { PilotWork, TasteCriterion } from "@/server/queries/pilot-taste"
 
@@ -21,6 +22,7 @@ export function ByWorkView({
   state,
   visibleIndices,
   onRate,
+  onClear,
   onFlush,
 }: {
   works: PilotWork[]
@@ -29,6 +31,8 @@ export function ByWorkView({
   /** Índices (originais em `works`/`state`) visíveis sob o filtro de status. */
   visibleIndices: number[]
   onRate: (workIndex: number, crit: TasteCriterion, stars: number) => void
+  /** Remover o Final, explicitamente. */
+  onClear: (workIndex: number, crit: TasteCriterion) => void
   onFlush: () => void
 }) {
   const aspects = useMemo(() => criteria.filter((c) => !c.isOverall), [criteria])
@@ -98,11 +102,11 @@ export function ByWorkView({
     )
   }
 
-  const endingLocked = !isFullyReadPersonalStatus(w.personalStatusId)
+  const endingApplicable = isFullyReadPersonalStatus(w.personalStatusId)
 
   const rowFor = (crit: TasteCriterion, goal: boolean) => {
     const val = ws.scores[crit.key]
-    const locked = crit.allowsNa && endingLocked
+    const locked = crit.allowsNa && !endingEditable(endingApplicable, val)
     return (
       <div
         key={crit.slug}
@@ -128,6 +132,7 @@ export function ByWorkView({
           value={val}
           onStar={(s) => setStar(crit, s)}
           lockedReason={locked ? "Avalie ao terminar de ler" : undefined}
+          onClear={crit.allowsNa ? () => onClear(wi, crit) : undefined}
           onHover={(s) => {
             setActive(crit.slug)
             setHint({ stars: s, text: crit.hints[s - 1] ?? "" })

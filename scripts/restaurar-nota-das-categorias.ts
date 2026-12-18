@@ -19,7 +19,7 @@
  * Daqui para frente quem garante a regra é o escritor do estado de leitura (`writeByTasteLabel`).
  */
 import { createClient } from "@supabase/supabase-js"
-import { computeTasteUserScore, TASTE_LABEL_KEYS } from "@/server/queries/pilot-taste"
+import { computeTasteUserScore, TASTE_SCORE_KEYS } from "@/server/queries/pilot-taste"
 import { getOwnerUserId } from "@/server/queries/current-user"
 import { mirrorOwnerState } from "@/server/queries/user-work-state"
 import { tasteLabelsToApply } from "@/lib/ratings/taste-label-restore"
@@ -60,7 +60,8 @@ async function main() {
   const funil = criarFunil("nota das categorias")
 
   const taste = await pageAll<Record<string, unknown>>(
-    () => sb.from("pilot_taste_scores").select(["user_id", "work_id", ...TASTE_LABEL_KEYS].join(", ")).eq("user_id", ownerId),
+    // As 8: o Final entra na nota quando avaliado.
+    () => sb.from("pilot_taste_scores").select(["user_id", "work_id", ...TASTE_SCORE_KEYS].join(", ")).eq("user_id", ownerId),
     ["user_id", "work_id"],
   )
   const labelByWork = new Map<string, number | null>()

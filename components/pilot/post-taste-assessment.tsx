@@ -12,6 +12,7 @@ import {
   scoreToPostReadingStars,
 } from "@/lib/constants/post-reading-criteria"
 import { effectiveRating, formatRating, tasteLabelState } from "@/lib/ratings/effective-rating"
+import { endingEditable, endingForSave } from "@/lib/ratings/ending-on-reread"
 import type { TasteLabelState } from "@/lib/ratings/effective-rating"
 import type { TasteCriterion, TasteScoreKey } from "@/server/queries/pilot-taste"
 
@@ -23,9 +24,10 @@ interface Props {
   criteria: TasteCriterion[]
   initialScores: Record<TasteScoreKey, number | null>
   /**
-   * O eixo "Final" (o único com `allowsNa`) só é avaliável quando a obra está
+   * O eixo "Final" (o único com `allowsNa`) só recebe um Final NOVO quando a obra está
    * terminada (status fully-read). Vem do fluxo ao vivo — muda sem reload conforme o
-   * status muda. Quando false, a linha vira um selo travado e é gravada vazia.
+   * status muda. Quando false, o Final já dado continua e segue editável (trocar ou remover);
+   * sem Final, a linha vira um selo travado (`lib/ratings/ending-on-reread.ts`).
    */
   endingApplicable: boolean
   /** Versão ATIVA na tela (obra mixed, mig 216) — a de uma avaliação NOVA. Ver lib/editions/read-edition.ts. */
@@ -93,10 +95,10 @@ export function PostTasteAssessment({
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       const s = stateRef.current
-      // Regra autoritativa no save: obra não terminada → "Final" vazio + ending_na.
-      const payload =
-        s.endingApplicable || !endingKey ? s.scores : { ...s.scores, [endingKey]: null }
-      savePilotTaste(workId, payload, !s.endingApplicable, s.activeEdition)
+      // O Final já dado continua na releitura; "não se aplica" só sem Final em obra não terminada.
+      const ending = endingKey ? endingForSave(s.endingApplicable, s.scores[endingKey]) : null
+      const payload = endingKey && ending ? { ...s.scores, [endingKey]: ending.value } : s.scores
+      savePilotTaste(workId, payload, ending ? ending.endingNa : !s.endingApplicable, s.activeEdition)
         .then((r) => setSave(r.ok ? "saved" : "idle"))
         .catch(() => setSave("idle"))
     }, 550)
@@ -106,10 +108,20 @@ export function PostTasteAssessment({
   const rating = effectiveRating({ taste, legacyPresent, score: direct })
 
   const setStar = (crit: TasteCriterion, stars: number) => {
+    // Final novo só em obra terminada; o já dado pode ser trocado.
+    if (crit.allowsNa && !endingEditable(endingApplicable, scores[crit.key])) return
     const value = starsToPostReadingScore(stars)
     const next = { ...scores, [crit.key]: value }
     setScores(next)
     setActive(crit.slug)
+    scheduleSave()
+    onTasteChange?.(tasteLabelState(criteria, next))
+  }
+
+  /** Remove o Final, explicitamente — o único jeito de tirá-lo (a troca de status não tira mais). */
+  const clearEnding = (crit: TasteCriterion) => {
+    const next = { ...scores, [crit.key]: null }
+    setScores(next)
     scheduleSave()
     onTasteChange?.(tasteLabelState(criteria, next))
   }
@@ -137,12 +149,12 @@ export function PostTasteAssessment({
       {direct != null && !legacyPresent ? ` (hoje vale a direta, ${formatRating(direct)})` : ""}.
     </>
   ) : (
-    <>Preencha as {taste.needed} categorias para a nota sair delas. O Final não entra na conta.</>
+    <>Preencha as {taste.needed} categorias para a nota sair delas. O Final entra na média quando avaliado.</>
   )
 
   const row = (crit: TasteCriterion, goal: boolean) => {
     const val = scores[crit.key]
-    const locked = crit.allowsNa && !endingApplicable
+    const locked = crit.allowsNa && !endingEditable(endingApplicable, val)
     if (locked) {
       return (
         <div
@@ -176,7 +188,12 @@ export function PostTasteAssessment({
         <span className="w-6 shrink-0 text-center text-lg" aria-hidden>
           {crit.emoji}
         </span>
-        <div className="min-w-0 flex-1 text-sm font-semibold tracking-tight">{crit.name}</div>
+        <div className="min-w-0 flex-1 text-sm font-semibold tracking-tight">
+          {crit.name}
+          {crit.allowsNa && !endingApplicable && val != null && (
+            <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">da leitura terminada</span>
+          )}
+        </div>
         <div className="flex items-center gap-0.5">
           {[1, 2, 3, 4, 5].map((i) => (
             <button
@@ -203,6 +220,19 @@ export function PostTasteAssessment({
               />
             </button>
           ))}
+          {crit.allowsNa && val != null && (
+            <button
+              type="button"
+              aria-label={`Remover a nota do ${crit.name}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                clearEnding(crit)
+              }}
+              className="ml-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-violet-500"
+            >
+              remover
+            </button>
+          )}
         </div>
       </div>
     )
