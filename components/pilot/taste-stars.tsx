@@ -17,6 +17,7 @@ export function TasteStars({
   onHover,
   onLeave,
   lockedReason,
+  onClear,
   starClass = "h-[22px] w-[22px]",
 }: {
   value: number | null
@@ -24,6 +25,8 @@ export function TasteStars({
   onHover?: (stars: number) => void
   onLeave?: () => void
   lockedReason?: string
+  /** Remover a nota, explicitamente (o Final — `lib/ratings/ending-on-reread.ts`). Só aparece com nota. */
+  onClear?: () => void
   starClass?: string
 }) {
   if (lockedReason) {
@@ -60,6 +63,19 @@ export function TasteStars({
           />
         </button>
       ))}
+      {onClear && value != null && (
+        <button
+          type="button"
+          aria-label="Remover esta nota"
+          onClick={(e) => {
+            e.stopPropagation()
+            onClear()
+          }}
+          className="ml-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-violet-500"
+        >
+          remover
+        </button>
+      )}
     </div>
   )
 }

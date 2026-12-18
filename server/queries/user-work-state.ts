@@ -11,7 +11,7 @@ import type { MixedEdition } from "@/lib/editions/mixed-edition"
 import type { ReadEditionContext } from "@/lib/editions/read-edition"
 import { groupRowsByPlan, planReadEditionsForWrite } from "./read-edition-plan"
 import { after } from "next/server"
-import { computeTasteUserScore, TASTE_LABEL_KEYS } from "./pilot-taste"
+import { computeTasteUserScore, TASTE_SCORE_KEYS } from "./pilot-taste"
 import { splitByTasteLabel, touchesLabelOrGate } from "@/lib/ratings/taste-label-restore"
 import type { LabelState } from "@/lib/ratings/taste-label-restore"
 
@@ -533,7 +533,8 @@ async function planTasteLabels(
     for (let i = 0; i < ids.length; i += 100) {
       const { data, error } = await client
         .from("pilot_taste_scores")
-        .select(["work_id", ...TASTE_LABEL_KEYS].join(", "))
+        // As 8: o Final entra na nota quando avaliado; lendo só as 7, a conta voltaria à média antiga.
+        .select(["work_id", ...TASTE_SCORE_KEYS].join(", "))
         .eq("user_id", userId)
         .in("work_id", ids.slice(i, i + 100))
       if (error) throw new Error(`categorias: ${error.message}`)

@@ -353,12 +353,12 @@ código que muda, é o que ele quer dizer.
 GRAVA (catálogo ou o log de custo em `ai_api_calls`). Mandá-los pro local descartável perde o
 trabalho no próximo `db:pull`, falha mais cara que o egress que o `.env.analysis` evita. Hoje
 cada arquivo `.ts`/`.mjs`/`.js` **rastreado pelo git**, fora do `package.json` e que toca o
-banco declara um dos dois (**115 arquivos, remedidos em 2026-11-22**):
+banco declara um dos dois (**114 arquivos, remedidos em 2026-12-18**):
 
 | declaração | quantos | o que significa |
 |---|---|---|
 | `--env-file=.env.analysis` na linha de uso | **45** | só LÊ ⇒ vai pro local, de graça |
-| `ALVO: NUVEM` no cabeçalho | **58** | GRAVA ⇒ tem que ir pra nuvem |
+| `ALVO: NUVEM` no cabeçalho | **57** | GRAVA ⇒ tem que ir pra nuvem |
 | (não tocam o banco) | 9 | fora da régua — entrou o `smoke-browser.mjs`, que só abre rota |
 
 🔴 **A régua tem DOIS rótulos e o mundo tem TRÊS casos — `smoke-logado.mjs` é o terceiro.**
@@ -4925,7 +4925,7 @@ Recalculation is triggered server-side by `recalculateAll()` in `server/actions/
 a fila em `server/recalc/queue.ts` (debounce de 1h; um teste de arquitetura garante que só o runner
 importa). ⚠️ **Não existe recálculo por obra** — `recalculateWork` foi citado aqui por muito tempo e
 **não existe no código** (conferido 2026-07-29: zero referências). Toda edição de dado custa uma leitura
-do catálogo inteiro: **5,3 MB** por rodada (medido). É o maior consumidor de egress do projeto. The honest cross-validated MAE of Nota Prevista is stored in `formula_config` (`cv_mae_expected_stage1`; in `calibration_history` the column is `cv_mae_expected`). Since the `user_score` label switched from craft to **taste** (2026-07-16 — the average of the 7 fixed taste axes, excluding the "Final"; see `computeTasteUserScore`), the absolute cvMAE rose to **~0.73** (was ~0.58 under craft). This is a **scale artifact**, not a regression: the taste target has a wider spread (σ 0.95→1.25, baseline MAE 0.73→0.98), so normalized the model is slightly better (cvMAE/baseline 0.79→0.75). Don't read the raw ~0.73 as "the model got worse".
+do catálogo inteiro: **5,3 MB** por rodada (medido). É o maior consumidor de egress do projeto. The honest cross-validated MAE of Nota Prevista is stored in `formula_config` (`cv_mae_expected_stage1`; in `calibration_history` the column is `cv_mae_expected`). Since the `user_score` label switched from craft to **taste** (2026-07-16 — the average of the 7 fixed taste axes; since 12/2026 the "Final" also enters the average when rated; see `computeTasteUserScore`), the absolute cvMAE rose to **~0.73** (was ~0.58 under craft). This is a **scale artifact**, not a regression: the taste target has a wider spread (σ 0.95→1.25, baseline MAE 0.73→0.98), so normalized the model is slightly better (cvMAE/baseline 0.79→0.75). Don't read the raw ~0.73 as "the model got worse".
 
 ## "Alinhamento" é SÓ TAG, e é uma soma sem denominador
 
@@ -5040,6 +5040,7 @@ nota de quando a página abriu e apagaria uma nota direta dada depois.
 o craft** (regra da Ana, 22/11/2026). Quem garante é o escritor do estado de leitura, que decide ANTES de gravar:
 `writeReadingState`/`mirrorOwnerState` dividem a escrita por `splitByTasteLabel` (`lib/ratings/taste-label-restore.ts`).
 Quem APAGA a nota de propósito ("Remover minha nota", desfazer do deck) passa `skipTasteRestore`.
+**A nota das categorias é a média das 7 obrigatórias e do Final, quando avaliado (decisão da Ana, 12/2026); sem as 7, não há nota.** Uma conta só no servidor (`computeTasteUserScore`) e na tela (`tasteLabelState`), e quem lê as categorias do banco para chegar à nota lê as 8 (`TASTE_SCORE_KEYS`): lendo só as 7, a nota volta à média antiga sem erro nenhum. **Final novo só em obra terminada; o já dado continua quando a obra sai de "Finished" e pode ser trocado ou removido explicitamente** (`lib/ratings/ending-on-reread.ts`, nas três telas que salvam as categorias): a troca de status nunca muda a nota.
 **Obra arquivada fica da lista de notas, do ensō e das 20 para fora**: o recálculo a exclui (`fetchRecalcWorks`).
 Script que grava nota copia antes (`scripts/lib/copia-notas.mjs`): devolver nota a obra que já teve uma DESCARTA as
 previsões dela no ledger, e gravar muda o `updated_at`, que a `/reading` usa quando falta `last_read_at`.

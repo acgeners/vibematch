@@ -25,6 +25,9 @@ function fakeClient() {
   return {
     from(table: keyof typeof db) {
       const filtros: Array<(r: Row) => boolean> = []
+      // As colunas pedidas: como no banco de verdade, a linha volta SÓ com elas. Sem isto, ler 7 das 8
+      // categorias passaria aqui e falharia em produção (a nota sairia sem o Final, calada).
+      let colunas: string[] | null = null
       let modo: "select" | "upsert" = "select"
       let lote: Row[] = []
       const exec = () => {
@@ -38,10 +41,15 @@ function fakeClient() {
           return { data: null, error: null }
         }
         leituras[table] = (leituras[table] ?? 0) + 1
-        return { data: db[table].filter((r) => filtros.every((f) => f(r))), error: null }
+        const linhas = db[table].filter((r) => filtros.every((f) => f(r)))
+        const proj = colunas
+        return { data: proj ? linhas.map((r) => Object.fromEntries(proj.map((c) => [c, r[c] ?? null]))) : linhas, error: null }
       }
       const chain: Record<string, unknown> = {
-        select: () => chain,
+        select: (cols?: string) => {
+          if (modo === "select" && cols && cols !== "*" && !cols.includes("(")) colunas = cols.split(",").map((c) => c.trim())
+          return chain
+        },
         eq: (c: string, v: unknown) => (filtros.push((r) => r[c] === v), chain),
         is: (c: string, v: unknown) => (filtros.push((r) => (r[c] ?? null) === v), chain),
         in: (c: string, vs: unknown[]) => (filtros.push((r) => vs.includes(r[c])), chain),
@@ -154,6 +162,14 @@ describe("o escritor garante: categorias completas + leitura liberada ⇒ nota",
     expect((await writeReadingState(U, ["w1"], { chapters_read: 50 })).error).toBeNull()
     expect(de("w1")?.user_score).toBe(9.4)
     expect(recalc.markRecalcPending).toHaveBeenCalledWith("tasteLabels")
+  })
+
+  it("com o Final avaliado, a nota gravada é a média das 7 e do Final", async () => {
+    // As 7 dão 9,4; com o Final em 2, a média das 8 é 8,5. Lendo só as 7 colunas, o escritor gravaria 9,4.
+    db.pilot_taste_scores = [{ user_id: U, work_id: "w1", ...SETE, like_ending_score: 2 }]
+    const { writeReadingState } = await import("@/server/queries/user-work-state")
+    expect((await writeReadingState(U, ["w1"], { chapters_read: 50 })).error).toBeNull()
+    expect(de("w1")?.user_score).toBe(8.5)
   })
 
   it("um 'Salvar' que grava nota vazia não apaga: a nota das categorias volta", async () => {

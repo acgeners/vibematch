@@ -61,8 +61,8 @@ export async function savePilotTaste(
   if (error) return { ok: false, error: error.message }
 
   // A nota de gosto passou a SER a nota pessoal (`user_score`) — o rótulo que treina o
-  // Ridge, a Chance e o ledger de previsão DESTE usuário. Deriva-a dos 7 eixos fixos
-  // (sem o Final) e persiste no estado pessoal dele.
+  // Ridge, a Chance e o ledger de previsão DESTE usuário. Deriva-a dos 7 eixos fixos e do
+  // Final, quando avaliado, e persiste no estado pessoal dele.
   await applyTasteDerivedUserScore(gate.userId, gate.isOwner, workId, scores, editionContextFrom(activeEdition))
 
   return { ok: true }
@@ -73,7 +73,8 @@ export async function savePilotTaste(
  * pós-processamento que `updateWorkStatus` faz quando a nota muda: ledger prospectivo +
  * recalc pendente.
  *
- * - Só grava quando os 7 eixos fixos estão completos (`computeTasteUserScore` → null caso falte).
+ * - Só grava quando os 7 eixos fixos estão completos (`computeTasteUserScore` → null caso falte);
+ *   o Final entra na média quando avaliado.
  * - Só grava quando o estado de leitura DESSE usuário passa no gate (`canRateReadingState`).
  * - No-op quando o rótulo não mudou (evita churn de ledger/recalc no autosave por estrela).
  * - `writeReadingState` (cliente de sessão): estamos DENTRO de uma request com sessão, então a
