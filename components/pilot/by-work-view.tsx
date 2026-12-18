@@ -8,7 +8,7 @@ import { cn, titleToSlug } from "@/lib/utils"
 import { TasteStars } from "@/components/pilot/taste-stars"
 import { fmtLastRead, isAnswered } from "@/components/pilot/pilot-shared"
 import { isFullyReadPersonalStatus } from "@/lib/constants/status-lookups"
-import { endingEditable } from "@/lib/ratings/ending-on-reread"
+import { endingAccess, endingLockReason, endingStatus } from "@/lib/ratings/ending-on-reread"
 import type { WorkState } from "@/components/pilot/pilot-shared"
 import type { PilotWork, TasteCriterion } from "@/server/queries/pilot-taste"
 
@@ -102,11 +102,12 @@ export function ByWorkView({
     )
   }
 
-  const endingApplicable = isFullyReadPersonalStatus(w.personalStatusId)
+  const endingSt = endingStatus(w.publicationStatusId, w.personalStatusId)
 
   const rowFor = (crit: TasteCriterion, goal: boolean) => {
     const val = ws.scores[crit.key]
-    const locked = crit.allowsNa && !endingEditable(endingApplicable, val)
+    const access = crit.allowsNa ? endingAccess({ ...endingSt, value: val }) : "editable"
+    const locked = access === "locked"
     return (
       <div
         key={crit.slug}
@@ -131,7 +132,8 @@ export function ByWorkView({
         <TasteStars
           value={val}
           onStar={(s) => setStar(crit, s)}
-          lockedReason={locked ? "Avalie ao terminar de ler" : undefined}
+          lockedReason={locked ? endingLockReason(endingSt.released) : undefined}
+          readOnly={access === "remove_only"}
           onClear={crit.allowsNa ? () => onClear(wi, crit) : undefined}
           onHover={(s) => {
             setActive(crit.slug)

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache"
 import { after } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createUserClient } from "@/lib/supabase/user"
-import { TASTE_SCORE_KEYS, computeTasteUserScore } from "@/server/queries/pilot-taste"
+import { TASTE_OPTIONAL_LABEL_KEY, TASTE_SCORE_KEYS, computeTasteUserScore } from "@/server/queries/pilot-taste"
+import { endingAllowedOnSave, endingStatus } from "@/lib/ratings/ending-on-reread"
 import type { TasteScoreKey } from "@/server/queries/pilot-taste"
 import { ensureReadingStateWriter, writeReadingState } from "@/server/queries/user-work-state"
 import { canRateReadingState } from "@/lib/reading-gate"
@@ -39,6 +40,34 @@ export async function savePilotTaste(
   if (!gate.ok) return { ok: false, error: gate.error }
 
   if (!workId) return { ok: false, error: "workId ausente" }
+
+  // O Final só é dado em obra que terminou de lançar e que a pessoa terminou de ler; o já dado fica, e remover é
+  // sempre permitido (`lib/ratings/ending-on-reread.ts`). A tela já trava, mas esta action é endpoint público: sem
+  // conferir aqui, a trava seria só visual. Fora da regra, fica o Final gravado.
+  {
+    const admin = createAdminClient()
+    const [prev, estado, obra] = await Promise.all([
+      admin.from("pilot_taste_scores").select(TASTE_OPTIONAL_LABEL_KEY).eq("user_id", gate.userId).eq("work_id", workId).maybeSingle(),
+      admin.from("user_work_state").select("personal_status_id").eq("user_id", gate.userId).eq("work_id", workId).maybeSingle(),
+      admin.from("works").select("publication_status_id").eq("id", workId).maybeSingle(),
+    ])
+    const erro = prev.error ?? estado.error ?? obra.error
+    if (erro) return { ok: false, error: `conferindo o Final: ${erro.message}` }
+    const stored = (prev.data as Record<string, unknown> | null)?.[TASTE_OPTIONAL_LABEL_KEY] as number | null | undefined
+    const incoming = scores[TASTE_OPTIONAL_LABEL_KEY]
+    const allowed = endingAllowedOnSave({
+      ...endingStatus(
+        (obra.data?.publication_status_id as number | null | undefined) ?? null,
+        (estado.data?.personal_status_id as number | null | undefined) ?? null,
+      ),
+      stored: stored == null ? null : Number(stored),
+      incoming,
+    })
+    if (allowed !== (incoming ?? null)) {
+      console.warn(`[savePilotTaste] Final recusado em ${workId}: ${incoming} → fica ${allowed}`)
+      scores = { ...scores, [TASTE_OPTIONAL_LABEL_KEY]: allowed }
+    }
+  }
 
   const row: Record<string, unknown> = {
     user_id: gate.userId,

@@ -40,6 +40,7 @@ const card = (props: { score?: number | null; scores?: typeof vazio; legacyPrese
       criteria={criteria}
       initialScores={props.scores ?? vazio}
       endingApplicable={false}
+      released={true}
       score={props.score ?? null}
       legacyPresent={props.legacyPresent ?? false}
     />,
