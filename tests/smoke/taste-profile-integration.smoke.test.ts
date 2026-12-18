@@ -17,6 +17,7 @@ import { SupabaseJobStore } from "@/lib/orchestration/jobs"
 import { ensureTasteProfile, type TasteProfileGateway } from "@/lib/orchestration/integrations/taste-profile"
 import type { RatedWorkInput, TasteProfilePayload, TasteProfileRow } from "@/lib/ai-recommendation/types"
 import { __resetSingleFlight } from "@/lib/ai-cache/single-flight"
+import { NO_OWN_ASSESSMENT } from "@/lib/ai-recommendation/own-assessment"
 
 const SMOKE = process.env.RUN_SMOKE === "1"
 if (SMOKE && existsSync(".env.local")) {
@@ -34,7 +35,7 @@ const prof = (over: Partial<TasteProfileRow> = {}): TasteProfileRow => ({
 })
 // ids únicos por run ⇒ input_hash exclusivo deste smoke (dedup_key não colide).
 const works = (n: number): RatedWorkInput[] =>
-  Array.from({ length: n }, (_, i) => ({ id: `${RUN}-w${i}`, title: `t${i}`, userScore: 8, postScores: {}, personalStatus: null, synopsis: null, categoryScores: {}, tags: [] }))
+  Array.from({ length: n }, (_, i) => ({ id: `${RUN}-w${i}`, title: `t${i}`, userScore: 8, ownAssessment: NO_OWN_ASSESSMENT, personalStatus: null, synopsis: null, categoryScores: {}, tags: [] }))
 
 class MemGateway implements TasteProfileGateway {
   current: TasteProfileRow | null = null

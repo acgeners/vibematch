@@ -6,6 +6,7 @@ import { loadCurrentTasteProfile } from "@/lib/ai-recommendation/taste-profile"
 import { getCurrentUserId, getSessionUserId } from "@/server/queries/current-user"
 import { getPersonalStateReader } from "@/server/queries/user-work-state"
 import { getScoresReader } from "@/server/queries/user-scores"
+import { loadOwnAssessments, ownAssessmentOf } from "@/server/queries/own-assessment"
 import { getBiasMap } from "@/lib/calculations/attribute-bias"
 import { fetchReviewDigestsBatch } from "@/server/queries/recommendations"
 import {
@@ -33,17 +34,6 @@ const SIMILARS_LOVED_THRESHOLD = 7
 const SIMILARS_AVOIDED_THRESHOLD = 5
 const RECENT_ACTIVITY_LIMIT = 5
 const ALTERNATIVES_CAP = 10
-
-const POST_SCORE_FIELDS = [
-  "post_story_score",
-  "post_fl_score",
-  "post_ml_score",
-  "post_character_development_score",
-  "post_pacing_score",
-  "post_art_visual_score",
-  "post_impact_immersion_score",
-  "post_originality_score",
-] as const
 
 interface RawTagRow {
   tags?: { name?: string | null; tag_group_id?: string | null } | null
@@ -187,23 +177,10 @@ async function fetchWorkBundle(workId: string): Promise<{
   ])
   const biasMap = await getBiasMap(await getCurrentUserId(supabase), supabase)
 
-  // A avaliação pós-leitura é de QUEM OLHA. Sem sessão não há pós-leitura nenhuma — melhor um
-  // bloco ausente no prompt do que o do dono com cara de ser da pessoa.
-  const postScores: Partial<Record<string, number>> = {}
+  // A avaliação pessoal é de QUEM OLHA. Sem sessão não há avaliação nenhuma — melhor um bloco
+  // ausente no prompt do que o do dono com cara de ser da pessoa.
   const sessionId = await getSessionUserId()
-  if (sessionId) {
-    const { data: mine } = await supabase
-      .from("user_work_state")
-      .select(POST_SCORE_FIELDS.join(", "))
-      .eq("user_id", sessionId)
-      .eq("work_id", workId)
-      .maybeSingle()
-    const linha = (mine ?? {}) as Record<string, unknown>
-    for (const field of POST_SCORE_FIELDS) {
-      const v = linha[field]
-      if (v != null) postScores[field] = Number(v)
-    }
-  }
+  const ownAssessment = ownAssessmentOf(await loadOwnAssessments(sessionId, [workId]), workId)
 
   const ratings = (row.platform_ratings as RawPlatformRatingRow[] | undefined) ?? []
   const rated = ratings.filter((r) => r.rating != null && (r.vote_count ?? 0) > 0)
@@ -230,7 +207,7 @@ async function fetchWorkBundle(workId: string): Promise<{
     synopsis,
     tags: buildTags(row.work_tags as RawTagRow[] | null),
     categoryScores: buildCategoryScores(row.category_scores as RawCategoryScoreRow[] | null, biasMap),
-    postScores,
+    ownAssessment,
     platformAvg,
     totalVotes: totalVotes > 0 ? totalVotes : null,
     reviews,
@@ -279,11 +256,12 @@ async function fetchSimilarsForWork(workId: string): Promise<DeepDiveSimilarsBun
   // colocaria as obras amadas DELE no prompt de outra pessoa.
   const personal = await getPersonalStateReader()
 
-  const loved: DeepDiveSimilarsBundle["loved"] = []
-  const avoided: DeepDiveSimilarsBundle["avoided"] = []
+  type Entry = Omit<DeepDiveSimilarsBundle["loved"][number], "ownAssessment">
+  const loved: Entry[] = []
+  const avoided: Entry[] = []
   for (const r of rows) {
     const score = personal.get(r.id).userScore
-    const entry = {
+    const entry: Entry = {
       id: r.id,
       title: r.title,
       coverUrl: r.cover_url,
@@ -298,7 +276,11 @@ async function fetchSimilarsForWork(workId: string): Promise<DeepDiveSimilarsBun
     }
     if (loved.length === SIMILARS_LOVED_CAP && avoided.length === SIMILARS_AVOIDED_CAP) break
   }
-  return { loved, avoided }
+
+  // A avaliação das REFERÊNCIAS é de quem olha, pelo mesmo leitor do perfil — sem sessão, nenhuma.
+  const assessments = await loadOwnAssessments(await getSessionUserId(), [...loved, ...avoided].map((e) => e.id))
+  const withAssessment = (e: Entry) => ({ ...e, ownAssessment: ownAssessmentOf(assessments, e.id) })
+  return { loved: loved.map(withAssessment), avoided: avoided.map(withAssessment) }
 }
 
 /**

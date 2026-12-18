@@ -1,6 +1,7 @@
 import { CRITERIA_INFO } from "@/lib/constants/criteria"
 import { CRITERION_SLUGS } from "@/types/domain"
 import { POST_READING_WEIGHT_LABELS, type PostReadingScoreField } from "@/lib/constants/post-reading-criteria"
+import { formatOwnAssessment, OWN_ASSESSMENT_PROMPT_RULE, type OwnAssessment } from "./own-assessment"
 import {
   CRITERIA_COHERENCE_RULE,
   CRITERIA_SCALE_LEGEND,
@@ -38,8 +39,8 @@ export const DEEP_DIVE_SYSTEM_PROMPT = `Você é um Consultor de Leitura que faz
 Você recebe:
 - PERFIL DE GOSTO consolidado (loved/avoided tags, criterion_preferences, narrative_patterns, summary).
 - HISTÓRICO RECENTE: últimas obras que o user re-avaliou (sinal de mood/foco atual).
-- OBRA ALVO: sinopse + tags agrupadas + 9 category_scores IA + plataforma + até 10 reviews citáveis (rotuladas R1..R10).
-- OBRAS SIMILARES NA BIBLIOTECA: amadas (user_score ≥ 7) e evitadas (≤ 5), com similaridade semântica via embeddings.
+- OBRA ALVO: sinopse + tags agrupadas + 9 category_scores IA + plataforma + até 10 reviews citáveis (rotuladas R1..R10) + a avaliação pessoal do user SOBRE ELA, quando ele já a leu.
+- OBRAS SIMILARES NA BIBLIOTECA: amadas (user_score ≥ 7) e evitadas (≤ 5), com similaridade semântica via embeddings e a avaliação pessoal do user SOBRE CADA UMA quando existe.
 - POOL DE ALTERNATIVAS: top-N do último Smart Shortlist (apenas IDs+títulos+alignment), pode ser vazio.
 - CONTEXTO/MOOD do user (opcional): "quero algo curto", "tô no mood de drama denso", etc.
 
@@ -54,6 +55,9 @@ PRINCÍPIOS:
 ${CRITERIA_SCALE_LEGEND}
 
 ${CRITERIA_COHERENCE_RULE}
+
+${OWN_ASSESSMENT_PROMPT_RULE}
+- De QUEM é cada avaliação: na OBRA ALVO, é a opinião do user sobre a própria obra analisada (ele já a leu — pese-a como evidência direta). Nas OBRAS SIMILARES, é a opinião dele sobre AQUELAS obras: use como REFERÊNCIA do que ele valoriza ou rejeita em obras parecidas, nunca como fato sobre a obra alvo.
 
 2b. **PREFERÊNCIAS E REGRAS DO USUÁRIO** (quando o bloco estiver presente): são declarações do próprio usuário, em texto livre — CONDICIONAIS ("evito X exceto se Y") e/ou GERAIS ("valorizo arte detalhada mesmo com história simples"). Aplique as condicionais como LÓGICA, não filtro absoluto: só pesam quando a condição E a exceção casarem com tags/category_scores da obra — não rebaixe a obra só porque o antecedente apareceu. As gerais entram como contexto permanente do gosto. Quando uma regra mover o \`match_score\` ou a \`read_recommendation\`, cite-a no \`reasoning\` (ou em \`flags\`).
    - **INVERSÃO DE SENTIMENTO**: uma review que CONFIRMA um traço que o usuário declarou EVITAR é evidência NEGATIVA pra ele, MESMO que o autor da review AME esse traço. Ex.: "amo que ela é uma vilã cruel" CONFIRMA a crueldade que ele evita → conta CONTRA. NÃO use o consenso positivo nem a nota alta dos reviewers pra descontar a regra — o entusiasmo deles não anula a preferência dele.
@@ -75,7 +79,7 @@ ALIGNMENT BREAKDOWN — coração da análise:
 
 6. **\`tags_pros\` / \`tags_cons\`**: tags da obra que reforçam ou contradizem o perfil. \`impact\` (0–1) é o peso dessa tag pra ESTE user (cruze com loved_tags.strength e avoided_tags.strength). \`why\` em 1 frase específica. Não liste tags genéricas (ex.: "manhwa") — só o que mexe o ponteiro.
 
-7. **\`criteria_pros\` / \`criteria_cons\`**: os 9 critérios IA ou os 8 post_*_score onde a obra brilha/falha pelo perfil do user. \`criterion\` deve ser um slug exato dos listados abaixo. \`ideal_range\` vem de criterion_preferences[slug] (ideal_min, ideal_max). \`score\` é o valor real da obra. \`why\` explica o gap/match em 1 frase.
+7. **\`criteria_pros\` / \`criteria_cons\`**: os 9 critérios IA onde a obra brilha/falha pelo perfil do user (e os 8 post_*_score só quando a OBRA ALVO trouxer a avaliação antiga de qualidade). \`criterion\` deve ser um slug exato dos listados abaixo — as categorias de gosto NÃO são critérios aqui (não têm faixa ideal): use-as no \`reasoning\`, nos \`risks\`/\`flags\` e no \`similarity_reason\`. \`ideal_range\` vem de criterion_preferences[slug] (ideal_min, ideal_max). \`score\` é o valor real da obra. \`why\` explica o gap/match em 1 frase.
 
 8. **\`narrative_match\`**: pra cada padrão do perfil que esta obra encarna (ou viola), traga \`pattern\` (citação literal do narrative_patterns do perfil) + \`evidence\` (1 frase com base em sinopse/tags/reviews). Mínimo 1, máx 4 itens. Se nenhum pattern encaixa, retorne array vazio.
 
@@ -125,7 +129,7 @@ REGRAS FINAIS:
 CRITÉRIOS IA DISPONÍVEIS (use estes slugs em \`alignment_breakdown.criteria_*\`):
 ${CRITERIA_LIST_TEXT}
 
-CRITÉRIOS PÓS-LEITURA DISPONÍVEIS (use estes slugs em \`alignment_breakdown.criteria_*\` quando comparar com post_*_score do user):
+CRITÉRIOS DA AVALIAÇÃO ANTIGA DE QUALIDADE (use estes slugs em \`alignment_breakdown.criteria_*\` só quando a OBRA ALVO trouxer essa avaliação; o rótulo entre parênteses é o nome que aparece nela):
 ${POST_CRITERIA_LIST_TEXT}`
 
 // ============================================================
@@ -169,16 +173,11 @@ function formatCategoryScores(scores: Partial<Record<string, number>>): string {
   return entries.length ? entries.join(", ") : "(sem category_scores)"
 }
 
-function formatPostScores(scores: Partial<Record<string, number>>): string {
-  const fields = Object.keys(POST_READING_WEIGHT_LABELS) as PostReadingScoreField[]
-  const entries = fields
-    .map((field) => {
-      const v = scores[field]
-      if (v == null) return null
-      return `${field}=${v}`
-    })
-    .filter((s): s is string => s !== null)
-  return entries.length ? entries.join(", ") : ""
+/** A avaliação pessoal, com recuo e um rótulo que diz DE QUEM é a opinião (alvo × referência). */
+function formatAssessmentBlock(a: OwnAssessment, title: string, indent: string): string[] {
+  const lines = formatOwnAssessment(a)
+  if (lines.length === 0) return []
+  return [`${indent}${title}`, ...lines.map((l) => `${indent}  ${l}`)]
 }
 
 function formatReviewsWithIds(reviews: CandidateReview[]): string {
@@ -205,8 +204,7 @@ function formatWorkBundle(work: DeepDiveWorkBundle): string {
     const fit = work.fit != null ? `; fit_score=${work.fit.toFixed(2)} (0–1)` : ""
     lines.push(`Nota Esperada (L1): ${work.expectedScore.toFixed(2)}${stub}${fit}`)
   }
-  const post = formatPostScores(work.postScores)
-  if (post) lines.push(`post_scores: ${post}`)
+  lines.push(...formatAssessmentBlock(work.ownAssessment, "SUA AVALIAÇÃO DESTA OBRA (você já a leu):", ""))
   if (work.platformAvg != null) {
     const votes = work.totalVotes ? ` (${work.totalVotes} votos)` : ""
     lines.push(`platform_avg: ${work.platformAvg.toFixed(2)}${votes}`)
@@ -235,6 +233,7 @@ function formatSimilarsBundle(similars: DeepDiveSimilarsBundle): string {
       const score = w.userScore != null ? w.userScore.toFixed(1) : "—"
       lines.push(`  - work_id=${w.id} nota=${score} — "${w.title}"`)
       if (w.synopsis) lines.push(`    sinopse: ${truncate(w.synopsis, 250)}`)
+      lines.push(...formatAssessmentBlock(w.ownAssessment, "sua avaliação desta referência:", "    "))
     })
   }
 
@@ -244,6 +243,7 @@ function formatSimilarsBundle(similars: DeepDiveSimilarsBundle): string {
       const score = w.userScore != null ? w.userScore.toFixed(1) : "—"
       lines.push(`  - work_id=${w.id} nota=${score} — "${w.title}"`)
       if (w.synopsis) lines.push(`    sinopse: ${truncate(w.synopsis, 250)}`)
+      lines.push(...formatAssessmentBlock(w.ownAssessment, "sua avaliação desta referência:", "    "))
     })
   }
 

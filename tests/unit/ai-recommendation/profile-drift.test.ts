@@ -14,6 +14,7 @@ import {
 } from "@/lib/ai-recommendation/profile-drift"
 import { computeProfileStalenessKey } from "@/lib/ai-recommendation/taste-profile"
 import type { RatedWorkInput, TasteProfilePayload } from "@/lib/ai-recommendation/types"
+import { NO_OWN_ASSESSMENT } from "@/lib/ai-recommendation/own-assessment"
 
 const fp = (loved: string[], avoided: string[]): HeuristicFingerprint => ({ loved, avoided, criteria: [] })
 
@@ -50,7 +51,7 @@ describe("profile-drift — compareFingerprints (math)", () => {
 
 describe("profile-drift — computeHeuristicFingerprint (estrutura + determinismo)", () => {
   const work = (id: string, score: number, tags: string[]): RatedWorkInput => ({
-    id, title: id, userScore: score, postScores: {}, personalStatus: null, synopsis: null,
+    id, title: id, userScore: score, ownAssessment: NO_OWN_ASSESSMENT, personalStatus: null, synopsis: null,
     categoryScores: {}, tags: tags.map((name) => ({ name, group: null })),
   })
   const works: RatedWorkInput[] = [

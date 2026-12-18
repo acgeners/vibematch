@@ -2,7 +2,7 @@
 
 import { revalidatePath, revalidateTag } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { generateTasteProfile, rankFavorites, MODEL, PROMPT_VERSION } from "@/lib/ai-recommendation/service"
+import { generateTasteProfile, rankFavorites, MODEL, TASTE_PROFILE_PROMPT_VERSION } from "@/lib/ai-recommendation/service"
 import { type RankingFilters } from "@/server/queries/ranking"
 import { ensureAdmin, getSessionUserId } from "@/server/queries/current-user"
 import { ensureAiConsumption } from "@/server/queries/ai-quota"
@@ -339,7 +339,7 @@ export async function generateTasteProfileAction(): Promise<{
         inputHash,
         isStub: true,
         modelName: MODEL,
-        promptVersion: PROMPT_VERSION,
+        promptVersion: TASTE_PROFILE_PROMPT_VERSION,
         rawResponse: null,
         ratedWorks,
       })

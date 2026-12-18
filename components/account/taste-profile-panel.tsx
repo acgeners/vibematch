@@ -47,6 +47,7 @@ import {
   PROFILE_DRIFT_THRESHOLD,
   PROFILE_STALE_AGE_DAYS,
   PROFILE_STALE_FRACTION_NEW,
+  PROFILE_STALE_FRACTION_REASSESSED,
 } from "@/lib/ai-recommendation/profile-staleness"
 import type {
   ProfileStaleness,
@@ -1724,6 +1725,8 @@ const FRESHLY_GENERATED: ProfileStaleness = {
   lovedJaccard: 1,
   avoidedJaccard: 1,
   fractionNew: 0,
+  reassessed: 0,
+  fractionReassessed: 0,
   ageDays: 0,
 }
 
@@ -1784,6 +1787,18 @@ function CompactFreshness({
               entraram ou saíram do seu gosto destilado ({pctLabel(st.driftPct)} de mudança).
               Recomputar só compensa acima de {pctLabel(PROFILE_DRIFT_THRESHOLD)} — abaixo disso o
               perfil novo sai praticamente igual, e a geração custa {formatUsdApprox(costUsd)}.
+              {st.reassessed ? (
+                <>
+                  {" "}
+                  Você também reavaliou{" "}
+                  <b>
+                    {st.reassessed} obra{st.reassessed === 1 ? "" : "s"}
+                  </b>{" "}
+                  ({pctLabel(st.fractionReassessed)}) desde a geração; a partir de{" "}
+                  {pctLabel(PROFILE_STALE_FRACTION_REASSESSED)} delas o perfil conta como
+                  desatualizado.
+                </>
+              ) : null}
             </>
           ) : (
             <>
@@ -1955,7 +1970,7 @@ function TriggerChip({ on, children }: { on: boolean; children: React.ReactNode 
       title={
         on
           ? "Este é o gatilho que marcou o perfil como desatualizado"
-          : `Abaixo do limiar (drift ${pctLabel(PROFILE_DRIFT_THRESHOLD)} · obras ${pctLabel(PROFILE_STALE_FRACTION_NEW)} · idade ${PROFILE_STALE_AGE_DAYS} dias)`
+          : `Abaixo do limiar (drift ${pctLabel(PROFILE_DRIFT_THRESHOLD)} · obras ${pctLabel(PROFILE_STALE_FRACTION_NEW)} · reavaliadas ${pctLabel(PROFILE_STALE_FRACTION_REASSESSED)} · idade ${PROFILE_STALE_AGE_DAYS} dias)`
       }
     >
       {children}
@@ -2026,6 +2041,13 @@ function AdvancedDetails({
             <TriggerChip on={trig.fractionNew}>
               {staleness.fractionNew > 0 ? `+${pctLabel(staleness.fractionNew)} de obras` : "+0 obras"}
             </TriggerChip>
+            {/* Sem o retrato (perfil anterior a 12/2026) não dá pra contar — e "0 reavaliadas" mentiria. */}
+            {staleness.reassessed != null && (
+              <TriggerChip on={trig.reassessed}>
+                {staleness.reassessed} obra{staleness.reassessed === 1 ? "" : "s"} reavaliada
+                {staleness.reassessed === 1 ? "" : "s"}
+              </TriggerChip>
+            )}
             {days != null && (
               <TriggerChip on={trig.age}>
                 {days} dia{days === 1 ? "" : "s"}

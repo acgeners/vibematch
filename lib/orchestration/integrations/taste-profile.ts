@@ -27,7 +27,7 @@ import {
   loadCurrentTasteProfile,
   MIN_WORKS_FOR_FULL_PROFILE,
 } from "@/lib/ai-recommendation/taste-profile"
-import { generateTasteProfile, MODEL, PROMPT_VERSION } from "@/lib/ai-recommendation/service"
+import { generateTasteProfile, MODEL, TASTE_PROFILE_PROMPT_VERSION } from "@/lib/ai-recommendation/service"
 import { classifyProfileStaleness, computeHeuristicFingerprint } from "@/lib/ai-recommendation/profile-drift"
 import type { HeuristicFingerprint } from "@/lib/ai-recommendation/profile-drift"
 import type { RatedWorkInput, TasteProfileRow } from "@/lib/ai-recommendation/types"
@@ -82,7 +82,7 @@ export function classifyTasteProfileReadiness(args: {
 }
 
 export function tasteProfileDedupKey(inputHash: string): string {
-  return `ensure_taste_profile:${inputHash}:${PROMPT_VERSION}`
+  return `ensure_taste_profile:${inputHash}:${TASTE_PROFILE_PROMPT_VERSION}`
 }
 
 // ---- Gateway (IO injetável) ------------------------------------------------
@@ -218,7 +218,7 @@ export async function ensureTasteProfile(
       workId: null, // global
       dedupKey: tasteProfileDedupKey(libraryHash),
       estimateUsd: estimatedUsd,
-      payload: { inputHash: libraryHash, n: count, model: MODEL, promptVersion: PROMPT_VERSION },
+      payload: { inputHash: libraryHash, n: count, model: MODEL, promptVersion: TASTE_PROFILE_PROMPT_VERSION },
       onWaiter: deps.onWaiter,
     },
     async () => {

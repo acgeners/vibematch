@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { ensureAiConsumption } from "@/server/queries/ai-quota"
 import { getSessionUserId } from "@/server/queries/current-user"
 import { loadOrEnsureProfile } from "@/lib/ai-recommendation/ensure-profile"
+import { withReassessmentNotice } from "@/lib/ai-recommendation/reassessment-notice"
 import {
   runChatTurn,
   CHAT_MODEL,
@@ -427,6 +428,8 @@ export async function sendChatMessageAction(
     if (profileResult.staleRefresh) {
       assistantContent = `🔄 Atualizei seu perfil de gosto com suas avaliações recentes.\n\n${assistantContent}`
     }
+    // Desatualizado só por obras reavaliadas: o perfil NÃO foi regenerado (a revisão é feita em lotes).
+    assistantContent = withReassessmentNotice(assistantContent, profileResult.updatePendingByReassessment, priorMessages)
 
     // Extrai as sugestões de resposta (só fazem sentido em perguntas; quando há
     // recommendation/evaluation o modelo não deve emitir o bloco, mas removemos

@@ -82,6 +82,11 @@ export async function predictSynopsisQualityForWorkAction(
         if (drift.available) {
           const pct = Math.round(drift.driftPct * 100)
           result.message += ` Perfil ~${pct}% defasado${drift.changedTags > 0 ? ` (${drift.changedTags} tag${drift.changedTags === 1 ? "" : "s"} mudaram)` : ""}.`
+          // Defasado por REAVALIAÇÃO o % das tags pode estar em ~0 — sem esta linha a mensagem pediria
+          // para pagar a atualização dizendo "~0% defasado".
+          if (drift.reassessed) {
+            result.message += ` ${drift.reassessed} obra${drift.reassessed === 1 ? "" : "s"} reavaliada${drift.reassessed === 1 ? "" : "s"} desde a geração.`
+          }
         }
       } catch {
         /* drift é informativo; falha não afeta a previsão */

@@ -3072,6 +3072,12 @@ nível é estável, mas a página da obra reordena por proveniência (externa an
 os chips do perfil em `/account` (régua `strength`, não `weight`; mesmo desenho ali afirmaria que
 os dois números são o mesmo).
 
+## O perfil de gosto e o Deep Dive leem a avaliação pessoal por um dono só
+
+**A avaliação pessoal de cada obra chega ao perfil e ao Deep Dive por `loadOwnAssessments` (`server/queries/own-assessment.ts`) e vira texto só por `formatOwnAssessment` (`lib/ai-recommendation/own-assessment.ts`); não formate categorias nem a avaliação antiga em outro lugar.** As categorias de gosto são a fonte principal (o Final só quando avaliado); a avaliação antiga (`post_*_score`) mede QUALIDADE, não satisfação, e só vai quando as 7 categorias não estão completas, rotulada como outra régua. O `userId` é o mesmo da nota (perfil) ou o da sessão (Deep Dive).
+Mudar o texto do perfil exige subir `TASTE_PROFILE_PROMPT_VERSION` (separada do `PROMPT_VERSION` do ranking). A assinatura (`computeInputHash`) inclui a avaliação.
+**Reavaliar obras deixa o perfil desatualizado pelo gate de sempre (`classifyProfileStaleness`), com o 4º gatilho "obras reavaliadas": a partir de 15% das obras do perfil com a avaliação mudada (`PROFILE_STALE_FRACTION_REASSESSED`).** A comparação é contra o retrato gravado na geração (`heuristic_fingerprint.assessments`, por chave de categoria, nunca pelo rótulo); perfil sem retrato (todos os anteriores a 12/2026) não mede e nunca dispara. O gatilho só sinaliza: quem paga continua decidindo pelas regras de cada fluxo, e ele não entra na chave das previsões de Interesse. **Desatualizado SÓ por ele, o chat avisa e não regenera** (`isStaleOnlyByReassessment` em `loadOrEnsureProfile`; a revisão das avaliações é feita em lotes); com outro gatilho junto, regenera como antes. Testes: `tests/unit/ai-recommendation/avaliacao-pessoal-*.test.ts`.
+
 ## A `/account/taste-profile` PROVA que entende você — e três números mentem se forem "melhorados"
 
 `components/account/taste-profile-panel.tsx` + `lib/ai-recommendation/profile-tag-origin.ts`

@@ -7,6 +7,7 @@ import {
   PROFILE_DRIFT_THRESHOLD,
   PROFILE_STALE_AGE_DAYS,
   PROFILE_STALE_FRACTION_NEW,
+  PROFILE_STALE_FRACTION_REASSESSED,
 } from "@/lib/ai-recommendation/profile-staleness"
 import type { ProfileStaleness } from "@/lib/ai-recommendation/profile-staleness"
 
@@ -18,6 +19,8 @@ const st = (over: Partial<ProfileStaleness> = {}): ProfileStaleness => ({
   lovedJaccard: 1,
   avoidedJaccard: 1,
   fractionNew: 0,
+  reassessed: 0,
+  fractionReassessed: 0,
   ageDays: 0,
   ...over,
 })
@@ -43,6 +46,12 @@ describe("classifyProfileStalenessLevel — a escada de exibição", () => {
   it("metade da fração de obras novas também liga o aviso precoce", () => {
     expect(
       classifyProfileStalenessLevel(st({ fractionNew: PROFILE_STALE_FRACTION_NEW * 0.5 })),
+    ).toBe("moving")
+  })
+
+  it("metade da fração de obras reavaliadas também liga o aviso precoce", () => {
+    expect(
+      classifyProfileStalenessLevel(st({ fractionReassessed: PROFILE_STALE_FRACTION_REASSESSED * 0.5 })),
     ).toBe("moving")
   })
 
@@ -72,14 +81,14 @@ describe("classifyProfileStalenessLevel — a escada de exibição", () => {
   })
 })
 
-describe("profileStalenessTriggers — qual dos três gatilhos acendeu", () => {
+describe("profileStalenessTriggers — qual dos quatro gatilhos acendeu", () => {
   it("nenhum gatilho num perfil em dia", () => {
-    expect(profileStalenessTriggers(st())).toEqual({ drift: false, fractionNew: false, age: false })
+    expect(profileStalenessTriggers(st())).toEqual({ drift: false, fractionNew: false, reassessed: false, age: false })
   })
 
   it("acende só o drift quando foi ele que marcou", () => {
     expect(profileStalenessTriggers(st({ stale: true, driftPct: PROFILE_DRIFT_THRESHOLD }))).toEqual(
-      { drift: true, fractionNew: false, age: false },
+      { drift: true, fractionNew: false, reassessed: false, age: false },
     )
   })
 
@@ -88,20 +97,30 @@ describe("profileStalenessTriggers — qual dos três gatilhos acendeu", () => {
     // sem eles, o alerta pareceria não ter causa.
     expect(
       profileStalenessTriggers(st({ stale: true, ageDays: PROFILE_STALE_AGE_DAYS, driftPct: 0.01 })),
-    ).toEqual({ drift: false, fractionNew: false, age: true })
+    ).toEqual({ drift: false, fractionNew: false, reassessed: false, age: true })
   })
 
-  it("acende os três quando todos estouram", () => {
+  it("acende só o de obras reavaliadas quando a avaliação pessoal mudou sem as tags mudarem", () => {
+    expect(
+      profileStalenessTriggers(
+        st({ stale: true, reason: "reassessed", reassessed: 30, fractionReassessed: PROFILE_STALE_FRACTION_REASSESSED }),
+      ),
+    ).toEqual({ drift: false, fractionNew: false, reassessed: true, age: false })
+  })
+
+  it("acende os quatro quando todos estouram", () => {
     expect(
       profileStalenessTriggers(
         st({
           stale: true,
           driftPct: 0.5,
           fractionNew: 0.4,
+          reassessed: 60,
+          fractionReassessed: 0.3,
           ageDays: PROFILE_STALE_AGE_DAYS + 10,
         }),
       ),
-    ).toEqual({ drift: true, fractionNew: true, age: true })
+    ).toEqual({ drift: true, fractionNew: true, reassessed: true, age: true })
   })
 
   it("idade nula (perfil sem created_at) não acende o gatilho de idade", () => {

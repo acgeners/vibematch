@@ -31,21 +31,11 @@ import type { CriterionSlug } from "@/types/domain"
 import { SYNOPSIS_QUALITIES } from "@/types/domain"
 import type { CandidateWorkInput, RatedWorkInput, RecommendationMode, ReviewDigest } from "@/lib/ai-recommendation/types"
 import { getRanking, type RankingFilters } from "@/server/queries/ranking"
+import { loadOwnAssessments, ownAssessmentOf } from "@/server/queries/own-assessment"
 import { resolveInterestPromptVersion } from "@/lib/ai-evaluation/compiled-preferences"
 import { buildPlan } from "@/lib/orchestration"
 import { loadWorkReadinessSnapshots } from "@/lib/orchestration/integrations/readiness-loader"
 import { toUiReadiness, type UiReadiness } from "@/lib/orchestration/ui-readiness"
-
-const POST_SCORE_FIELDS = [
-  "post_story_score",
-  "post_fl_score",
-  "post_ml_score",
-  "post_character_development_score",
-  "post_pacing_score",
-  "post_art_visual_score",
-  "post_impact_immersion_score",
-  "post_originality_score",
-] as const
 
 // ── O estado pessoal vem de `user_work_state`, do usuário DA SESSÃO ────────────────────
 //
@@ -70,15 +60,7 @@ const RATED_WORK_SELECT = `
   canonical_synopsis,
   user_work_state!inner(
     user_score,
-    personal_status_id,
-    post_story_score,
-    post_fl_score,
-    post_ml_score,
-    post_character_development_score,
-    post_pacing_score,
-    post_art_visual_score,
-    post_impact_immersion_score,
-    post_originality_score
+    personal_status_id
   ),
   category_scores(criterion_slug, score, source),
   work_tags(tag_id, tags(name, tag_group_id)),
@@ -257,14 +239,11 @@ export async function getRatedWorksForProfile(
   }
 
   const biasMap = await loadBiasMapForRecs(supabase)
-  return (data ?? []).map((row) => {
-    const work = row as unknown as Record<string, unknown>
+  // A avaliação pessoal (categorias de gosto; a antiga só como reserva) do MESMO usuário da nota.
+  const rows = (data ?? []) as unknown as Record<string, unknown>[]
+  const assessments = await loadOwnAssessments(userId, rows.map((w) => w.id as string))
+  return rows.map((work) => {
     const state = pickUserState(work) ?? {}
-    const postScores: Partial<Record<string, number>> = {}
-    for (const field of POST_SCORE_FIELDS) {
-      const v = state[field]
-      if (v != null) postScores[field] = Number(v)
-    }
     const synopsis = pickRecommendationSynopsis(
       work.canonical_synopsis as string | null | undefined,
       (work.work_synopses as RawSynopsisRow[] | undefined)?.map((s) => ({
@@ -282,7 +261,7 @@ export async function getRatedWorksForProfile(
       id: work.id as string,
       title: work.title as string,
       userScore: state.user_score != null ? Number(state.user_score) : null,
-      postScores,
+      ownAssessment: ownAssessmentOf(assessments, work.id as string),
       personalStatus,
       synopsis,
       categoryScores: buildCategoryScores(work.category_scores as RawCategoryScore[] | null, biasMap),

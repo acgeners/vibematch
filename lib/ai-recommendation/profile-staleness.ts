@@ -17,6 +17,18 @@ export interface HeuristicFingerprint {
   avoided: string[]
   /** Critérios com preferência (slugs). */
   criteria: string[]
+  /**
+   * A avaliação pessoal de cada obra NO MOMENTO da geração: os 8 primeiros caracteres do id da obra →
+   * 8 caracteres do hash de `assessmentSignature`. Ausente nos perfis gerados antes de 12/2026 — aí
+   * o gatilho "obras reavaliadas" não tem com o que comparar e fica de fora (nunca dispara sozinho).
+   *
+   * ⚠️ Prefixo e não o id inteiro por tamanho: a linha do perfil é lida inteira em toda carga
+   * (`select("*")`) e vai para o cliente. Com o id inteiro, o mapa de 200 obras mediu 10,8 KB, mais
+   * que o perfil e a resposta bruta somados (17,8 KB); com o prefixo, ~4 KB. Os ids são uuid v4
+   * (aleatórios): a chance de dois de 200 obras dividirem o prefixo é ~5 em um milhão, e o efeito
+   * seria uma obra contada errado.
+   */
+  assessments?: Record<string, string>
 }
 
 function jaccard(a: string[], b: string[]): number {
@@ -53,6 +65,31 @@ export function compareFingerprints(saved: HeuristicFingerprint, now: HeuristicF
   }
 }
 
+export interface AssessmentComparison {
+  /** false quando um dos lados não tem o retrato (perfil anterior a 12/2026). */
+  measured: boolean
+  /** Obras presentes nos dois retratos cuja avaliação mudou. */
+  reassessed: number
+  /** Obras presentes nos dois retratos — o denominador. Obra nova não entra: é o gatilho de obras novas. */
+  common: number
+}
+
+/** PURO: quantas obras foram reavaliadas desde a geração (gravado × atual). */
+export function compareAssessments(
+  saved: Record<string, string> | undefined,
+  now: Record<string, string> | undefined,
+): AssessmentComparison {
+  if (!saved || !now) return { measured: false, reassessed: 0, common: 0 }
+  let common = 0
+  let reassessed = 0
+  for (const [k, sig] of Object.entries(now)) {
+    if (!Object.prototype.hasOwnProperty.call(saved, k)) continue
+    common++
+    if (saved[k] !== sig) reassessed++
+  }
+  return { measured: true, reassessed, common }
+}
+
 // ---------------------------------------------------------------------------
 // Gate de STALENESS por MATERIALIDADE (θ calibrado — ver
 // scripts/calibrate-profile-drift-threshold.ts). Substitui o gate binário
@@ -61,8 +98,9 @@ export function compareFingerprints(saved: HeuristicFingerprint, now: HeuristicF
 // LIBERAL — catálogo pré-filtrado ⇒ poucas edições quase nunca movem o perfil.
 //
 // Composto (OR): magnitude do drift heurístico, OU fração de obras novas (pega
-// drift TEMÁTICO que o heurístico não lê — ele ignora sinopse), OU idade (pega
-// drift lento + updates de modelo/prompt). `input_hash` deixa de decidir
+// drift TEMÁTICO que o heurístico não lê — ele ignora sinopse), OU fração de obras
+// REAVALIADAS (a avaliação pessoal que o perfil leu mudou — o heurístico só vê a nota
+// e as tags), OU idade (pega drift lento + updates de modelo/prompt). `input_hash` deixa de decidir
 // staleness, mas continua sendo a IDENTIDADE/dedup da geração.
 // ---------------------------------------------------------------------------
 
@@ -72,6 +110,16 @@ export const PROFILE_DRIFT_THRESHOLD = 0.15
 export const PROFILE_STALE_FRACTION_NEW = 0.15
 /** Idade do perfil (dias) que marca stale independentemente do drift. */
 export const PROFILE_STALE_AGE_DAYS = 90
+/**
+ * Fração das obras do perfil REAVALIADAS (categorias de gosto, Final, ou a avaliação antiga onde ela é
+ * a reserva) que marca stale — o que o perfil leu mudou, mesmo com a nota e as tags iguais.
+ *
+ * ⚠️ NÃO calibrado: nenhum perfil tinha o retrato antes de 12/2026. 0,15 é o valor do gatilho de
+ * obras novas, por analogia (a fração da evidência que mudou). Medido em 17/12/2026 na janela de 200
+ * obras da dona: de set a dez, ~3 obras por semana tiveram as categorias gravadas pela última vez —
+ * e isso inclui obra nova. 15% são 30 obras: dispara numa sessão de revisão, não no uso normal.
+ */
+export const PROFILE_STALE_FRACTION_REASSESSED = 0.15
 
 /**
  * Drift heurístico acima do qual vale a pena REGENERAR o perfil mesmo num fluxo
@@ -95,7 +143,7 @@ export function isProfileDriftSevere(driftPct: number): boolean {
   return driftPct >= PROFILE_DRIFT_REGEN_THRESHOLD
 }
 
-export type ProfileStaleReason = "fresh" | "identical" | "drift" | "fraction_new" | "age" | "legacy_hash"
+export type ProfileStaleReason = "fresh" | "identical" | "drift" | "fraction_new" | "reassessed" | "age" | "legacy_hash"
 
 export interface ProfileStalenessArgs {
   /** Fingerprint gravado na geração do perfil corrente (null p/ perfis pré-migration 118). */
@@ -122,6 +170,10 @@ export interface ProfileStaleness {
   lovedJaccard: number
   avoidedJaccard: number
   fractionNew: number
+  /** Obras reavaliadas desde a geração; `null` quando não dá pra medir (perfil sem retrato). */
+  reassessed: number | null
+  /** reassessed ÷ obras presentes nos dois retratos (0 quando não mede). */
+  fractionReassessed: number
   ageDays: number | null
 }
 
@@ -135,11 +187,13 @@ export function classifyProfileStaleness(a: ProfileStalenessArgs): ProfileStalen
   const ageDays = a.savedCreatedAt ? (a.nowMs - Date.parse(a.savedCreatedAt)) / 86_400_000 : null
   const fractionNew = a.savedNWorks > 0 ? Math.abs(a.currentNWorks - a.savedNWorks) / a.savedNWorks : 0
   const ageStale = ageDays != null && ageDays >= PROFILE_STALE_AGE_DAYS
-  const base = { fractionNew, ageDays }
+  const base = { fractionNew, ageDays, reassessed: null, fractionReassessed: 0 }
 
-  // Biblioteca byte-idêntica: nada mudou (só pode virar stale por idade).
+  // Biblioteca byte-idêntica: nada mudou (só pode virar stale por idade). A avaliação pessoal está no
+  // input_hash, então aqui também não há obra reavaliada.
   if (a.savedInputHash === a.currentInputHash) {
-    return { stale: ageStale, reason: ageStale ? "age" : "identical", driftPct: 0, changedTags: 0, lovedJaccard: 1, avoidedJaccard: 1, ...base }
+    const measured = a.savedFingerprint?.assessments != null
+    return { stale: ageStale, reason: ageStale ? "age" : "identical", driftPct: 0, changedTags: 0, lovedJaccard: 1, avoidedJaccard: 1, ...base, reassessed: measured ? 0 : null }
   }
   // Sem fingerprint gravado ⇒ não dá pra medir materialidade → regra legada
   // (input_hash mudou = stale). Só atinge perfis pré-migration 118.
@@ -147,11 +201,32 @@ export function classifyProfileStaleness(a: ProfileStalenessArgs): ProfileStalen
     return { stale: true, reason: "legacy_hash", driftPct: 0, changedTags: 0, lovedJaccard: 1, avoidedJaccard: 1, ...base }
   }
   const cmp = compareFingerprints(a.savedFingerprint, a.currentFingerprint)
+  const re = compareAssessments(a.savedFingerprint.assessments, a.currentFingerprint.assessments)
+  const fractionReassessed = re.common > 0 ? re.reassessed / re.common : 0
   const driftStale = cmp.driftPct >= PROFILE_DRIFT_THRESHOLD
   const fractionStale = fractionNew >= PROFILE_STALE_FRACTION_NEW
-  const stale = driftStale || fractionStale || ageStale
-  const reason: ProfileStaleReason = !stale ? "fresh" : driftStale ? "drift" : fractionStale ? "fraction_new" : "age"
-  return { stale, reason, driftPct: cmp.driftPct, changedTags: cmp.changedTags, lovedJaccard: cmp.lovedJaccard, avoidedJaccard: cmp.avoidedJaccard, ...base }
+  const reassessedStale = fractionReassessed >= PROFILE_STALE_FRACTION_REASSESSED
+  const stale = driftStale || fractionStale || reassessedStale || ageStale
+  const reason: ProfileStaleReason = !stale
+    ? "fresh"
+    : driftStale
+      ? "drift"
+      : fractionStale
+        ? "fraction_new"
+        : reassessedStale
+          ? "reassessed"
+          : "age"
+  return {
+    stale,
+    reason,
+    driftPct: cmp.driftPct,
+    changedTags: cmp.changedTags,
+    lovedJaccard: cmp.lovedJaccard,
+    avoidedJaccard: cmp.avoidedJaccard,
+    ...base,
+    reassessed: re.measured ? re.reassessed : null,
+    fractionReassessed,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -183,8 +258,20 @@ export function classifyProfileStalenessLevel(st: ProfileStaleness): ProfileStal
   const early =
     st.driftPct >= PROFILE_DRIFT_THRESHOLD * EARLY_WARN_FRACTION ||
     st.fractionNew >= PROFILE_STALE_FRACTION_NEW * EARLY_WARN_FRACTION ||
+    st.fractionReassessed >= PROFILE_STALE_FRACTION_REASSESSED * EARLY_WARN_FRACTION ||
     (st.ageDays != null && st.ageDays >= PROFILE_STALE_AGE_DAYS * EARLY_WARN_FRACTION)
   return early ? "moving" : "fresh"
+}
+
+/**
+ * Desatualizado SÓ por obras reavaliadas — nenhum dos outros três gatilhos disparou. É o caso em que o
+ * chat sinaliza em vez de regenerar sozinho (`loadOrEnsureProfile`): a revisão das avaliações pessoais
+ * é feita em lotes, e regenerar a cada lote pagaria perfis intermediários. Os outros gatilhos seguem
+ * regenerando no chat como antes.
+ */
+export function isStaleOnlyByReassessment(st: ProfileStaleness): boolean {
+  const t = profileStalenessTriggers(st)
+  return st.stale && t.reassessed && !t.drift && !t.fractionNew && !t.age
 }
 
 /**
@@ -195,11 +282,13 @@ export function classifyProfileStalenessLevel(st: ProfileStaleness): ProfileStal
 export function profileStalenessTriggers(st: ProfileStaleness): {
   drift: boolean
   fractionNew: boolean
+  reassessed: boolean
   age: boolean
 } {
   return {
     drift: st.driftPct >= PROFILE_DRIFT_THRESHOLD,
     fractionNew: st.fractionNew >= PROFILE_STALE_FRACTION_NEW,
+    reassessed: st.fractionReassessed >= PROFILE_STALE_FRACTION_REASSESSED,
     age: st.ageDays != null && st.ageDays >= PROFILE_STALE_AGE_DAYS,
   }
 }

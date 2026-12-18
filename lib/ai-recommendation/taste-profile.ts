@@ -2,7 +2,7 @@ import "server-only"
 import { createHash } from "node:crypto"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getCurrentUserId } from "@/server/queries/current-user"
-import { MODEL, PROMPT_VERSION } from "./service"
+import { MODEL, TASTE_PROFILE_PROMPT_VERSION } from "./service"
 import type { ProfileTag, RatedWorkInput, TasteProfilePayload, TasteProfileRow } from "./types"
 
 export const MIN_WORKS_FOR_FULL_PROFILE = 10
@@ -13,11 +13,9 @@ export function computeInputHash(works: RatedWorkInput[]): string {
     .map((w) => ({
       id: w.id,
       userScore: w.userScore,
-      postScores: Object.fromEntries(
-        Object.entries(w.postScores)
-          .filter(([, v]) => v != null)
-          .sort(([a], [b]) => a.localeCompare(b)),
-      ),
+      // O que vai para o modelo, já decidido pela regra: muda quando uma categoria muda (mesmo com a
+      // nota igual) e quando a avaliação antiga muda nas obras em que ela é a reserva — e só nelas.
+      ownAssessment: w.ownAssessment,
       categoryScores: Object.fromEntries(
         Object.entries(w.categoryScores)
           .filter(([, v]) => v != null)
@@ -31,7 +29,7 @@ export function computeInputHash(works: RatedWorkInput[]): string {
 
   const payload = JSON.stringify({
     model: MODEL,
-    promptVersion: PROMPT_VERSION,
+    promptVersion: TASTE_PROFILE_PROMPT_VERSION,
     works: canonical,
   })
   return createHash("sha256").update(payload).digest("hex")
@@ -114,7 +112,7 @@ function rowToTasteProfile(row: Record<string, unknown>): TasteProfileRow {
     raw_response: row.raw_response,
     created_at: row.created_at as string,
     heuristic_fingerprint:
-      (row.heuristic_fingerprint as { loved: string[]; avoided: string[]; criteria: string[] } | null | undefined) ?? null,
+      (row.heuristic_fingerprint as { loved: string[]; avoided: string[]; criteria: string[]; assessments?: Record<string, string> } | null | undefined) ?? null,
   }
 }
 
@@ -235,7 +233,7 @@ export async function insertNewTasteProfile(
 
   // Fingerprint heurístico DETERMINÍSTICO das MESMAS obras (migration 118),
   // computado UMA vez: é a base da chave de staleness E é gravado na linha.
-  let newFingerprint: { loved: string[]; avoided: string[]; criteria: string[] } | null = null
+  let newFingerprint: { loved: string[]; avoided: string[]; criteria: string[]; assessments?: Record<string, string> } | null = null
   if (args.ratedWorks && args.ratedWorks.length > 0) {
     try {
       const { computeHeuristicFingerprint } = await import("./profile-drift")

@@ -1,4 +1,5 @@
 import type { CriterionSlug } from "@/types/domain"
+import type { OwnAssessment } from "./own-assessment"
 
 export type RecommendationMode = "next_read" | "full_analysis" | "ranking"
 
@@ -79,7 +80,7 @@ export interface TasteProfileRow {
    * null em perfis pré-migration. Shape = HeuristicFingerprint (inline p/ evitar
    * ciclo de import com profile-drift.ts).
    */
-  heuristic_fingerprint?: { loved: string[]; avoided: string[]; criteria: string[] } | null
+  heuristic_fingerprint?: { loved: string[]; avoided: string[]; criteria: string[]; assessments?: Record<string, string> } | null
 }
 
 export interface RankedWork {
@@ -204,7 +205,8 @@ export interface RatedWorkInput {
   id: string
   title: string
   userScore: number | null
-  postScores: Partial<Record<string, number>>
+  /** A avaliação pessoal pela regra de `own-assessment.ts` (categorias de gosto; a antiga só como reserva). */
+  ownAssessment: OwnAssessment
   personalStatus: string | null
   synopsis: string | null
   categoryScores: Partial<Record<CriterionSlug, number>>
@@ -356,6 +358,8 @@ export interface DeepDiveSimilarsBundle {
     userScore: number | null
     similarity: number
     synopsis: string | null
+    /** A avaliação pessoal de quem olha sobre esta REFERÊNCIA (não sobre a obra analisada). */
+    ownAssessment: OwnAssessment
   }>
   avoided: Array<{
     id: string
@@ -364,6 +368,8 @@ export interface DeepDiveSimilarsBundle {
     userScore: number | null
     similarity: number
     synopsis: string | null
+    /** A avaliação pessoal de quem olha sobre esta REFERÊNCIA (não sobre a obra analisada). */
+    ownAssessment: OwnAssessment
   }>
 }
 
@@ -379,7 +385,8 @@ export interface DeepDiveWorkBundle {
   synopsis: string | null
   tags: Array<{ name: string; group: string | null }>
   categoryScores: Partial<Record<CriterionSlug, number>>
-  postScores: Partial<Record<string, number>>
+  /** A avaliação pessoal de QUEM OLHA sobre esta obra (quando já leu) — ver `own-assessment.ts`. */
+  ownAssessment: OwnAssessment
   platformAvg: number | null
   totalVotes: number | null
   reviews: CandidateReview[]

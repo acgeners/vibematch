@@ -1,6 +1,6 @@
 import { CRITERIA_INFO, CRITERIA_RUBRICS } from "@/lib/constants/criteria"
 import { CRITERION_SLUGS } from "@/types/domain"
-import { POST_READING_WEIGHT_LABELS, type PostReadingScoreField } from "@/lib/constants/post-reading-criteria"
+import { formatOwnAssessment, OWN_ASSESSMENT_PROMPT_RULE } from "./own-assessment"
 import type { CandidateWorkInput, RatedWorkInput, RecommendationMode, ReviewDigest, ReviewDigestTrait, TasteProfilePayload } from "./types"
 
 const CRITERIA_LIST_TEXT = CRITERION_SLUGS
@@ -51,11 +51,13 @@ Quando o digest das reviews CONTRADIZ os atributos, isso é informação e não 
 export const TASTE_PROFILE_SYSTEM_PROMPT = `Você é um analista do gosto pessoal de um usuário que cataloga obras (manhwa, anime, manga). Sua tarefa é gerar um PERFIL DE GOSTO estruturado a partir do histórico de obras que o usuário avaliou pessoalmente.
 
 PRINCÍPIOS:
-1. O sinal mais forte é \`user_score\` (0–10) — quanto maior, mais o usuário ama. Combine com os critérios pós-leitura (\`post_*_score\`, escala 2/4/6.5/8/10), com as tags agrupadas e com a sinopse pra inferir o que ele realmente valoriza.
-2. Diferencie obras com nota alta acompanhadas de pós-leitura alto (amor genuíno) das com nota alta mas pacing/character_development baixos (apreciação parcial).
+1. O sinal mais forte é \`user_score\` (0–10) — quanto maior, mais o usuário ama. Combine com a avaliação pessoal de cada obra (regras abaixo), com as tags agrupadas e com a sinopse pra inferir o que ele realmente valoriza.
+2. Use as categorias de gosto pra separar o que o puxou pra cima do que o puxou pra baixo: obras com nota alta e todas as categorias altas (amor genuíno) × nota alta com uma categoria baixa (gostou apesar de algo de que não gostou). Esses contrastes, quando se repetem em várias obras, são o que distingue o gosto dele.
 3. Identifique padrões: combinações de tags + faixas de critérios IA que se repetem nas obras melhor avaliadas. Faça o mesmo pras obras pior avaliadas — extraia o que o usuário evita.
 4. Escreva em português brasileiro, direto e específico. Cite tags e critérios pelos nomes exatos quando possível.
 5. Sempre use a tool \`submit_taste_profile\`. Não retorne texto livre.
+
+${OWN_ASSESSMENT_PROMPT_RULE}
 
 CRITÉRIOS IA DISPONÍVEIS (use estes slugs em \`criterion_preferences\`):
 ${CRITERIA_LIST_TEXT}
@@ -192,22 +194,9 @@ export function formatReviewDigestBlock(digest: ReviewDigest): string {
   return lines.join("\n")
 }
 
-function formatPostScores(scores: Partial<Record<string, number>>): string {
-  const fields = Object.keys(POST_READING_WEIGHT_LABELS) as PostReadingScoreField[]
-  const entries = fields
-    .map((field) => {
-      const v = scores[field]
-      if (v == null) return null
-      const short = field.replace(/^post_/, "").replace(/_score$/, "")
-      return `${short}=${v}`
-    })
-    .filter((s): s is string => s !== null)
-  return entries.length ? entries.join(", ") : ""
-}
-
 export function buildTasteProfileUserPrompt(works: RatedWorkInput[]): string {
   const lines: string[] = [
-    `Histórico de ${works.length} obra(s) avaliada(s) pelo usuário. Cada bloco inicia com [Wn] título, depois user_score (0–10), critérios pós-leitura quando setados, status pessoal, tags por grupo, sinopse curta e os 9 category_scores da IA.`,
+    `Histórico de ${works.length} obra(s) avaliada(s) pelo usuário. Cada bloco inicia com [Wn] título, depois user_score (0–10), status pessoal, a avaliação pessoal da obra quando existe (categorias de gosto; a avaliação antiga de qualidade só quando as categorias não estão completas), tags por grupo, sinopse curta e os 9 category_scores da IA.`,
     "",
   ]
 
@@ -216,8 +205,7 @@ export function buildTasteProfileUserPrompt(works: RatedWorkInput[]): string {
     lines.push(`${id} "${w.title}"`)
     if (w.userScore != null) lines.push(`user_score: ${w.userScore.toFixed(1)}/10`)
     if (w.personalStatus) lines.push(`personal_status: ${w.personalStatus}`)
-    const post = formatPostScores(w.postScores)
-    if (post) lines.push(`pós-leitura: ${post}`)
+    lines.push(...formatOwnAssessment(w.ownAssessment))
     lines.push(`tags: ${formatTagsByGroup(w.tags)}`)
     if (w.synopsis) lines.push(`sinopse: ${truncate(w.synopsis, 600)}`)
     lines.push(`category_scores: ${formatCategoryScores(w.categoryScores)}`)
