@@ -8,7 +8,7 @@ import { cn, titleToSlug } from "@/lib/utils"
 import { TasteStars } from "@/components/pilot/taste-stars"
 import { CRITERION_BATCH, fmtLastRead, isAnswered } from "@/components/pilot/pilot-shared"
 import { isFullyReadPersonalStatus } from "@/lib/constants/status-lookups"
-import { endingEditable } from "@/lib/ratings/ending-on-reread"
+import { endingAccess, endingLockReason, endingStatus } from "@/lib/ratings/ending-on-reread"
 import type { WorkState } from "@/components/pilot/pilot-shared"
 import type { PilotWork, TasteCriterion } from "@/server/queries/pilot-taste"
 
@@ -243,7 +243,9 @@ export function ByCriterionView({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {pageItems.map(({ w, i }) => {
             const val = state[i].scores[crit.key]
-            const locked = crit.allowsNa && !endingEditable(isFullyReadPersonalStatus(w.personalStatusId), val)
+            const endingSt = endingStatus(w.publicationStatusId, w.personalStatusId)
+            const access = crit.allowsNa ? endingAccess({ ...endingSt, value: val }) : "editable"
+            const locked = access === "locked"
             return (
               <div
                 key={w.id}
@@ -282,7 +284,8 @@ export function ByCriterionView({
                       value={val}
                       starClass="h-[22px] w-[22px]"
                       onStar={(s) => onRate(i, crit, s)}
-                      lockedReason={locked ? "Avalie ao terminar de ler" : undefined}
+                      lockedReason={locked ? endingLockReason(endingSt.released) : undefined}
+                      readOnly={access === "remove_only"}
                       onClear={crit.allowsNa ? () => onClear(i, crit) : undefined}
                     />
                   </div>

@@ -6,8 +6,7 @@ import { savePilotTaste } from "@/server/actions/pilot-taste"
 import { starsToPostReadingScore } from "@/lib/constants/post-reading-criteria"
 import { ByWorkView } from "@/components/pilot/by-work-view"
 import { ByCriterionView } from "@/components/pilot/by-criterion-view"
-import { isFullyReadPersonalStatus } from "@/lib/constants/status-lookups"
-import { endingEditable, endingForSave } from "@/lib/ratings/ending-on-reread"
+import { endingAccess, endingCanRate, endingForSave, endingStatus } from "@/lib/ratings/ending-on-reread"
 import {
   buildStatusFacets,
   matchesStatus,
@@ -34,8 +33,8 @@ export function PilotTasteWizard({ criteria, works }: Props) {
   const [state, setState] = useState<WorkState[]>(() =>
     works.map((w) => ({ scores: { ...w.scores }, endingNa: w.endingNa })),
   )
-  // Chave do eixo "Final" (o único com allowsNa). Final NOVO só em obra terminada (isFullyRead); o já dado
-  // continua na releitura e pode ser trocado ou removido (lib/ratings/ending-on-reread.ts).
+  // Chave do eixo "Final" (o único com allowsNa). Final NOVO só em obra "Completed" que você terminou de ler; o já
+  // dado continua (lib/ratings/ending-on-reread.ts).
   const endingKey = useMemo(() => criteria.find((c) => c.allowsNa)?.key, [criteria])
   const [save, setSave] = useState<SaveState>("idle")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
@@ -60,12 +59,13 @@ export function PilotTasteWizard({ criteria, works }: Props) {
   const doSave = (i: number) => {
     const w = works[i]
     const s = stateRef.current[i]
-    // O Final já dado continua na releitura; "não se aplica" só sem Final em obra não terminada.
-    const endingApplicable = isFullyReadPersonalStatus(w.personalStatusId)
-    const ending = endingKey ? endingForSave(endingApplicable, s.scores[endingKey]) : null
+    // O Final já dado continua; "não se aplica" só sem Final em obra que ainda não libera a avaliação.
+    const st = endingStatus(w.publicationStatusId, w.personalStatusId)
+    const applicable = st.released && st.fullyRead
+    const ending = endingKey ? endingForSave(applicable, s.scores[endingKey]) : null
     const scores = endingKey && ending ? { ...s.scores, [endingKey]: ending.value } : s.scores
     setSave("saving")
-    savePilotTaste(w.id, scores, ending ? ending.endingNa : !endingApplicable)
+    savePilotTaste(w.id, scores, ending ? ending.endingNa : !applicable)
       .then((r) => setSave(r.ok ? "saved" : "idle"))
       .catch(() => setSave("idle"))
   }
@@ -96,7 +96,10 @@ export function PilotTasteWizard({ criteria, works }: Props) {
 
   const rate = (i: number, crit: TasteCriterion, stars: number) => {
     // Ponto único de edição (clique e teclado, nas duas visões): Final novo só em obra terminada.
-    if (crit.allowsNa && !endingEditable(isFullyReadPersonalStatus(works[i].personalStatusId), stateRef.current[i].scores[crit.key])) return
+    if (crit.allowsNa) {
+      const st = endingStatus(works[i].publicationStatusId, works[i].personalStatusId)
+      if (!endingCanRate(endingAccess({ ...st, value: stateRef.current[i].scores[crit.key] }))) return
+    }
     const value = starsToPostReadingScore(stars)
     patch(i, (ws) => ({ ...ws, scores: { ...ws.scores, [crit.key]: value } }))
     scheduleSave(i)

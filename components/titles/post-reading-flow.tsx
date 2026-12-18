@@ -12,7 +12,7 @@ import type { CriterionSlug } from "@/types/domain"
 import { submitPostReadingAttributes } from "@/server/actions/post-reading-attributes"
 import { PostTasteAssessment } from "@/components/pilot/post-taste-assessment"
 import type { TasteCriterion, TasteScoreKey } from "@/server/queries/pilot-taste"
-import { isFullyReadPersonalStatus } from "@/lib/constants/status-lookups"
+import { isConcludedPublicationStatus, isFullyReadPersonalStatus } from "@/lib/constants/status-lookups"
 import { canRateReadingState, chaptersNeededForRating, MIN_READ_PCT_FOR_RATING } from "@/lib/reading-gate"
 import { DEFAULT_POST_READING_WEIGHTS } from "@/lib/constants/post-reading-criteria"
 import type { PostReadingScoreField } from "@/lib/constants/post-reading-criteria"
@@ -198,6 +198,7 @@ export function PostReadingFlow({
           criteria={tasteCriteria}
           initialScores={tasteScores}
           endingApplicable={isFullyReadPersonalStatus(liveStatus)}
+          released={isConcludedPublicationStatus(publicationStatusId)}
           activeEdition={edition?.active ?? null}
           score={statusInitial.user_score ?? null}
           legacyPresent={craftFilled > 0}

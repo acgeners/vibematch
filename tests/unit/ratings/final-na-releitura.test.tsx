@@ -17,7 +17,7 @@ const acoes = vi.hoisted(() => ({
 vi.mock("@/server/actions/pilot-taste", () => ({ savePilotTaste: acoes.savePilotTaste }))
 vi.mock("@/server/actions/quick-score", () => ({ saveQuickScore: acoes.saveQuickScore }))
 
-const { endingEditable, endingForSave } = await import("@/lib/ratings/ending-on-reread")
+const { endingAccess, endingAllowedOnSave, endingForSave } = await import("@/lib/ratings/ending-on-reread")
 const { PostTasteAssessment } = await import("@/components/pilot/post-taste-assessment")
 const { PilotTasteWizard } = await import("@/components/pilot/pilot-taste-wizard")
 
@@ -37,6 +37,8 @@ const comFinal = { ...sete, [FINAL]: 2 }
 
 const FINISHED = 1
 const READ_AGAIN = 12
+const COMPLETED = 1
+const HIATUS = 3
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -56,10 +58,23 @@ function ultimoSalvo() {
 const esperarAutosave = () => act(() => vi.advanceTimersByTime(600))
 
 describe("a regra", () => {
-  it("Final novo só em obra terminada; o já dado segue editável na releitura", () => {
-    expect(endingEditable(true, null)).toBe(true)
-    expect(endingEditable(false, null)).toBe(false)
-    expect(endingEditable(false, 8)).toBe(true)
+  it("Final novo só em obra que terminou de lançar E que você terminou de ler; o já dado fica", () => {
+    expect(endingAccess({ released: true, fullyRead: true, value: null })).toBe("editable")
+    expect(endingAccess({ released: true, fullyRead: false, value: null })).toBe("locked")
+    expect(endingAccess({ released: false, fullyRead: true, value: null })).toBe("locked")
+    // releitura de obra concluída: troca ou remove
+    expect(endingAccess({ released: true, fullyRead: false, value: 8 })).toBe("change_or_remove")
+    // obra que não terminou de lançar: fica na nota, só remove
+    expect(endingAccess({ released: false, fullyRead: true, value: 8 })).toBe("remove_only")
+    expect(endingAccess({ released: false, fullyRead: false, value: 8 })).toBe("remove_only")
+  })
+
+  it("o servidor aceita remover sempre; dar ou trocar, só onde a regra deixa", () => {
+    expect(endingAllowedOnSave({ released: false, fullyRead: true, stored: null, incoming: 10 })).toBeNull()
+    expect(endingAllowedOnSave({ released: false, fullyRead: true, stored: 8, incoming: 10 })).toBe(8)
+    expect(endingAllowedOnSave({ released: false, fullyRead: true, stored: 8, incoming: null })).toBeNull()
+    expect(endingAllowedOnSave({ released: true, fullyRead: false, stored: 8, incoming: 4 })).toBe(4)
+    expect(endingAllowedOnSave({ released: true, fullyRead: true, stored: null, incoming: 10 })).toBe(10)
   })
 
   it("o salvamento leva o Final da tela; 'não se aplica' só sem Final em obra não terminada", () => {
@@ -71,8 +86,8 @@ describe("a regra", () => {
 })
 
 describe("página da obra e /rate (PostTasteAssessment)", () => {
-  const card = (scores: Record<Key, number | null>, endingApplicable: boolean) =>
-    render(<PostTasteAssessment workId="w1" criteria={criteria} initialScores={scores} endingApplicable={endingApplicable} />)
+  const card = (scores: Record<Key, number | null>, endingApplicable: boolean, released = true) =>
+    render(<PostTasteAssessment workId="w1" criteria={criteria} initialScores={scores} endingApplicable={endingApplicable} released={released} />)
 
   it("na releitura, o Final já dado aparece, conta na nota e não some ao salvar outra estrela", () => {
     card(comFinal, false)
@@ -109,6 +124,28 @@ describe("página da obra e /rate (PostTasteAssessment)", () => {
     expect(ultimoSalvo()).toEqual({ scores: expect.objectContaining({ [FINAL]: null }), endingNa: true })
   })
 
+  it("obra que não terminou de lançar, lida até o fim, sem Final: travado, com o motivo da publicação", () => {
+    card(sete, true, false)
+    expect(screen.getByText("Avalie quando a obra terminar de lançar")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Final:/ })).toBeNull()
+  })
+
+  it("obra que não terminou de lançar com Final já dado: fica na nota, não troca, só remove", () => {
+    card(comFinal, true, false)
+    expect(screen.getByText("a obra ainda não terminou de lançar")).toBeTruthy()
+    expect(screen.getByText(/Nota pelas categorias/).textContent).toMatch(/Nota pelas categorias: 7,3 /)
+    const estrela = screen.getByRole("button", { name: "Final: 4 de 5" }) as HTMLButtonElement
+    expect(estrela.disabled).toBe(true)
+    fireEvent.click(estrela)
+    fireEvent.click(screen.getByRole("button", { name: "Categoria 1: 5 de 5" }))
+    esperarAutosave()
+    expect(ultimoSalvo()?.scores[FINAL]).toBe(2)
+    fireEvent.click(screen.getByRole("button", { name: "Remover a nota do Final" }))
+    esperarAutosave()
+    expect(ultimoSalvo()).toEqual({ scores: expect.objectContaining({ [FINAL]: null }), endingNa: true })
+    expect(screen.getByText("Avalie quando a obra terminar de lançar")).toBeTruthy()
+  })
+
   it("obra terminada: o Final também pode ser removido (antes, não havia como tirar só ele)", () => {
     card(comFinal, true)
     expect(screen.queryByText("da leitura terminada")).toBeNull()
@@ -119,9 +156,9 @@ describe("página da obra e /rate (PostTasteAssessment)", () => {
 })
 
 describe("/pilot-taste (PilotTasteWizard)", () => {
-  const obra = (id: string, status: number, scores: Record<Key, number | null>) => ({
+  const obra = (id: string, status: number, scores: Record<Key, number | null>, publicacao = COMPLETED) => ({
     id, title: `Obra ${id}`, userScore: 8, coverUrls: [], synopsis: null, tags: [], scores,
-    endingNa: false, lastReadAt: null, personalStatusId: status,
+    endingNa: false, lastReadAt: null, personalStatusId: status, publicationStatusId: publicacao,
   })
   const assistente = (w: ReturnType<typeof obra>) => render(<PilotTasteWizard criteria={criteria} works={[w]} />)
   const final = () => screen.getAllByText("Final")[0].closest("div[class*='rounded-xl']") as HTMLElement
@@ -148,6 +185,30 @@ describe("/pilot-taste (PilotTasteWizard)", () => {
     })
     esperarAutosave()
     expect(acoes.savePilotTaste).not.toHaveBeenCalled()
+  })
+
+  it("obra em hiato, lida até o fim: nem o teclado dá o Final", () => {
+    assistente(obra("d", FINISHED, sete, HIATUS))
+    expect(screen.getByText("Avalie quando a obra terminar de lançar")).toBeTruthy()
+    fireEvent.click(final())
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "5" }))
+    })
+    esperarAutosave()
+    expect(acoes.savePilotTaste).not.toHaveBeenCalled()
+  })
+
+  it("obra em hiato com Final já dado: o teclado não troca, e remover funciona", () => {
+    assistente(obra("e", FINISHED, comFinal, HIATUS))
+    fireEvent.click(final())
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "5" }))
+    })
+    esperarAutosave()
+    expect(acoes.savePilotTaste).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Remover esta nota" }))
+    esperarAutosave()
+    expect(ultimoSalvo()).toEqual({ scores: expect.objectContaining({ [FINAL]: null }), endingNa: true })
   })
 
   it("obra terminada: o teclado dá o Final", () => {
