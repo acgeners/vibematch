@@ -3,8 +3,11 @@
  * e o que vira conflito. As regras são as do app (conta da nota, Final, leitura liberada), importadas; aqui se confere
  * a ORDEM das proteções e que nenhum lado é sobrescrito.
  */
+import { spawnSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { conferirExportacao, planejarObra } from "@/scripts/lib/incorporar-revisao"
+import { conferirExportacao, fechamentoDaExecucao, lerArgumentos, planejarObra } from "@/scripts/lib/incorporar-revisao"
 import type { EstadoAtual, Estrelas, ObraExportada } from "@/scripts/lib/incorporar-revisao"
 
 const COMPLETED = 1, ONGOING = 2, HIATUS = 3
@@ -128,5 +131,81 @@ describe("incorporar a revisão das notas: a exportação", () => {
     expect(conferirExportacao({ ...boa, formato: "satoria-revisao-notas/2" })).toHaveLength(1)
     expect(conferirExportacao({ ...boa, regras: { regra: "media_das_7_sem_o_final" } })).toHaveLength(1)
     expect(conferirExportacao({ ...boa, obras: [{ id: "a" }, { id: "a" }] })).toHaveLength(1)
+  })
+})
+
+describe("incorporar a revisão das notas: a linha de comando", () => {
+  it("sem opção de modo é ensaio; --copiar e --execute exatos escolhem o modo", () => {
+    expect(lerArgumentos(["--arquivo=a.json"])).toEqual({ ok: true, args: { arquivo: "a.json", plano: null, modo: "ensaio" } })
+    expect(lerArgumentos(["--arquivo=a.json", "--copiar"])).toMatchObject({ ok: true, args: { modo: "copiar" } })
+    expect(lerArgumentos(["--execute", "--arquivo=a.json", "--plano=p.json"])).toEqual({ ok: true, args: { arquivo: "a.json", plano: "p.json", modo: "executar" } })
+  })
+
+  it.each([
+    [["--arquivo=a", "--execute=false"], "não aceita valor"],
+    [["--arquivo=a", "--execute="], "não aceita valor"],
+    [["--arquivo=a", "--execute=true"], "não aceita valor"],
+    [["--arquivo=a", "--copiar=0"], "não aceita valor"],
+    [["--arquivo=a", "--executar"], "desconhecida"],
+    [["--arquivo=a", "-execute"], "não reconhecido"],
+    [["--arquivo=a", "—execute"], "não reconhecido"],
+    [["--arquivo=a", "execute"], "não reconhecido"],
+    [["--arquivo=a", "--Execute"], "não reconhecido"],
+    [["--arquivo=a", "--execute", "--execute"], "repetido"],
+    [["--arquivo=a", "--arquivo=b"], "repetido"],
+    [["--arquivo=a", "--execute", "--copiar"], "juntos"],
+    [["--arquivo"], "precisa de valor"],
+    [["--arquivo="], "precisa de valor"],
+    [["--arquivo=a", "--plano"], "precisa de valor"],
+    [["--execute"], "faltou --arquivo"],
+  ])("recusa %j", (argv, motivo) => {
+    const r = lerArgumentos(argv)
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.erro).toContain(motivo)
+  })
+
+  // O script real, sem credencial nenhuma no ambiente: recusar tem de acontecer antes de existir cliente.
+  const rodar = (...argv: string[]) =>
+    spawnSync(path.join(process.cwd(), "node_modules/.bin/tsx"), ["--tsconfig", "tsconfig.smoke.json", "scripts/incorporar-revisao-de-notas.ts", ...argv], {
+      cwd: process.cwd(), env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "test" }, encoding: "utf8", timeout: 60_000,
+    })
+
+  it("o script recusa --execute=false com a saída 2, antes de criar o cliente", () => {
+    const r = rodar("--arquivo=x.json", "--execute=false")
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("argumentos recusados: --execute não aceita valor")
+    expect(r.stderr).not.toContain("supabaseUrl")
+  }, 60_000)
+
+  it("argumentos válidos passam da leitura (o ensaio segue sendo o padrão)", () => {
+    const r = rodar("--arquivo=x.json")
+    expect(r.status).not.toBe(2)
+    expect(r.stderr).not.toContain("argumentos recusados")
+  }, 60_000)
+})
+
+describe("incorporar a revisão das notas: o fim do --execute", () => {
+  it("recálculo marcado: saída 0", () => {
+    expect(fechamentoDaExecucao(3, 2, null)).toEqual({ codigo: 0, texto: "✓ 3 obras incorporadas e conferidas (2 notas mudaram); recálculo marcado." })
+  })
+
+  it("falha ao marcar o recálculo: saída 3, sem afirmar sucesso e sem mandar repetir a incorporação", () => {
+    const fim = fechamentoDaExecucao(3, 2, "permission denied")
+    expect(fim.codigo).toBe(3)
+    expect(fim.texto).toContain("3 obras incorporadas e conferidas")
+    expect(fim.texto).toContain("o recálculo NÃO foi marcado")
+    expect(fim.texto).toContain("permission denied")
+    expect(fim.texto).toContain("não repita a incorporação")
+    expect(fim.texto).toContain("npm run recalc:scores:cloud")
+    expect(fim.texto).not.toContain("recálculo marcado")
+    expect(fim.texto.startsWith("✓")).toBe(false)
+  })
+
+  it("o script só anuncia o fim por essa função, e a saída sai dela", () => {
+    const fonte = readFileSync(path.join(process.cwd(), "scripts/incorporar-revisao-de-notas.ts"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+    expect(fonte).not.toContain("recálculo marcado")
+    expect(fonte).toMatch(/fechamentoDaExecucao\(gravar\.length, comNota\.length, erroDoRecalculo\)/)
+    expect(fonte).toMatch(/process\.exitCode = fim\.codigo/)
   })
 })

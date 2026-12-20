@@ -11,6 +11,8 @@
  *   npx tsx --tsconfig tsconfig.smoke.json --env-file=.env.local scripts/incorporar-revisao-de-notas.ts --arquivo=<exportação.json> [--plano=<saída.json>]
  *   # ... --copiar    grava a cópia conferida do estado anterior em .backups/ e para aí
  *   # ... --execute   copia, grava, confere e marca o recálculo
+ *   # saída 2: argumentos recusados (só --execute e --copiar exatos, sem valor; nada lido nem gravado)
+ *   # saída 3: notas gravadas e conferidas, mas o recálculo não foi marcado (não repita: falta só o recálculo)
  *
  * ⚠️ US$0 de modelo. Trocar uma nota existente carimba `label_changed_at` nas previsões dela (não descarta); preencher
  * a nota VAZIA de obra que já teve nota descarta as previsões antigas dela (regra do ledger). O ensaio conta as duas.
@@ -25,14 +27,20 @@ import { createClient } from "@supabase/supabase-js"
 import { TASTE_SCORE_KEYS, computeTasteUserScore } from "@/server/queries/pilot-taste"
 import { getOwnerUserId } from "@/server/queries/current-user"
 import { mirrorOwnerState } from "@/server/queries/user-work-state"
-import { conferirExportacao, normalizarEstrelas, planejarObra } from "./lib/incorporar-revisao"
+import { conferirExportacao, fechamentoDaExecucao, lerArgumentos, normalizarEstrelas, planejarObra } from "./lib/incorporar-revisao"
 import type { Desfecho, EstadoAtual, ObraExportada } from "./lib/incorporar-revisao"
 import { criarFunil } from "./lib/funil.mjs"
 import { copiarNotas } from "./lib/copia-notas.mjs"
 
-const ARGS = new Map(process.argv.slice(2).map((a) => { const [k, ...v] = a.replace(/^--/, "").split("="); return [k, v.join("=")] as const }))
-const EXECUTAR = ARGS.has("execute")
-const COPIAR = EXECUTAR || ARGS.has("copiar")
+// Argumento inválido ou ambíguo para tudo aqui, antes da trava do ensaio e de qualquer cliente: nada é lido nem gravado.
+const LIDOS = lerArgumentos(process.argv.slice(2))
+if (!LIDOS.ok) {
+  fs.writeSync(2, `argumentos recusados: ${LIDOS.erro}\n`)
+  process.exit(2)
+}
+const ARGUMENTOS = LIDOS.args
+const EXECUTAR = ARGUMENTOS.modo === "executar"
+const COPIAR = ARGUMENTOS.modo !== "ensaio"
 
 // Ensaio = só leitura, garantido no transporte: qualquer escrita no banco é recusada antes de sair da máquina.
 // Instalada ANTES de criar qualquer cliente (o supabase-js captura o `fetch` global na criação).
@@ -60,8 +68,7 @@ async function emBlocos<T>(ids: string[], ler: (bloco: string[]) => PromiseLike<
 const num = (v: unknown): number | null => (v == null ? null : Number(v))
 
 async function main() {
-  const arquivo = ARGS.get("arquivo")
-  if (!arquivo) throw new Error("faltou --arquivo=<exportação da ferramenta, formato 3>")
+  const arquivo = ARGUMENTOS.arquivo
   const exp = JSON.parse(fs.readFileSync(path.resolve(arquivo), "utf8"))
   const problemas = conferirExportacao(exp)
   if (problemas.length) throw new Error(`exportação recusada: ${problemas.join("; ")}`)
@@ -137,7 +144,7 @@ async function main() {
   const semLinha = gravar.filter((p) => !p.temLinhaDeEstado).map((p) => nome(p.obra))
   if (semLinha.length) console.log(`⚠ sem linha em user_work_state (a gravação cria uma, só com a nota): ${semLinha.join(", ")}`)
 
-  const saida = ARGS.get("plano")
+  const saida = ARGUMENTOS.plano
   if (saida) {
     fs.writeFileSync(path.resolve(saida), JSON.stringify({
       o_que: "plano da incorporação da revisão das notas (ensaio; nada gravado)", gerado_em: new Date().toISOString(),
@@ -197,9 +204,20 @@ async function main() {
     if (d.origemDaNota === "categorias" && d.notaMuda && computeTasteUserScore(estrelas) !== num(s?.user_score)) ruins.push(`${nome(p.obra)} (nota ≠ categorias)`)
   }
   if (ruins.length) throw new Error(`${ruins.length} obra(s) não ficaram como o plano: ${ruins.join("; ")}`)
-  const { error: rpcError } = await sb.rpc("touch_recalc_pending")
-  if (rpcError) console.warn(`⚠ touch_recalc_pending falhou: ${rpcError.message} — marque o recálculo à mão.`)
-  console.log(`\n✓ ${gravar.length} obras incorporadas e conferidas (${comNota.length} notas mudaram); recálculo marcado.`)
+  // Daqui em diante a incorporação está feita: falha (devolvida ou lançada) só pode virar o código 3, nunca o FATAL.
+  let erroDoRecalculo: string | null
+  try {
+    const { error } = await sb.rpc("touch_recalc_pending")
+    erroDoRecalculo = error?.message ?? null
+  } catch (e) {
+    erroDoRecalculo = e instanceof Error ? e.message : String(e)
+  }
+  const fim = fechamentoDaExecucao(gravar.length, comNota.length, erroDoRecalculo)
+  if (fim.codigo === 0) console.log(`\n${fim.texto}`)
+  else {
+    console.error(`\n${fim.texto}`)
+    process.exitCode = fim.codigo
+  }
 }
 
 main().catch((e) => {

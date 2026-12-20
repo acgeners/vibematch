@@ -135,6 +135,58 @@ export function planejarObra(obra: ObraExportada, hoje: EstadoAtual): Desfecho {
   }
 }
 
+export interface Argumentos {
+  arquivo: string
+  plano: string | null
+  modo: "ensaio" | "copiar" | "executar"
+}
+
+const OPCOES_SEM_VALOR = new Set(["execute", "copiar"])
+const OPCOES_COM_VALOR = new Set(["arquivo", "plano"])
+
+/**
+ * A linha de comando, lida sem tolerância: gravar exige a opção EXATA. `--execute` e `--copiar` só sem valor
+ * (`--execute=false` gravava, porque bastava a chave existir); `--arquivo=` e `--plano=` só com valor; chave
+ * desconhecida (`--executar`, `—execute`) ou repetida é recusada em vez de cair no ensaio calada; e `--execute` com
+ * `--copiar` é contradição (`--copiar` para depois da cópia). Sem opção de modo, ensaio.
+ */
+export function lerArgumentos(argv: string[]): { ok: true; args: Argumentos } | { ok: false; erro: string } {
+  const recusa = (erro: string) => ({ ok: false as const, erro })
+  const vistas = new Map<string, string | undefined>()
+  for (const a of argv) {
+    const m = /^--([a-z]+)(?:=(.*))?$/.exec(a)
+    if (!m) return recusa(`argumento não reconhecido: ${a}`)
+    const [, chave, valor] = m
+    if (!OPCOES_SEM_VALOR.has(chave) && !OPCOES_COM_VALOR.has(chave)) return recusa(`opção desconhecida: --${chave}`)
+    if (vistas.has(chave)) return recusa(`--${chave} repetido`)
+    if (OPCOES_SEM_VALOR.has(chave) && valor !== undefined) return recusa(`--${chave} não aceita valor (recebido ${a}): use só --${chave}`)
+    if (OPCOES_COM_VALOR.has(chave) && !valor) return recusa(`--${chave} precisa de valor: --${chave}=<caminho>`)
+    vistas.set(chave, valor)
+  }
+  if (vistas.has("execute") && vistas.has("copiar")) return recusa("--execute e --copiar juntos: --copiar grava só a cópia e para; escolha um")
+  const arquivo = vistas.get("arquivo")
+  if (!arquivo) return recusa("faltou --arquivo=<exportação da ferramenta, formato 3>")
+  const modo = vistas.has("execute") ? "executar" : vistas.has("copiar") ? "copiar" : "ensaio"
+  return { ok: true, args: { arquivo, plano: vistas.get("plano") ?? null, modo } }
+}
+
+/**
+ * A última mensagem do `--execute`, depois de gravar e conferir. Falhar ao marcar o recálculo não desfaz a
+ * incorporação: sai com 3 e diz que falta SÓ o recálculo, para ninguém repetir o que já está gravado.
+ */
+export function fechamentoDaExecucao(obras: number, notas: number, erroDoRecalculo: string | null): { codigo: 0 | 3; texto: string } {
+  const feito = `${obras} obras incorporadas e conferidas (${notas} notas mudaram)`
+  if (erroDoRecalculo == null) return { codigo: 0, texto: `✓ ${feito}; recálculo marcado.` }
+  return {
+    codigo: 3,
+    texto: [
+      `🔴 ${feito}, mas o recálculo NÃO foi marcado: touch_recalc_pending falhou (${erroDoRecalculo}).`,
+      "   As notas já estão gravadas e conferidas: não repita a incorporação.",
+      "   Falta só o recálculo: rode `npm run recalc:scores:cloud` (US$0).",
+    ].join("\n"),
+  }
+}
+
 /** Confere a exportação antes de qualquer leitura do banco. Devolve os problemas; vazio = pode seguir. */
 export function conferirExportacao(j: { formato?: unknown; regras?: { regra?: unknown }; obras?: unknown }): string[] {
   const erros: string[] = []
