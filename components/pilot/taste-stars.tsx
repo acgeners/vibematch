@@ -18,6 +18,7 @@ export function TasteStars({
   onLeave,
   lockedReason,
   onClear,
+  readOnly = false,
   starClass = "h-[22px] w-[22px]",
 }: {
   value: number | null
@@ -27,6 +28,8 @@ export function TasteStars({
   lockedReason?: string
   /** Remover a nota, explicitamente (o Final — `lib/ratings/ending-on-reread.ts`). Só aparece com nota. */
   onClear?: () => void
+  /** Mostra as estrelas sem deixar trocar (Final já dado em obra que não terminou de lançar: só "remover"). */
+  readOnly?: boolean
   starClass?: string
 }) {
   if (lockedReason) {
@@ -45,6 +48,7 @@ export function TasteStars({
           key={i}
           type="button"
           aria-label={`${i} de 5`}
+          disabled={readOnly}
           onClick={(e) => {
             e.stopPropagation()
             onStar(i)

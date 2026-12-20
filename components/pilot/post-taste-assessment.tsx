@@ -12,7 +12,7 @@ import {
   scoreToPostReadingStars,
 } from "@/lib/constants/post-reading-criteria"
 import { effectiveRating, formatRating, tasteLabelState } from "@/lib/ratings/effective-rating"
-import { endingEditable, endingForSave } from "@/lib/ratings/ending-on-reread"
+import { endingAccess, endingCanRate, endingForSave, endingLockReason } from "@/lib/ratings/ending-on-reread"
 import type { TasteLabelState } from "@/lib/ratings/effective-rating"
 import type { TasteCriterion, TasteScoreKey } from "@/server/queries/pilot-taste"
 
@@ -24,12 +24,13 @@ interface Props {
   criteria: TasteCriterion[]
   initialScores: Record<TasteScoreKey, number | null>
   /**
-   * O eixo "Final" (o único com `allowsNa`) só recebe um Final NOVO quando a obra está
-   * terminada (status fully-read). Vem do fluxo ao vivo — muda sem reload conforme o
-   * status muda. Quando false, o Final já dado continua e segue editável (trocar ou remover);
-   * sem Final, a linha vira um selo travado (`lib/ratings/ending-on-reread.ts`).
+   * Você terminou de ler a obra (status fully-read, "Finished")? Vem do fluxo ao vivo — muda sem
+   * reload conforme o status muda. O eixo "Final" (o único com `allowsNa`) só recebe um Final NOVO
+   * com este E `released`; o já dado fica (`lib/ratings/ending-on-reread.ts`).
    */
   endingApplicable: boolean
+  /** A obra terminou de lançar (publicação "Completed")? Sem isso, o Final não é avaliado. */
+  released: boolean
   /** Versão ATIVA na tela (obra mixed, mig 216) — a de uma avaliação NOVA. Ver lib/editions/read-edition.ts. */
   activeEdition?: "normal" | "r18" | null
   /**
@@ -60,6 +61,7 @@ export function PostTasteAssessment({
   criteria,
   initialScores,
   endingApplicable,
+  released,
   activeEdition = null,
   variant = "card",
   score = null,
@@ -84,10 +86,10 @@ export function PostTasteAssessment({
     setDirect(score)
   }
 
-  const stateRef = useRef({ scores, endingApplicable, activeEdition })
+  const stateRef = useRef({ scores, endingApplicable, released, activeEdition })
   useEffect(() => {
-    stateRef.current = { scores, endingApplicable, activeEdition }
-  }, [scores, endingApplicable, activeEdition])
+    stateRef.current = { scores, endingApplicable, released, activeEdition }
+  }, [scores, endingApplicable, released, activeEdition])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const scheduleSave = () => {
@@ -96,9 +98,10 @@ export function PostTasteAssessment({
     timer.current = setTimeout(() => {
       const s = stateRef.current
       // O Final já dado continua na releitura; "não se aplica" só sem Final em obra não terminada.
-      const ending = endingKey ? endingForSave(s.endingApplicable, s.scores[endingKey]) : null
+      const applicable = s.endingApplicable && s.released
+      const ending = endingKey ? endingForSave(applicable, s.scores[endingKey]) : null
       const payload = endingKey && ending ? { ...s.scores, [endingKey]: ending.value } : s.scores
-      savePilotTaste(workId, payload, ending ? ending.endingNa : !s.endingApplicable, s.activeEdition)
+      savePilotTaste(workId, payload, ending ? ending.endingNa : !applicable, s.activeEdition)
         .then((r) => setSave(r.ok ? "saved" : "idle"))
         .catch(() => setSave("idle"))
     }, 550)
@@ -109,7 +112,7 @@ export function PostTasteAssessment({
 
   const setStar = (crit: TasteCriterion, stars: number) => {
     // Final novo só em obra terminada; o já dado pode ser trocado.
-    if (crit.allowsNa && !endingEditable(endingApplicable, scores[crit.key])) return
+    if (crit.allowsNa && !endingCanRate(endingAccess({ released, fullyRead: endingApplicable, value: scores[crit.key] }))) return
     const value = starsToPostReadingScore(stars)
     const next = { ...scores, [crit.key]: value }
     setScores(next)
@@ -154,8 +157,10 @@ export function PostTasteAssessment({
 
   const row = (crit: TasteCriterion, goal: boolean) => {
     const val = scores[crit.key]
-    const locked = crit.allowsNa && !endingEditable(endingApplicable, val)
-    if (locked) {
+    const access = crit.allowsNa ? endingAccess({ released, fullyRead: endingApplicable, value: val }) : "editable"
+    // Obra que não terminou de lançar com Final já dado: ele fica na nota, sem troca; só sai por "remover".
+    const readOnly = access === "remove_only"
+    if (access === "locked") {
       return (
         <div
           key={crit.slug}
@@ -169,7 +174,7 @@ export function PostTasteAssessment({
           </div>
           <span className="flex items-center gap-1.5 text-[12px] italic text-muted-foreground/70">
             <Lock className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
-            Avalie ao terminar de ler
+            {endingLockReason(released)}
           </span>
         </div>
       )
@@ -190,8 +195,11 @@ export function PostTasteAssessment({
         </span>
         <div className="min-w-0 flex-1 text-sm font-semibold tracking-tight">
           {crit.name}
-          {crit.allowsNa && !endingApplicable && val != null && (
+          {access === "change_or_remove" && (
             <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">da leitura terminada</span>
+          )}
+          {readOnly && (
+            <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">a obra ainda não terminou de lançar</span>
           )}
         </div>
         <div className="flex items-center gap-0.5">
@@ -200,6 +208,7 @@ export function PostTasteAssessment({
               key={i}
               type="button"
               aria-label={`${crit.name}: ${i} de 5`}
+              disabled={readOnly}
               onClick={(e) => {
                 e.stopPropagation()
                 setStar(crit, i)
@@ -208,11 +217,12 @@ export function PostTasteAssessment({
                 setActive(crit.slug)
                 setHint({ stars: i, text: crit.hints[i - 1] ?? "" })
               }}
-              className="rounded-md p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="rounded-md p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:cursor-default"
             >
               <Star
                 className={cn(
-                  "h-5 w-5 transition-transform hover:scale-110",
+                  "h-5 w-5 transition-transform",
+                  !readOnly && "hover:scale-110",
                   i <= filled
                     ? "fill-rose-500 text-rose-500"
                     : "fill-transparent text-rose-300/60 dark:text-rose-100/15",

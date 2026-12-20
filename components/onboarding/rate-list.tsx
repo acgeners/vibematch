@@ -7,7 +7,7 @@ import { saveQuickScore } from "@/server/actions/quick-score"
 import { RateRow } from "@/components/onboarding/rate-row"
 import { PostTasteAssessment } from "@/components/pilot/post-taste-assessment"
 import type { RateRowBadge } from "@/components/onboarding/rate-row"
-import { isFullyReadPersonalStatus, UNTRACKED_PERSONAL_STATUS } from "@/lib/constants/status-lookups"
+import { isConcludedPublicationStatus, isFullyReadPersonalStatus, UNTRACKED_PERSONAL_STATUS } from "@/lib/constants/status-lookups"
 import { PERSONAL_STATUSES_BY_ID } from "@/lib/constants/criteria"
 import {
   chaptersAfterStatus,
@@ -326,6 +326,7 @@ export function RateList({
               criteria={taste.criteria}
               initialScores={taste.scoresByWork[id] ?? emptyScores(taste.criteria)}
               endingApplicable={isFullyReadPersonalStatus(st.status)}
+              released={isConcludedPublicationStatus(item.work.publicationStatusId)}
               variant="inline"
               score={ctl.quick.get(id) ?? null}
               onTasteChange={(next) => ctl.setTaste(id, next)}

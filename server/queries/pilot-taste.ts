@@ -94,6 +94,8 @@ export interface PilotWork {
   lastReadAt: string | null
   /** Status de leitura (`personal_status_id`); null quando não definido. */
   personalStatusId: number | null
+  /** Status de publicação (`publication_status_id`): o Final só é avaliado em obra "Completed". */
+  publicationStatusId: number | null
 }
 
 /**
@@ -264,7 +266,7 @@ export async function getPilotWorks(): Promise<PilotWork[]> {
     const { data, error } = await sb
       .from("works_owner")
       .select(
-        `id, title, user_score, last_read_at, personal_status_id, canonical_synopsis, ${POST_READING_SCORE_COLUMNS.join(", ")}, work_covers(url,is_primary,position), work_synopses(text,is_primary,position), work_tags(tags(name)), pilot_taste_scores(*)`,
+        `id, title, user_score, last_read_at, personal_status_id, publication_status_id, canonical_synopsis, ${POST_READING_SCORE_COLUMNS.join(", ")}, work_covers(url,is_primary,position), work_synopses(text,is_primary,position), work_tags(tags(name)), pilot_taste_scores(*)`,
       )
       .not("user_score", "is", null)
       .eq("is_archived", false)
@@ -310,6 +312,7 @@ export async function getPilotWorks(): Promise<PilotWork[]> {
       endingNa: Boolean(pts?.ending_na),
       lastReadAt: (w.last_read_at as string | null) ?? null,
       personalStatusId: (w.personal_status_id as number | null) ?? null,
+      publicationStatusId: (w.publication_status_id as number | null) ?? null,
     }
   })
 
