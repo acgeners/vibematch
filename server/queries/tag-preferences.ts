@@ -2,6 +2,7 @@ import "server-only"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getCurrentUserId } from "@/server/queries/current-user"
 import { getAllTags, getAllTagsUncached } from "@/server/queries/tags"
+import { tagGroupKeyFromId } from "@/lib/constants/tag-groups-utils"
 
 export type TagStance = "love" | "avoid"
 export type TagPrefLevel = "tag" | "subgroup" | "group"
@@ -19,8 +20,9 @@ export interface TagPreferenceRow {
 /**
  * Declaração já EXPANDIDA e RESOLVIDA por tag (a forma que o pipeline consome).
  * Uma stance/weight efetivos por tag, depois de aplicar a precedência
- * tag > subgrupo > grupo. `group` é o tag_group_id (mesma representação que as
- * tags das obras carregam no recalc), pra casar com loved/avoided do perfil.
+ * tag > subgrupo > grupo. `group` é o slug normalizado do grupo (`tagGroupKeyFromId`), a MESMA
+ * forma que as tags das obras carregam no recalc: a sobreposição da Nota Prevista casa grupo::nome.
+ * Até 20/12/2026 aqui ia o tag_group_id cru (UUID), e a declarada nunca casava com a obra.
  */
 export interface DeclaredTagPref {
   slug: string
@@ -119,7 +121,7 @@ export async function getDeclaredTagPreferences(
   const effective = new Map<string, DeclaredTagPref>()
   const PRECEDENCE: TagPrefLevel[] = ["group", "subgroup", "tag"]
   const set = (t: (typeof tags)[number], stance: TagStance, weight: number, source: TagPrefLevel) => {
-    effective.set(t.slug, { slug: t.slug, name: t.name, group: t.tag_group_id, stance, weight, source })
+    effective.set(t.slug, { slug: t.slug, name: t.name, group: tagGroupKeyFromId(t.tag_group_id), stance, weight, source })
   }
 
   for (const level of PRECEDENCE) {

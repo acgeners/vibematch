@@ -82,7 +82,7 @@ import { loadArtLabels } from "@/server/queries/pilot-taste"
 import { computeArtForCatalog } from "@/lib/art/model"
 import { parseArtSignal } from "@/lib/art/signal"
 import type { TasteProfilePayload } from "@/lib/ai-recommendation/types"
-import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
+import { tagGroupKeyFromId } from "@/lib/constants/tag-groups-utils"
 import { applyTransitionalFantasy, resolveTransitionalFantasy } from "@/lib/calculations/fantasy-scoring-transition"
 import type { FantasyScoringSource } from "@/lib/calculations/fantasy-scoring-transition"
 import {
@@ -367,7 +367,7 @@ export function buildWork(raw: RawWork, biasMap: AttributeBiasMap, edition?: Rec
     .filter((t: { name?: string | null } | null | undefined): t is { name: string; tag_group_id?: string | null } => Boolean(t?.name))
     .map((t: { name: string; tag_group_id?: string | null }) => ({
       name: t.name,
-      group: t.tag_group_id ? TAG_GROUP_ID_TO_NORMALIZED_SLUG[t.tag_group_id] ?? null : null,
+      group: tagGroupKeyFromId(t.tag_group_id),
     }))
 
   // Média simples dos post-reading-scores presentes. Quando nenhum é setado,
