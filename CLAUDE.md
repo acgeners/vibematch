@@ -4985,6 +4985,8 @@ punida por dado faltando. O conserto sem trade-off é COBERTURA de tags, não f�
 Guardado por `tests/unit/ui/alinhamento-materia-prima.test.tsx` (RENDER, com contraprova
 que reprova o texto antigo) e por `estado-da-obra-painel.test.tsx`.
 
+**As tags declaradas entram na Nota Prevista com o grupo na forma das tags da obra: `tagGroupKeyFromId` (`lib/constants/tag-groups-utils.ts`), usado por `buildWork` e por `getDeclaredTagPreferences`.** A sobreposição de tags (`weightedTagOverlap`) casa grupo::nome; até 20/12/2026 a declarada levava o `tag_group_id` cru (UUID), nenhuma casava, e a mescla ainda apagava a versão aprendida da mesma tag. O Alinhamento e a Chance casam só pelo nome e não eram afetados. Teste: `tests/unit/tags/declaradas-casam-com-a-obra.test.ts`.
+
 **Sem as 20 notas, o Alinhamento ocupa o lugar da Nota Prevista nas listas pessoais (o `/ranking` e
 o "Pra você hoje"), e a média externa desempata; sem tags declaradas, a média externa.** Dono:
 `lib/ranking/sort-basis.ts` (`resolveSortBasis` + `effectiveSortLevels`), que o `getRanking`, a home
