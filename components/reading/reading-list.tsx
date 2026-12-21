@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo, useTransition, useEffect, useRef } from "react"
+import { useCallback, useState, useMemo, useTransition, useEffect, useRef } from "react"
 import { useRefresh } from "@/lib/use-refresh"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -285,8 +285,8 @@ function paceInputOf(w: ReadingWork, result: ReadingUpdateResult | undefined): P
 }
 
 /** Grupo da seção "Em andamento". Obra em hiato — oficial ou na prática — mora em "Outras". */
-function classifyReadingState(w: ReadingWork, result: ReadingUpdateResult | undefined): ReadingState {
-  return classifyOngoing(paceInputOf(w, result))
+function classifyReadingState(w: ReadingWork, result: ReadingUpdateResult | undefined, now: Date): ReadingState {
+  return classifyOngoing(paceInputOf(w, result), now)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -335,8 +335,8 @@ const TRIAGE_STATE_CONFIG: Record<TriageState, BandConfig> = {
   },
 }
 
-function classifyTriageState(w: ReadingWork, result: ReadingUpdateResult | undefined): TriageState {
-  return classifyCompleted(paceInputOf(w, result))
+function classifyTriageState(w: ReadingWork, result: ReadingUpdateResult | undefined, now: Date): TriageState {
+  return classifyCompleted(paceInputOf(w, result), now)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -400,9 +400,9 @@ function classifyPauseState(w: ReadingWork): PauseState {
 }
 
 /** "Recém-começou": pouco lido (< 40%) mas aberto nos últimos 30 dias — tag de textura no card. */
-function isRecentlyStarted(w: ReadingWork, result: ReadingUpdateResult | undefined): boolean {
+function isRecentlyStarted(w: ReadingWork, result: ReadingUpdateResult | undefined, now: Date): boolean {
   const pct = progressOf(w, result)
-  return pct != null && pct < BEHIND_PCT && daysSince(w.lastReadAt) < STALE_DAYS
+  return pct != null && pct < BEHIND_PCT && daysSince(w.lastReadAt, now) < STALE_DAYS
 }
 
 /** Agrupa as obras nas bandas de uma taxonomia, na ordem dela (bandas vazias caem fora). */
@@ -453,16 +453,16 @@ function isOngoing(w: ReadingWork): boolean {
  * A data do lançamento pode vir da checagem em voo, então a obra muda de seção na hora em que um
  * capítulo novo aparece. Status ausente ou desconhecido cai em "Outras".
  */
-function sectionOf(w: ReadingWork, result: ReadingUpdateResult | undefined): SectionKey {
-  if (isOngoing(w)) return isPracticalHiatus(paceInputOf(w, result)) ? "others" : "ongoing"
+function sectionOf(w: ReadingWork, result: ReadingUpdateResult | undefined, now: Date): SectionKey {
+  if (isOngoing(w)) return isPracticalHiatus(paceInputOf(w, result), now) ? "others" : "ongoing"
   return isConcludedPublicationStatus(w.publicationStatusId) ? "completed" : "others"
 }
 
 /** A banda da obra na taxonomia da seção dela. */
-function bandOf(w: ReadingWork, result: ReadingUpdateResult | undefined): string {
-  const section = sectionOf(w, result)
-  if (section === "ongoing") return classifyReadingState(w, result)
-  return section === "completed" ? classifyTriageState(w, result) : classifyPauseState(w)
+function bandOf(w: ReadingWork, result: ReadingUpdateResult | undefined, now: Date): string {
+  const section = sectionOf(w, result, now)
+  if (section === "ongoing") return classifyReadingState(w, result, now)
+  return section === "completed" ? classifyTriageState(w, result, now) : classifyPauseState(w)
 }
 
 const bandKey = (section: SectionKey, band: string) => `${section}:${band}`
@@ -577,6 +577,18 @@ export function ReadingList({
   // servidor (nowIso), idêntico nos dois lados.
   const [view, setView] = useState<ReadingView>(defaultView)
   const [monthAnchor, setMonthAnchor] = useState(() => startOfMonth(new Date(nowIso)))
+  // O mesmo "agora" agrupa as obras: com `new Date()` aqui, servidor e navegador podiam pôr a
+  // obra em grupos diferentes, e o grupo dependia do dia em que a página era aberta, não do
+  // relógio que ela recebeu.
+  const now = useMemo(() => new Date(nowIso), [nowIso])
+  const classifyOngoingNow = useCallback(
+    (w: ReadingWork, r: ReadingUpdateResult | undefined) => classifyReadingState(w, r, now),
+    [now],
+  )
+  const classifyCompletedNow = useCallback(
+    (w: ReadingWork, r: ReadingUpdateResult | undefined) => classifyTriageState(w, r, now),
+    [now],
+  )
   const changeView = (next: ReadingView) => {
     setView(next)
     writeReadingViewCookie(next)
@@ -631,9 +643,9 @@ export function ReadingList({
 
   const worksBySection = useMemo(() => {
     const out: Record<SectionKey, ReadingWork[]> = { ongoing: [], completed: [], others: [] }
-    for (const w of displayed) out[sectionOf(w, results[w.id])].push(w)
+    for (const w of displayed) out[sectionOf(w, results[w.id], now)].push(w)
     return out
-  }, [displayed, results])
+  }, [displayed, results, now])
 
   // Default de abertura quando o usuário ainda não interagiu: a primeira seção com obra.
   const defaultOpen = SECTION_ORDER.find((key) => worksBySection[key].length > 0) ?? "ongoing"
@@ -687,7 +699,7 @@ export function ReadingList({
 
   // Chip da faixa de novidades: abre o que precisar e rola até o card.
   const jumpToWork = (work: ReadingWork) =>
-    revealInBand(sectionOf(work, results[work.id]), bandOf(work, results[work.id]), `work-${work.id}`)
+    revealInBand(sectionOf(work, results[work.id], now), bandOf(work, results[work.id], now), `work-${work.id}`)
 
   // Obras com capítulo novo nesta sessão (pós "Verificar atualizações"), pra faixa do topo. Só as
   // que estão na tela: o clique da faixa rola até o card, e obra filtrada não tem card. O toast da
@@ -846,6 +858,7 @@ export function ReadingList({
   // O que as três seções recebem igual.
   const sectionProps = {
     results,
+    now,
     filters,
     collapsedBands,
     onToggleSection: toggleSection,
@@ -1139,18 +1152,18 @@ export function ReadingList({
           <BandedSection
             sectionKey="ongoing"
             works={worksBySection.ongoing}
-            classify={classifyReadingState}
+            classify={classifyOngoingNow}
             order={READING_STATE_ORDER}
             config={READING_STATE_CONFIG}
             label={`Seu ritmo nas ${worksBySection.ongoing.length} em andamento`}
-            showActions={(w) => daysSince(recencyDate(w)) >= STALLED_DAYS}
+            showActions={(w) => daysSince(recencyDate(w), now) >= STALLED_DAYS}
             open={isOpen("ongoing")}
             {...sectionProps}
           />
           <BandedSection
             sectionKey="completed"
             works={worksBySection.completed}
-            classify={classifyTriageState}
+            classify={classifyCompletedNow}
             order={TRIAGE_STATE_ORDER}
             config={TRIAGE_STATE_CONFIG}
             label={`Sua triagem nas ${worksBySection.completed.length} concluídas`}
@@ -1165,7 +1178,7 @@ export function ReadingList({
             order={PAUSE_STATE_ORDER}
             config={PAUSE_STATE_CONFIG}
             label={`O que houve com as ${worksBySection.others.length} outras`}
-            showActions={(w) => daysSince(recencyDate(w)) >= STALLED_DAYS}
+            showActions={(w) => daysSince(recencyDate(w), now) >= STALLED_DAYS}
             open={isOpen("others")}
             {...sectionProps}
           />
@@ -1249,6 +1262,7 @@ function BandedSection<S extends string>({
   sectionKey,
   works,
   results,
+  now,
   classify,
   order,
   config,
@@ -1266,6 +1280,8 @@ function BandedSection<S extends string>({
   sectionKey: SectionKey
   works: ReadingWork[]
   results: Record<string, ReadingUpdateResult>
+  /** O "agora" da página (`nowIso`), o mesmo que agrupou as obras. */
+  now: Date
   classify: (w: ReadingWork, r: ReadingUpdateResult | undefined) => S
   order: readonly S[]
   config: Record<S, BandConfig>
@@ -1296,6 +1312,7 @@ function BandedSection<S extends string>({
       <BandedGrid
         works={works}
         results={results}
+        now={now}
         sectionKey={sectionKey}
         classify={classify}
         order={order}
@@ -1389,6 +1406,7 @@ function SectionSummary<S extends string>({
 function BandedGrid<S extends string>({
   works,
   results,
+  now,
   sectionKey,
   classify,
   order,
@@ -1402,6 +1420,7 @@ function BandedGrid<S extends string>({
 }: {
   works: ReadingWork[]
   results: Record<string, ReadingUpdateResult>
+  now: Date
   sectionKey: SectionKey
   classify: (w: ReadingWork, r: ReadingUpdateResult | undefined) => S
   order: readonly S[]
@@ -1460,6 +1479,7 @@ function BandedGrid<S extends string>({
                   key={work.id}
                   work={work}
                   result={results[work.id]}
+                  now={now}
                   cfg={cfg}
                   showActions={showActions?.(work, state)}
                   canArchive={canArchive}
@@ -1479,6 +1499,7 @@ function BandedGrid<S extends string>({
 function ReadingCard({
   work,
   result,
+  now,
   cfg,
   showActions,
   canArchive = false,
@@ -1487,6 +1508,7 @@ function ReadingCard({
 }: {
   work: ReadingWork
   result: ReadingUpdateResult | undefined
+  now: Date
   cfg: BandConfig
   showActions?: boolean
   /** Só a curadoria arquiva (tira a obra do catálogo de todos) — ver `ReadingList`. */
@@ -1596,7 +1618,7 @@ function ReadingCard({
   // Próxima previsão + realce quando já venceu (item 3): a data já exibida vira "· já passou".
   const predictedIso = result?.nextPredictedAt ?? work.nextChapterPredictedAt
   const predictedOverdue =
-    predictedIso != null && differenceInCalendarDays(new Date(), new Date(predictedIso)) > 0
+    predictedIso != null && differenceInCalendarDays(now, new Date(predictedIso)) > 0
   const predicted = formatPredictedDate(predictedIso)
   const predictedShort = predictedIso
     ? new Date(predictedIso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
@@ -1733,7 +1755,7 @@ function ReadingCard({
               <span className="flex items-center gap-1.5 text-muted-foreground/70">
                 <BookOpenCheck className="size-4 shrink-0" /> Última leitura:{" "}
                 {formatRelativeDate(work.lastReadAt)}
-                {isRecentlyStarted(work, result) && (
+                {isRecentlyStarted(work, result, now) && (
                   <span className="font-medium text-rose-600 dark:text-rose-400">
                     · recém-começou
                   </span>
