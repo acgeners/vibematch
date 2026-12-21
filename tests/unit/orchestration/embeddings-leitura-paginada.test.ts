@@ -36,13 +36,22 @@ describe("refresh de embeddings lê em páginas", () => {
 
   it("as duas tabelas são lidas com paginação", () => {
     for (const tabela of ["works", "work_embeddings"]) {
-      const trecho = CODIGO.slice(CODIGO.indexOf(`.from("${tabela}")`))
+      // Toda leitura do CATÁLOGO da tabela: a cadeia faz `.select(` (a gravação em
+      // `work_embeddings` também começa com `.from(...)`) e não é escopada pela chave de UMA obra
+      // (`.eq("id"|"work_id", workId)`, o caminho de `refreshEmbeddingForWork`, que lê 1 linha).
+      const leituras = [...CODIGO.matchAll(new RegExp(`\\.from\\("${tabela}"\\)`, "g"))]
+        .map((m) => CODIGO.slice(m.index!, m.index! + 400))
+        .filter((trecho) => /^\.from\("[^"]+"\)\s*\.select\(/.test(trecho))
+        .filter((trecho) => !/^\.from\("[^"]+"\)\s*\.select\([^)]*\)\s*\.eq\("(?:id|work_id)",\s*workId\)/.test(trecho))
+      expect(leituras.length, `nenhuma leitura de ${tabela} encontrada — o teste deixaria de olhar`).toBeGreaterThan(0)
       // Desde o G-ORD o `.range()` é aplicado pelo `fetchAllRows`, e o chamador declara a
       // ordem total em `orderBy` — é esse o sinal de que a leitura pagina.
-      expect(
-        trecho.slice(0, 400),
-        `a leitura de ${tabela} precisa passar pelo paginador com \`orderBy\` — sem ele o PostgREST corta em 1000 sem avisar`,
-      ).toContain("orderBy:")
+      for (const trecho of leituras) {
+        expect(
+          trecho,
+          `a leitura de ${tabela} precisa passar pelo paginador com \`orderBy\` — sem ele o PostgREST corta em 1000 sem avisar`,
+        ).toContain("orderBy:")
+      }
     }
   })
 

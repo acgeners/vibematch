@@ -2936,6 +2936,9 @@ escala 0 = acaso; faixas de cor e limiares de semelhança têm de ser medidos ne
 **O título não entra no texto do embedding** (`lib/ml/embedding-input.ts`): puxava vizinhas pelo
 nome. Mudar o texto exige trocar `HASH_VERSION` e re-embedar o catálogo ("Atualizar embeddings",
 ~US$0,02). Guardado por `semelhanca-centralizada.test.ts` e `embedding-sem-titulo.test.ts`.
+**Vetor se grava em `work_embeddings` em lotes pequenos (`WRITE_BATCH_SIZE` em `server/embeddings/refresh.ts`),
+repetindo só o tempo esgotado e sem chamar a OpenAI de novo:** o PostgREST corta cada comando em 8 s, e
+encaixar vetor no índice HNSW pesa na CPU do banco gratuito (24 vetores num comando só estouraram em 12/2026).
 **Na aba Recomendações a similaridade aparece em 5 grupos ("Muito parecida" a "Pouco em comum"),
 nunca como % cru:** nessa escala o par mais parecido do catálogo dá ~66%, e "36%" lê como fraco
 sendo uma vizinha normal. O % fica só no tooltip. Dono dos cortes, cores e faixas:
