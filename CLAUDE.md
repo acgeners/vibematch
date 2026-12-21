@@ -5636,6 +5636,7 @@ sempre toca. A Visão geral (`/curation`) troca só o texto do cartão. Guardado
 - Works with all 9 criteria set get `ai_eval_status = "done"` and skip the Avaliar queue
 - **Reviews de obra recém-criada (uma ou lote), sempre nesta ordem: recorte da avaliação sem pago → hid da Comix → busca completa → resumo/digest uma vez → tags.** Dono: `acquireReviewsForNewWork` (`server/works/new-work-reviews.ts`). Gerar o pago sobre o recorte do "Buscar dados" deixa a Comix e o resto do pool fora do resumo, do digest e das tags.
 - `review_pending` is no longer produced (migration 231 rewrites it to `done`)
+- **Obra nova que divide nome com outra: dono `lib/titles/name-collisions.ts`** (`findNameCollisions`, `planSeparateWork`), lido pelo `createWork`, pela tela de duplicata da hora de salvar e pelo "Criar como obra separada" (via `describeNameCollisions`). Separar só tira da obra nova os títulos ALTERNATIVOS em comum; nome em comum que é título ou título original de qualquer lado bloqueia. O aviso do "Buscar dados" segue outra régua, a do SQL `find_works_matching_titles` (`exactSharedNames`): ele explica por que a obra apareceu, não o que o `createWork` barra.
 
 Post-processing applied to every evaluation (in `service.ts`):
 - ⚠️ O piso/teto por TAG saiu do código e virou **dado** em `tags.adult_score_tier` (migration

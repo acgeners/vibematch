@@ -28,6 +28,8 @@ import { coverCandidates, pickPrimaryCover } from "@/lib/work-derived"
 import { isBlockedCoverUrl } from "@/lib/external/blocked-covers"
 import { ensureAdmin, ensureSignedIn, ensurePermission } from "@/server/queries/current-user"
 import { withinRateLimit } from "@/lib/rate-limit"
+import { exactSharedNames } from "@/lib/titles/name-collisions"
+import type { SharedName } from "@/lib/titles/name-collisions"
 import { countUsefulReviews, hasEnoughReviewsForEval } from "@/lib/ai-evaluation/eval-evidence"
 
 // Tetos da busca externa por usuário. Generosos para uso humano — cadastrar uma obra são poucas
@@ -141,6 +143,8 @@ export interface ExistingWorkMatch {
   alternativeTitles: string[]
   matchType: "exact_title" | "original_title" | "exact_alt" | "fuzzy"
   similarity: number
+  /** Os nomes iguais que fizeram a obra aparecer (vazio no `fuzzy`, que casa por semelhança). */
+  sharedNames: SharedName[]
 }
 
 /**
@@ -189,6 +193,21 @@ export async function checkExistingWorkInDb(input: {
     alternativeTitles: row.alternative_titles ?? [],
     matchType: row.match_type,
     similarity: row.similarity,
+    sharedNames:
+      row.match_type === "fuzzy"
+        ? []
+        : exactSharedNames(
+            {
+              title: input.title,
+              originalTitle: input.originalTitle,
+              alternativeTitles: input.alternativeTitles,
+            },
+            {
+              title: row.title,
+              originalTitle: row.original_title,
+              alternativeTitles: row.alternative_titles,
+            },
+          ),
   }))
 }
 

@@ -18,8 +18,10 @@ import { ExternalSearch } from "@/components/titles/external-search"
 import { CoversManager } from "@/components/titles/covers-manager"
 import type { ExternalWorkData } from "@/lib/external/types"
 import type { ExistingWorkMatch } from "@/server/actions/external"
-import { createWork, createWorksBatch, findDuplicateWorkById, findDuplicateWorkByTitle, updateWork } from "@/server/actions/works"
+import { createWork, createWorksBatch, describeNameCollisions, findDuplicateWorkById, findDuplicateWorkByTitle, updateWork } from "@/server/actions/works"
 import type { DuplicateWorkForForm } from "@/server/actions/works"
+import type { NameCollision, SeparateWorkPlan } from "@/lib/titles/name-collisions"
+import { NameCollisionNotice, separateWorkLabel } from "@/components/titles/name-collision-notice"
 import { previewCanonicalSynopsis } from "@/server/actions/synopsis"
 import { GENRE_NAMES, TAG_GROUPS_CATALOG } from "@/lib/constants/tags"
 import { checkExistingWorkInDb, evaluateCandidateForCreate, listGenreCatalog } from "@/server/actions/external"
@@ -386,7 +388,18 @@ type DuplicateResolutionState = {
   existing: DuplicateWorkForForm
   incoming: WorkFormValues
   choices: Partial<Record<DuplicateFieldName, DuplicateChoice>>
+  /**
+   * Só quando a tela abriu porque o CADASTRO foi barrado (não no "Atualizar esta obra", que já é
+   * escolha de atualizar): quais nomes a obra nova divide com outra, e — quando o nome em comum é
+   * só alternativo — a lista de alternativos com que ela pode ser criada separada.
+   */
+  collisions?: NameCollision[]
+  separate?: SeparateWorkPlan | null
+  /** As opções do salvamento que foi interrompido, para o "Criar como obra separada" retomá-lo igual. */
+  submitOpts?: CreateSubmitOpts
 }
+
+type CreateSubmitOpts = { skipAiEnrichment?: boolean; skipDuplicateCheck?: boolean }
 
 const BATCH_DRAFTS_STORAGE_KEY = "animedb:new-title-batch-drafts"
 
@@ -401,8 +414,10 @@ function describeBatchDuplicate(matches: ExistingWorkMatch[]): string {
   const [first] = matches
   if (!first) return ""
   const how = MATCH_TYPE_LABEL[first.matchType] ?? "título parecido"
+  const shared = first.sharedNames?.[0]
+  const which = shared ? ` ("${shared.name}")` : ""
   const extra = matches.length > 1 ? ` (e mais ${matches.length - 1})` : ""
-  return `Já existe "${first.title}" no catálogo — casou por ${how}${extra}. Adicionar ao lote mesmo assim?`
+  return `Já existe "${first.title}" no catálogo — casou por ${how}${which}${extra}. Adicionar ao lote mesmo assim?`
 }
 
 function readBatchDrafts(): BatchDraft[] {
@@ -1025,13 +1040,26 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
 
   const checkDuplicateBeforeCreate = async (
     values: WorkFormValues,
-    mode: DuplicateResolutionMode
+    mode: DuplicateResolutionMode,
+    submitOpts?: CreateSubmitOpts,
   ) => {
     if (workId) return false
-    const duplicate = await findDuplicateWorkByTitle(
-      values.title,
-      [values.original_title ?? "", ...(values.alternative_titles ?? [])].filter(Boolean)
-    )
+    // O nome em comum sai da MESMA régua do `createWork`; sem ela a tela não teria como dizer qual
+    // nome barrou nem oferecer o cadastro separado. Se ela falhar, a tela abre como antes.
+    const [byTitle, report] = await Promise.all([
+      findDuplicateWorkByTitle(
+        values.title,
+        [values.original_title ?? "", ...(values.alternative_titles ?? [])].filter(Boolean)
+      ),
+      describeNameCollisions({
+        title: values.title,
+        original_title: values.original_title ?? null,
+        alternative_titles: values.alternative_titles ?? [],
+      }).catch(() => null),
+    ])
+    const collisions = report?.ok ? report.collisions : []
+    const duplicate =
+      byTitle ?? (collisions[0] ? await findDuplicateWorkById(collisions[0].workId) : null)
     if (!duplicate) return false
 
     setTopFeedback(null)
@@ -1040,8 +1068,34 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
       existing: duplicate,
       incoming: values,
       choices: buildDuplicateChoices(duplicate.values, values),
+      collisions,
+      separate: report?.ok ? report.separate : null,
+      submitOpts,
     })
     return true
+  }
+
+  // "Criar como obra separada": a obra nova sai sem os títulos alternativos que já são de outra
+  // obra (o plano vem do servidor, pela régua do `createWork`). A obra existente não é tocada.
+  const handleCreateSeparate = async () => {
+    const resolution = duplicateResolution
+    if (!resolution?.separate) return
+    const { alternativeTitles, removed } = resolution.separate
+    const values: WorkFormValues = { ...resolution.incoming, alternative_titles: alternativeTitles }
+    setValue("alternative_titles", alternativeTitles, { shouldDirty: true })
+    setDuplicateResolution(null)
+    const names = removed.map((item) => `"${item.name}"`).join(", ")
+    toast.info(
+      removed.length === 1
+        ? `Sem o título alternativo ${names}, que já é de outra obra.`
+        : `Sem os títulos alternativos ${names}, que já são de outras obras.`,
+    )
+    if (resolution.mode === "addMore") {
+      await executeAddMoreSubmit(values, { skipDuplicateCheck: true })
+      return
+    }
+    // Se o servidor ainda recusar (alguém mudou o catálogo nesse meio-tempo), a tela volta.
+    await executeCreateSubmit(values, { ...resolution.submitOpts, skipDuplicateCheck: true })
   }
 
   const handleDuplicateChoiceChange = (field: DuplicateFieldName, choice: DuplicateChoice) => {
@@ -1301,12 +1355,13 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
 
   const executeCreateSubmit = async (
     values: WorkFormValues,
-    submitOpts?: { skipAiEnrichment?: boolean },
+    submitOpts?: CreateSubmitOpts,
   ) => {
     scrollToTop()
-    const shouldCheckDuplicate = !workId && Object.keys(values.external_ids ?? {}).length === 0
+    const shouldCheckDuplicate =
+      !workId && !submitOpts?.skipDuplicateCheck && Object.keys(values.external_ids ?? {}).length === 0
     setTopFeedback(workId ? "Atualizando obra..." : shouldCheckDuplicate ? "Verificando duplicidade..." : "Criando obra...")
-    if (shouldCheckDuplicate && await checkDuplicateBeforeCreate(values, "create")) return
+    if (shouldCheckDuplicate && await checkDuplicateBeforeCreate(values, "create", submitOpts)) return
 
     setTopFeedback(workId ? "Atualizando obra..." : "Criando obra...")
     const result = workId
@@ -1321,7 +1376,7 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
       const duplicateError = Object.values(result.error as Record<string, string[]>)
         .flat()
         .some((message) => message?.toLowerCase().includes("já existe"))
-      if (!workId && duplicateError && await checkDuplicateBeforeCreate(values, "create")) {
+      if (!workId && duplicateError && await checkDuplicateBeforeCreate(values, "create", submitOpts)) {
         return
       }
       toast.error(firstError ?? "Erro ao salvar obra")
@@ -1941,6 +1996,12 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
                 Ao confirmar, a obra existente será atualizada com os campos escolhidos.
               </div>
 
+              <NameCollisionNotice
+                collisions={duplicateResolution.collisions ?? []}
+                separate={duplicateResolution.separate ?? null}
+                mode={duplicateResolution.mode}
+              />
+
               <div className="space-y-3">
                 {getDifferentDuplicateFields(duplicateResolution.existing.values, duplicateResolution.incoming).map((field) => {
                   const selected = duplicateResolution.choices[field.name] ?? "existing"
@@ -2001,6 +2062,11 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
             <Button type="button" variant="outline" onClick={() => setDuplicateResolution(null)}>
               Cancelar
             </Button>
+            {duplicateResolution?.separate && (
+              <Button type="button" variant="secondary" onClick={handleCreateSeparate}>
+                {separateWorkLabel(duplicateResolution.mode)}
+              </Button>
+            )}
             <Button type="button" onClick={handleResolveDuplicate}>
               Atualizar obra existente
             </Button>
