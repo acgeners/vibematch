@@ -107,6 +107,14 @@ export function classifyEmbeddingError(err: unknown): Omit<EmbeddingFailure, "wo
 }
 
 /**
+ * O banco cortou o comando por tempo (`statement_timeout`, SQLSTATE 57014). O Supabase devolve o
+ * código pelo PostgREST; a mensagem é a rede para quando ele não vem.
+ */
+export function isStatementTimeout(error: { code?: string | null; message?: string | null }): boolean {
+  return error.code === "57014" || /statement timeout/i.test(error.message ?? "")
+}
+
+/**
  * Motivo que vale pra CONTA inteira: a próxima obra vai falhar igual. Quem itera em
  * lotes para aqui em vez de bater na API de novo pra receber a mesma recusa.
  */
@@ -133,7 +141,9 @@ export function describeEmbeddingFailure(f: Pick<EmbeddingFailure, "kind" | "det
     case "rede":
       return "não foi possível falar com a OpenAI (rede) — tente de novo"
     case "gravacao":
-      return `a gravação no banco falhou: ${f.detail}`
+      return isStatementTimeout({ message: f.detail })
+        ? "o banco demorou demais para gravar, mesmo tentando de novo (ele estava lento) — tente outra vez em alguns minutos"
+        : `a gravação no banco falhou: ${f.detail}`
     case "codigo_nao_canonico":
       // O texto da guarda já diz o motivo e a saída; nada foi cobrado.
       return f.detail

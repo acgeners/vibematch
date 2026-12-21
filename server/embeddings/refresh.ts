@@ -20,6 +20,7 @@ import {
 import {
   classifyEmbeddingError,
   isAccountWideFailure,
+  isStatementTimeout,
 } from "@/lib/ml/embedding-failure"
 import type { EmbeddingFailure, EmbeddingFailureKind } from "@/lib/ml/embedding-failure"
 import { pickPrimarySynopsis } from "@/lib/work-derived"
@@ -34,6 +35,52 @@ import { fetchAllRows } from "@/lib/supabase/paginate"
  * problemas de naturezas opostas — ver `loadEmbeddingCandidates`.
  */
 const PAGE_SIZE = 200
+
+/**
+ * Linhas por comando de GRAVAÇÃO em `work_embeddings` (a chamada à OpenAI segue em lotes de
+ * `MAX_BATCH_SIZE`).
+ *
+ * 🔴 O Supabase corta todo comando que chega pela API em 8 s (`statement_timeout` do papel
+ * `authenticator`), e cada vetor gravado é encaixado no índice HNSW, conta pesada de CPU. A CPU do
+ * banco gratuito oscila muito: em 21/12/2026 a MESMA busca no índice, toda em cache, levou de 9 ms
+ * a 694 ms. Nesse dia 24 vetores num comando só estouraram o limite e nenhum foi gravado.
+ */
+export const WRITE_BATCH_SIZE = 5
+
+/** Esperas antes de repetir uma gravação que passou do tempo (3 tentativas no total). */
+const WRITE_RETRY_DELAYS_MS = [1_000, 3_000]
+
+type UpsertRow = {
+  work_id: string
+  embedding: string
+  model_name: string
+  input_hash: string
+  updated_at: string
+}
+
+/**
+ * Grava um lote pequeno. Só o tempo esgotado é repetido: é a falha que passa sozinha quando a CPU
+ * do banco alivia. Repetir aqui não chama a OpenAI de novo — o vetor já está pago.
+ * Exceção lançada (queda de conexão) volta como erro, para não ser confundida com falha da OpenAI.
+ */
+async function upsertWithRetry(
+  supabase: ReturnType<typeof createAdminClient>,
+  rows: UpsertRow[],
+): Promise<{ message: string } | null> {
+  for (let attempt = 0; ; attempt++) {
+    let error: { message: string; code?: string } | null
+    try {
+      ;({ error } = await supabase.from("work_embeddings").upsert(rows, { onConflict: "work_id" }))
+    } catch (err) {
+      error = { message: err instanceof Error ? err.message : String(err) }
+    }
+    if (!error) return null
+    const delay = WRITE_RETRY_DELAYS_MS[attempt]
+    if (delay === undefined || !isStatementTimeout(error)) return error
+    console.warn(`[embeddings] gravação de ${rows.length} obras passou do tempo; nova tentativa em ${delay} ms`)
+    await new Promise((resolve) => setTimeout(resolve, delay))
+  }
+}
 
 export interface RefreshEmbeddingsResult {
   totalWorks: number
@@ -323,7 +370,7 @@ async function embedAndUpsert(
       const { vectors, tokensUsed } = await embedTexts(chunk.map((c) => c.text))
       totalTokens += tokensUsed
 
-      const rows = chunk.map((c, idx) => ({
+      const rows: UpsertRow[] = chunk.map((c, idx) => ({
         work_id: c.workId,
         embedding: JSON.stringify(vectors[idx]),
         model_name: EMBEDDING_MODEL,
@@ -331,15 +378,17 @@ async function embedAndUpsert(
         updated_at: new Date().toISOString(),
       }))
 
-      const { error: upsertErr } = await supabase
-        .from("work_embeddings")
-        .upsert(rows, { onConflict: "work_id" })
-
-      if (upsertErr) {
-        console.error(`[embeddings] upsert falhou no chunk ${i}: ${upsertErr.message}`)
-        registrar("gravacao", upsertErr.message, chunk.length)
-      } else {
-        refreshed += chunk.length
+      // Gravação em lotes pequenos: um lote que falhar perde só as obras dele, e o resto do
+      // que a OpenAI já devolveu (e cobrou) é gravado.
+      for (let j = 0; j < rows.length; j += WRITE_BATCH_SIZE) {
+        const part = rows.slice(j, j + WRITE_BATCH_SIZE)
+        const upsertErr = await upsertWithRetry(supabase, part)
+        if (upsertErr) {
+          console.error(`[embeddings] gravação falhou (chunk ${i}, obras ${j}–${j + part.length - 1}): ${upsertErr.message}`)
+          registrar("gravacao", upsertErr.message, part.length)
+        } else {
+          refreshed += part.length
+        }
       }
     } catch (err) {
       const { kind, detail } = classifyEmbeddingError(err)
