@@ -34,6 +34,8 @@ import { scheduleUserRecalc } from "@/server/recalc/user-recalc-schedule"
 import { markWorkAlignmentStale } from "@/server/queries/alignment"
 import { duplicateKeys, foldTitle, isWeakDuplicateAlias } from "@/lib/title-match"
 import { normalizeAlternativeTitles } from "@/lib/titles/alternative-titles"
+import { NAME_ROLE_LABEL, findNameCollisions, planSeparateWork } from "@/lib/titles/name-collisions"
+import type { NameCollision, SeparateWorkPlan } from "@/lib/titles/name-collisions"
 import { fetchAllRows } from "@/lib/supabase/paginate"
 import { startUpdateJob, finishUpdateJob } from "@/lib/background/update-jobs"
 import { fetchExternalData } from "./external"
@@ -271,6 +273,23 @@ function getSavedComparableNames(work: any) {
 function findMatchingWorkName(work: any, incomingNames: Set<string>) {
   const savedNames = getSavedComparableNames(work)
   return savedNames.find((name) => incomingNames.has(name)) ?? null
+}
+
+/**
+ * Os nomes de TODAS as obras, o universo contra o qual o `createWork` confere duplicata (inclui
+ * as arquivadas: o índice único de `lower(title)` também as inclui). Pagina: um corte silencioso
+ * aqui deixaria passar duplicata e criaria obra repetida no catálogo.
+ */
+async function fetchExistingWorkNames(supabase: SupabaseAdminClient, label: string) {
+  return fetchAllRows<{
+    id: string
+    title: string
+    original_title: string | null
+    alternative_titles: string[] | null
+  }>(
+    () => supabase.from("works").select("id, title, original_title, alternative_titles"),
+    { orderBy: ["id"], label },
+  )
 }
 
 /**
@@ -1115,6 +1134,44 @@ export async function findDuplicateWorkById(id: string): Promise<DuplicateWorkFo
 }
 
 /**
+ * Por que o cadastro foi barrado (quais nomes a obra nova divide com outra) e, se der, como
+ * criá-la SEPARADA: o botão "Criar como obra separada" da tela de duplicata usa a lista de
+ * alternativos que volta daqui. Só lê. Mesma régua (`lib/titles/name-collisions.ts`) e mesmo
+ * universo do `createWork` — senão o botão prometeria um cadastro que o servidor recusa.
+ */
+export async function describeNameCollisions(values: {
+  title: string
+  original_title?: string | null
+  alternative_titles?: string[] | null
+}): Promise<
+  | { ok: true; collisions: NameCollision[]; separate: SeparateWorkPlan | null }
+  | { ok: false; error: string }
+> {
+  const session = await ensureSignedIn()
+  if (!session.ok) return { ok: false, error: session.error }
+  const perm = await ensurePermission("own_state")
+  if (!perm.ok) return { ok: false, error: perm.error }
+
+  // Endpoint público: o argumento chega como o cliente quiser.
+  const incoming = {
+    title: typeof values?.title === "string" ? values.title : "",
+    original_title: typeof values?.original_title === "string" ? values.original_title : "",
+    alternative_titles: Array.isArray(values?.alternative_titles)
+      ? values.alternative_titles.filter((name): name is string => typeof name === "string")
+      : [],
+  }
+  if (!incoming.title.trim()) return { ok: true, collisions: [], separate: null }
+
+  const existingWorks = await fetchExistingWorkNames(createAdminClient(), "describeNameCollisions")
+  const collisions = findNameCollisions(incoming, existingWorks)
+  return {
+    ok: true,
+    collisions,
+    separate: collisions.length > 0 ? planSeparateWork(incoming, existingWorks) : null,
+  }
+}
+
+/**
  * Insere a obra completa no banco (works + category_scores + platform_ratings + tags)
  * mas NÃO dispara o recálculo. Usado tanto pelo fluxo normal quanto pelo batch.
  */
@@ -1209,35 +1266,22 @@ async function persistNewWork(
     return { ok: false, error: { genres: [message] } }
   }
 
-  const incomingNames = new Set(getComparableNames(data))
-  // Pagina: um corte silencioso aqui deixaria passar duplicata e criaria obra
-  // repetida no catálogo.
-  const existingWorks = await fetchAllRows<{
-    id: string
-    title: string
-    original_title: string | null
-    alternative_titles: string[] | null
-  }>(
-    () =>
-      supabase
-        .from("works")
-        .select("id, title, original_title, alternative_titles"),
-    { orderBy: ["id"], label: "createWork:duplicate" },
-  )
+  const existingWorks = await fetchExistingWorkNames(supabase, "createWork:duplicate")
 
-  const duplicate = existingWorks
-    .map((work) => ({ work, matchingName: findMatchingWorkName(work, incomingNames) }))
-    .find((match) => match.matchingName)
+  // A régua mora em `lib/titles/name-collisions.ts`, a mesma que a tela de duplicata e o botão
+  // "Criar como obra separada" leem. O 1º item é o que se acusa.
+  const [collision] = findNameCollisions(data, existingWorks)
+  const duplicateWork = collision ? existingWorks.find((work) => work.id === collision.workId) : undefined
 
-  if (duplicate?.matchingName) {
+  if (collision && duplicateWork) {
     // A obra existente foi reconhecida por um nome que veio do formulário (em
     // geral trazido pela fonte externa). Se ela não guarda esse nome, a busca
     // continuaria sem achá-la — e o usuário voltaria aqui pelo mesmo caminho.
     //
     // Só absorve quando o casamento veio de um nome forte (título/original) —
     // casamento alias-com-alias não prova identidade e não pode reescrever a linha.
-    if (isStrongIdentityMatch(duplicate.matchingName, duplicate.work, data)) {
-      await absorbIncomingAliases(supabase, duplicate.work, [
+    if (isStrongIdentityMatch(collision.key, duplicateWork, data)) {
+      await absorbIncomingAliases(supabase, duplicateWork, [
         data.title,
         data.original_title ?? "",
         ...(data.alternative_titles ?? []),
@@ -1246,8 +1290,9 @@ async function persistNewWork(
     return {
       ok: false,
       error: {
+        // ⚠️ "Já existe" é o que o formulário procura para abrir a tela de duplicata.
         title: [
-          `Já existe uma obra com esse título (${duplicate.matchingName}: ${duplicate.work.title})`,
+          `Já existe uma obra com esse título: "${collision.incomingName}" (${NAME_ROLE_LABEL[collision.incomingRole]}) já é ${NAME_ROLE_LABEL[collision.existingRole]} de "${duplicateWork.title}"`,
         ],
       },
     }

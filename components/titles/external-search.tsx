@@ -34,6 +34,7 @@ import { cn, titleToSlug } from "@/lib/utils"
 import { ScopedTaskStrip, useScopedGuard } from "@/components/tasks/scoped-task"
 import { dedupeSynopsisEntries } from "@/lib/work-derived"
 import { normalizeAlternativeTitles } from "@/lib/titles/alternative-titles"
+import { describeSharedRoles } from "@/lib/titles/name-collisions"
 import { SynopsisPicker } from "@/components/titles/synopsis-picker"
 import type { SynopsisChoice } from "@/components/titles/synopsis-picker"
 import { RequestByNameBanner } from "@/components/titles/curation-request-panel"
@@ -1654,6 +1655,10 @@ export function ExternalSearch({
                 <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
                   Confirme se é a mesma obra antes de continuar — importar duplicado pode bagunçar suas avaliações.
                 </p>
+                <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
+                  Se for outra obra, use &quot;Continuar mesmo assim&quot;. Quando o nome em comum é só título
+                  alternativo, ao salvar dá para criar a obra separada, sem esse nome.
+                </p>
               </div>
               <div className="space-y-2">
                 {duplicates.map((dup) => (
@@ -1671,6 +1676,20 @@ export function ExternalSearch({
                       {dup.alternativeTitles.length > 0 && (
                         <p className="text-xs text-muted-foreground truncate">
                           alt: {dup.alternativeTitles.slice(0, 3).join(" · ")}
+                        </p>
+                      )}
+                      {dup.sharedNames.length > 0 && (
+                        <p className="mt-1 text-xs break-words">
+                          <span className="text-muted-foreground">Nome em comum: </span>
+                          {dup.sharedNames.map((shared, index) => (
+                            <span key={shared.name}>
+                              {index > 0 && <span className="text-muted-foreground"> · </span>}
+                              <span className="font-medium">&ldquo;{shared.name}&rdquo;</span>{" "}
+                              <span className="text-muted-foreground">
+                                ({describeSharedRoles(shared.incomingRole, shared.existingRole, "desta busca", "da obra existente")})
+                              </span>
+                            </span>
+                          ))}
                         </p>
                       )}
                     </div>
