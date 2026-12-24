@@ -96,15 +96,20 @@ export function AlignmentScoreCell({
   workId,
   payload,
   isPaid = true,
-  stale = false,
+  stale,
 }: {
   score: number | null
   justification: string | null
   workId?: string
   payload?: AlignmentPayload | null
   isPaid?: boolean
-  /** True quando o Veredito IA ficou desatualizado (obra editada/re-avaliada). */
-  stale?: boolean
+  /**
+   * True quando o Veredito IA ficou desatualizado (obra editada/re-avaliada) — `alignment_stale`.
+   * 🔴 OBRIGATÓRIO de propósito: com padrão `false`, a tela que esquecia de passar mostrava o
+   * Veredito como em dia, sem erro (foi o `/favorites` até 12/2026). Nas tabelas de obras, use
+   * `WorkAlignmentScoreCell`, que tira a marca da linha de notas.
+   */
+  stale: boolean
 }) {
   if (score == null) {
     if (workId && isPaid) {

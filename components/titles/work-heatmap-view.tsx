@@ -18,7 +18,8 @@ import { WorkTitleLink } from "@/components/titles/work-title-link"
 import { WorkContentChip } from "@/components/ui/work-content-chip"
 import { ResponsiveHeaderLabel, headerFormsFor } from "@/components/titles/responsive-header-label"
 import { FavoriteCell } from "@/components/titles/favorite-cell"
-import { AlignmentCell, AlignmentScoreCell, ChanceCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
+import { AlignmentCell, ChanceCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
+import { WorkAlignmentScoreCell } from "@/components/titles/work-alignment-cell"
 import { CHANCE_DESCRIPTION, CHANCE_LABELS, displayChance } from "@/lib/calculations/forces"
 import { pickCriterionTierByRange } from "@/components/ui/score-badge"
 import type { AttrColorMode, CriterionRange, CriterionTier } from "@/components/ui/score-badge"
@@ -681,13 +682,8 @@ function ScoreCell({
   }
 
   if (col.key === "alignment_score") {
-    return (
-      <AlignmentScoreCell
-        score={score}
-        justification={work.calculated_scores?.alignment_justification ?? null}
-        payload={work.calculated_scores?.alignment_payload ?? null}
-      />
-    )
+    // Sem ação: o mapa de calor não oferece re-rank por célula — o ⟳ de desatualizado fica estático.
+    return <WorkAlignmentScoreCell work={work} />
   }
 
   // Criterion / personal scores get a colored block.
