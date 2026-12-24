@@ -21,18 +21,20 @@ import type { UsageTokens } from "@/lib/ai/pricing"
 // onde "33%" é uma vizinha forte mas leria como pouco parecida; a lista já vem em ordem.
 export const DEEP_DIVE_PROMPT_VERSION = "deep-dive-v8"
 
-// Extended thinking budget tokens — escolhido em discussão com o user.
-// Reduz pra metade na segunda tentativa pra liberar headroom de output
-// se a primeira foi cortada por max_tokens.
-const THINKING_BUDGET_FIRST = 8000
-const THINKING_BUDGET_RETRY = 4000
+// Profundidade do raciocínio por tentativa. O Sonnet 5 (e os outros modelos novos) só aceitam
+// raciocínio ADAPTATIVO — o modelo decide quanto pensar — e a profundidade sai de
+// `output_config.effort`. O orçamento fixo (`thinking: {type: "enabled", budget_tokens}`) é
+// RECUSADO com 400 nesses modelos: foi assim que o Deep Dive ficou quebrado de 05/07/2026
+// (troca para o Sonnet 5) a 23/12/2026, sem nenhuma chamada passar. A 2ª tentativa desce um
+// nível para sobrar teto de resposta se a 1ª foi cortada por max_tokens.
+export const DEEP_DIVE_EFFORT_FIRST = "high" as const
+export const DEEP_DIVE_EFFORT_RETRY = "medium" as const
 
-// max_tokens é o teto TOTAL de output (thinking + resposta visível). A API
-// exige max_tokens > thinking.budget_tokens; reservamos folga acima do budget
-// de thinking pra caber o payload estruturado (alignment_breakdown é grande).
-// É só um teto — não muda custo a menos que o modelo gere mais.
-const MAX_TOKENS_FIRST = 12000 // 8000 thinking + ~4000 output
-const MAX_TOKENS_RETRY = 10000 // 4000 thinking + ~6000 output
+// max_tokens é o teto TOTAL de output (raciocínio + resposta visível). Com raciocínio
+// adaptativo não há orçamento separado, então o teto precisa caber o raciocínio de `high`
+// E o payload estruturado (alignment_breakdown é grande). É só um teto — não muda custo a
+// menos que o modelo gere mais. 16000 é o máximo confortável sem streaming.
+const MAX_TOKENS = 16000
 
 const DEEP_DIVE_TOOL: Anthropic.Messages.Tool = {
   name: "submit_deep_analysis",
@@ -195,10 +197,12 @@ function findToolUse(message: Anthropic.Messages.Message, toolName: string) {
   )
 }
 
-// Extended thinking não expõe thinking_tokens diretamente no usage —
-// é parte do output_tokens. Aproximamos somando os caracteres dos
-// blocks de tipo "thinking" e dividindo por 4 (heurística padrão ≈ 1 token / 4 chars).
-function approximateThinkingTokens(message: Anthropic.Messages.Message): number {
+// O usage não separa os tokens de raciocínio (eles estão dentro de output_tokens). A estimativa
+// soma o texto dos blocos "thinking" ÷ 4. ⚠️ O Sonnet 5 devolve esses blocos VAZIOS por padrão
+// (`display: "omitted"`): o raciocínio acontece e é cobrado, só não volta. Nesse caso não há o
+// que contar e a função devolve `null` (desconhecido), nunca 0 — "0 tokens de raciocínio" seria
+// afirmar que ele não pensou. Com `null` a gaveta simplesmente não mostra o contador.
+function approximateThinkingTokens(message: Anthropic.Messages.Message): number | null {
   let chars = 0
   for (const block of message.content) {
     if ((block as { type?: string }).type === "thinking") {
@@ -206,7 +210,7 @@ function approximateThinkingTokens(message: Anthropic.Messages.Message): number 
       chars += text.length
     }
   }
-  return Math.round(chars / 4)
+  return chars > 0 ? Math.round(chars / 4) : null
 }
 
 export interface DeepDiveResult {
@@ -214,7 +218,7 @@ export interface DeepDiveResult {
   modelName: string
   promptVersion: string
   usage: UsageTokens
-  thinkingTokens: number
+  thinkingTokens: number | null
   apiCallId: string | null
 }
 
@@ -245,23 +249,20 @@ export async function runDeepDive(args: RunDeepDiveArgs): Promise<DeepDiveResult
   let lastError: unknown = null
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const thinkingBudget = attempt === 0 ? THINKING_BUDGET_FIRST : THINKING_BUDGET_RETRY
-    const maxTokens = attempt === 0 ? MAX_TOKENS_FIRST : MAX_TOKENS_RETRY
+    const effort = attempt === 0 ? DEEP_DIVE_EFFORT_FIRST : DEEP_DIVE_EFFORT_RETRY
 
     const { message, apiCallId, usage } = await createLoggedMessage(
       client,
       {
         model: MODEL,
-        // Extended thinking exige temperature=1.0; outros valores são rejeitados.
-        temperature: 1,
-        max_tokens: maxTokens,
-        thinking: { type: "enabled", budget_tokens: thinkingBudget },
+        max_tokens: MAX_TOKENS,
+        thinking: { type: "adaptive" },
+        output_config: { effort },
         system: [
           { type: "text", text: DEEP_DIVE_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
         ],
         tools: [DEEP_DIVE_TOOL],
-        // Extended thinking não aceita tool_choice forçado (a API rejeita com
-        // "Thinking may not be enabled when tool_choice forces tool use").
+        // Com raciocínio ligado, tool_choice forçado é recusado pela API.
         // O prompt já manda "Sempre use a tool submit_deep_analysis", e o
         // bloco `if (!toolUse)` abaixo trata o caso raro do modelo não chamar.
         tool_choice: { type: "auto" },
@@ -282,7 +283,7 @@ export async function runDeepDive(args: RunDeepDiveArgs): Promise<DeepDiveResult
         workId: args.context.work.id,
         attempt,
         metadata: {
-          thinkingBudget,
+          effort,
           hasUserContext: !!args.userContext?.trim(),
           nPreferenceRules: args.preferenceRules?.length ?? 0,
           nSimilarsLoved: args.context.similars.loved.length,
@@ -296,7 +297,7 @@ export async function runDeepDive(args: RunDeepDiveArgs): Promise<DeepDiveResult
     if (!toolUse) {
       lastError = new Error(
         message.stop_reason === "max_tokens"
-          ? "Resposta do Deep Dive cortada por max_tokens (output estruturado não coube — retry com menos thinking)."
+          ? "Resposta do Deep Dive cortada por max_tokens (output estruturado não coube — retry com menos raciocínio)."
           : "Resposta não chamou a tool submit_deep_analysis.",
       )
       continue
