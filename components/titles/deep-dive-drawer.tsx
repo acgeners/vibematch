@@ -308,7 +308,7 @@ function LoadingView({ stepIdx }: { stepIdx: number }) {
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">{LOADING_STEPS[stepIdx]}</p>
         <p className="text-xs text-muted-foreground">
-          Extended thinking habilitado — pode levar 25-45s.
+          Raciocínio profundo habilitado — pode levar cerca de 2 minutos.
         </p>
       </div>
     </div>
