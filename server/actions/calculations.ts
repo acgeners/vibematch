@@ -57,7 +57,7 @@ import {
 } from "@/lib/ai-recommendation/taste-profile-heuristic"
 import { NO_OWN_ASSESSMENT } from "@/lib/ai-recommendation/own-assessment"
 import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
-import { SCORING_CRITERION_SLUGS } from "@/lib/calculations/scoring-features"
+import { missingScoringAttributes } from "@/lib/calculations/scoring-features"
 import {
   adultContentFor,
   asPersistedEditionPrediction,
@@ -1388,7 +1388,7 @@ export function computeRecalc(input: RecalcComputeInput) {
     // obras pro fim via -Infinity). Presença é source-independente (IA/import/manual).
     // 🔴 Sobre o mapa da PREVISÃO: obra mixed sem nota na edição fica sem Nota Prevista — nunca a da
     // outra edição, nunca a misturada.
-    const hasAiAttributes = SCORING_CRITERION_SLUGS.every((slug) => w.predictionCategoryScores[slug] != null)
+    const hasAiAttributes = missingScoringAttributes(w.predictionCategoryScores).length === 0
     if (!hasAiAttributes) {
       w.expectedScore = null
       w.expectedBaseline = null
@@ -1617,7 +1617,7 @@ export function computeRecalc(input: RecalcComputeInput) {
         chancePredictor.isStub || edicaoSemNotaAdulta(w, maps.raw)
           ? null
           : Math.round(chancePredictor.predictScore([buildChanceInput(w, maps.raw)])[0] * 100) / 100
-      const temOsNove = SCORING_CRITERION_SLUGS.every((slug) => maps.raw[slug] != null)
+      const temOsNove = missingScoringAttributes(maps.raw).length === 0
       if (!temOsNove) {
         porEdicao[ed] = {
           expected_score: null,

@@ -6,6 +6,7 @@ import { CRITERION_SLUGS } from "@/types/domain"
 import {
   SCORING_CRITERION_SLUGS,
   NON_SCORING_CRITERION_SLUGS,
+  missingScoringAttributes,
 } from "@/lib/calculations/scoring-features"
 import { VISIBLE_CRITERION_SLUGS, LEGACY_HIDDEN_SLUGS } from "@/lib/criteria/visible"
 import { CRITERIA_INFO, CRITERIA_RUBRICS } from "@/lib/constants/criteria"
@@ -87,8 +88,12 @@ describe("o CÁLCULO fica nos 9, com fantasy no slot do legado", () => {
    */
   it("a guarda de expected_score pede o vetor de 9, não a lista do banco", () => {
     const s = src("server/actions/calculations.ts")
-    // Sobre o mapa da PREVISÃO (fase 2 de mixed) — o vetor de 9 é o mesmo.
-    expect(s).toContain("SCORING_CRITERION_SLUGS.every((slug) => w.predictionCategoryScores[slug] != null)")
+    // Sobre o mapa da PREVISÃO (fase 2 de mixed) — pelo dono do gate, que itera o vetor de 9.
+    expect(s).toContain("missingScoringAttributes(w.predictionCategoryScores).length === 0")
+    // O dono do gate exige EXATAMENTE os 9: obra com os 9 e sem setting_era/angst passa; faltar um reprova.
+    const nove = Object.fromEntries(SCORING_CRITERION_SLUGS.map((slug) => [slug, 5]))
+    expect(missingScoringAttributes(nove)).toEqual([])
+    expect(missingScoringAttributes({ ...nove, romance: undefined })).toEqual(["romance"])
     // ⚠️ `not.toContain` aqui é inútil: a string do vetor de 9 CONTÉM a da lista do banco.
     // A fronteira `(?<!SCORING_)` é o que separa as duas — sem ela o caso passa sempre.
     expect(

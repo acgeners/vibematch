@@ -5902,6 +5902,8 @@ política: `lib/editions/structural-inference.ts`; executor: `server/editions/st
   reconciliação controlada (ensaio por padrão; `--execute --edicao=normal|r18`, de checkout canônico).
   Desligar a constante é o interruptor de emergência.
 
+**A página da obra mostra à curadoria o que impede a Nota Prevista (`ExpectedBlockersPanel`, quando alguma versão está sem nota), e o diagnóstico não tem regra própria:** `lib/calculations/expected-diagnosis.ts` lê o gate dos 9 (`missingScoringAttributes`, o mesmo do recálculo), `predictionForEdition` e o plano da inferência (`planStructuralInference` + `explainSexualNature`). Motivo novo de nota vazia, ou prova nova da natureza sexual, entra nesses donos, nunca só no texto do painel.
+
 ## Classificação etária: Livre a 14 · 16 · 18, e "ocultar 18+" esconde idade E explícito
 
 **A faixa é por versão, em `work_age_rating` (mig 223): linha `obra` (não-mixed) ou `normal` (versão normal da mixed); sem linha = "Sem classificação", nunca uma faixa inventada.** Vem da classificação oficial dos produtos (Naver, Kakao, RIDI, Bomtoon, KMAS, editoras EN) arredondada para cima (15→16, 19→18). Regra de exibição: `ageRatingFor` (`lib/age-rating/age-rating.ts`).

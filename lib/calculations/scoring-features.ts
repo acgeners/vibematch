@@ -63,6 +63,15 @@ export const SCORING_CRITERION_SLUGS = [
 
 export type ScoringCriterionSlug = (typeof SCORING_CRITERION_SLUGS)[number]
 
+/**
+ * Os atributos do cálculo AUSENTES num mapa de notas. Dono do gate da Nota Prevista: sem os 9, o
+ * recálculo grava `expected_score = null` (e a versão de uma mixed fica sem previsão). O diagnóstico da
+ * página da obra (`lib/calculations/expected-diagnosis.ts`) lê o mesmo gate.
+ */
+export function missingScoringAttributes(map: Readonly<Record<string, number | null | undefined>>): ScoringCriterionSlug[] {
+  return SCORING_CRITERION_SLUGS.filter((slug) => map[slug] == null)
+}
+
 /** Os critérios que a IA avalia mas que NÃO entram no cálculo (hoje: setting_era, angst). */
 export const NON_SCORING_CRITERION_SLUGS = CRITERION_SLUGS.filter(
   (slug): slug is Exclude<CriterionSlug, ScoringCriterionSlug> =>
