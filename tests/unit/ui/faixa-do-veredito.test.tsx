@@ -115,6 +115,7 @@ describe("o marcador é um traço, e o slot dele é sempre reservado", () => {
         score={66}
         justification={null}
         payload={confidence == null ? {} : { confidence }}
+        stale={false}
       />,
     )
     const marks = [...container.querySelectorAll("span")].filter((el) =>

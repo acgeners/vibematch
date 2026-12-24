@@ -82,7 +82,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { addWorksToList, countSelectedWorksInFolders, removeWorksFromList } from "@/server/actions/lists"
 import type { ListPickerOption, WorkGroupRef } from "@/server/queries/lists"
 import { GroupCountCell } from "@/components/titles/group-count-cell"
-import { AlignmentCell, AlignmentScoreCell, ArtCell, ChanceCell, DecisionCell, ManualInterestCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
+import { AlignmentCell, ArtCell, ChanceCell, DecisionCell, ManualInterestCell, SynopsisPredictionCell } from "@/components/ranking/ranking-cells"
+import { WorkAlignmentScoreCell } from "@/components/titles/work-alignment-cell"
 import { computeDecisionScore } from "@/lib/calculations/decision"
 import { CHANCE_LABELS } from "@/lib/calculations/forces"
 import type { VerdictScale } from "@/lib/calculations/decision"
@@ -658,6 +659,7 @@ export function WorkTable({
           groupsByWorkId={groupsByWorkId}
           defaultSort={defaultSort}
           sortBasis={sortBasis}
+          isPaid={isPaid}
         />
       )}
 
@@ -1052,8 +1054,14 @@ function WorkListView({
   groupsByWorkId,
   defaultSort = "expected_score:desc",
   sortBasis = "expected",
+  isPaid,
 }: {
   works: WorkWithRelations[]
+  /**
+   * Libera o re-rank por obra na coluna do Veredito ("Rankear" e o ⟳ de desatualizado). Obrigatório:
+   * com padrão, a lista oferecia o botão sem saber se a conta pode pagar.
+   */
+  isPaid: boolean
   /**
    * Prioridade ajustada pelo refino de lista. Quando presente, é ela que a coluna
    * imprime — a lista está ORDENADA por este número, e mostrar a base enquanto se
@@ -1310,14 +1318,7 @@ function WorkListView({
         <span className="text-muted-foreground">—</span>
       )
     },
-    alignment_score: (work) => (
-      <AlignmentScoreCell
-        score={work.calculated_scores?.alignment_score ?? null}
-        justification={work.calculated_scores?.alignment_justification ?? null}
-        workId={work.id}
-        payload={work.calculated_scores?.alignment_payload ?? null}
-      />
-    ),
+    alignment_score: (work) => <WorkAlignmentScoreCell work={work} action={{ isPaid }} />,
     ai_status: (work) => <AiStatusBadge status={work.ai_eval_status} />,
     updated_at: (work) => {
       if (!work.updated_at) return <span className="text-muted-foreground">—</span>
