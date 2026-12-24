@@ -179,18 +179,44 @@ export interface AiEvaluationAdultFacts {
   tagFloor: number | null | undefined
 }
 
+/** Por que a avaliação de IA NÃO confirma a natureza sexual da R18 (`aiEvaluationSexualVerdict`). */
+export type AiEvaluationMiss =
+  /** A obra não tem avaliação concluída (ou ela não foi lida). */
+  | "sem_avaliacao"
+  /** Prompt fora de `AI_EVALUATION_VERSIONS_THAT_CONFIRM`. */
+  | "versao_de_prompt"
+  /** A avaliação não gravou nota de Conteúdo Adulto. */
+  | "sem_nota"
+  /** Nota abaixo da faixa explícita (`EXPLICIT_FLOOR`). */
+  | "abaixo_do_limiar"
+  /** A avaliação não registrou o limite de tag: não dá para saber se o número veio da leitura. */
+  | "sem_registro_do_limite"
+  /** Havia piso de tag na faixa explícita: o número pode ter vindo da tag, não da leitura. */
+  | "piso_de_tag"
+
 /**
  * A avaliação de IA confirma a natureza sexual da R18? Só com prompt da lista, nota na faixa explícita
  * (≥ `EXPLICIT_FLOOR`) e SEM piso de tag na faixa explícita — senão o 9 pode ter vindo de uma tag que a
  * própria IA inferiu (`ai_inferred`), que a política recusa como prova. Com piso abaixo de 9, nota ≥ 9
  * só existe se o modelo a deu. Numa obra mixed a normal é R15 e não mostra cena explícita, então uma
  * leitura de "cena de sexo explícita" das reviews é da R18.
+ *
+ * Dono da regra: `aiEvaluationConfirmsSexual` e a explicação da tela (`explainSexualNature`) leem daqui.
  */
+export function aiEvaluationSexualVerdict(
+  a: AiEvaluationAdultFacts | null | undefined,
+): { counts: true } | { counts: false; why: AiEvaluationMiss } {
+  if (!a) return { counts: false, why: "sem_avaliacao" }
+  if (a.promptVersion == null || !AI_EVALUATION_VERSIONS_THAT_CONFIRM.has(a.promptVersion)) return { counts: false, why: "versao_de_prompt" }
+  if (a.adultContent == null) return { counts: false, why: "sem_nota" }
+  if (a.adultContent < EXPLICIT_FLOOR) return { counts: false, why: "abaixo_do_limiar" }
+  if (a.tagFloor === undefined) return { counts: false, why: "sem_registro_do_limite" }
+  if (a.tagFloor != null && a.tagFloor >= EXPLICIT_FLOOR) return { counts: false, why: "piso_de_tag" }
+  return { counts: true }
+}
+
 export function aiEvaluationConfirmsSexual(a: AiEvaluationAdultFacts | null | undefined): boolean {
-  if (!a || a.promptVersion == null || !AI_EVALUATION_VERSIONS_THAT_CONFIRM.has(a.promptVersion)) return false
-  if (a.adultContent == null || a.adultContent < EXPLICIT_FLOOR) return false
-  if (a.tagFloor === undefined) return false
-  return a.tagFloor == null || a.tagFloor < EXPLICIT_FLOOR
+  return aiEvaluationSexualVerdict(a).counts
 }
 
 export interface SexualSignalInput {
@@ -209,6 +235,84 @@ export interface SexualSignalInput {
   aiEvaluation?: AiEvaluationAdultFacts | null
 }
 
+/** Por que uma tag NÃO confirma a natureza sexual (`tagSexualVerdict`). */
+export type TagSexualMiss =
+  /** A procedência do vínculo não está em `TAG_SOURCES_THAT_CONFIRM` (ex.: inferida pela IA). */
+  | "procedencia"
+  /** Rótulo de idade (`rating-labels`: Adult, Mature, R19…): pode ser por violência. */
+  | "rotulo_de_idade"
+  /** Descritor sem nível de nota nem flag forte (ex.: Whipping, Nudity). */
+  | "sem_nivel_sexual"
+
+/** Uma tag confirma a natureza sexual da versão adulta? Dono da regra das tags. */
+export function tagSexualVerdict(t: StructuralTagFacts): { counts: true; signal: string } | { counts: false; why: TagSexualMiss } {
+  if (t.source === undefined || !TAG_SOURCES_THAT_CONFIRM.has(t.source)) return { counts: false, why: "procedencia" }
+  if (t.tier === "explicit") return { counts: true, signal: `tag de ato explícito: ${t.name}` }
+  if (t.subgroup && SEXUAL_TAG_SUBGROUPS.includes(t.subgroup) && ((t.tier != null && TIERS_COM_PISO.includes(t.tier)) || t.adultIndicatorStrong))
+    return { counts: true, signal: `tag sexual: ${t.name}` }
+  if (SEXUAL_RATING_LABEL_TAGS.includes(t.name)) return { counts: true, signal: `tag sexual: ${t.name}` }
+  return { counts: false, why: t.subgroup === "rating-labels" ? "rotulo_de_idade" : "sem_nivel_sexual" }
+}
+
+/**
+ * Cada prova da natureza sexual da versão adulta, checada contra os fatos da obra — o que a obra tem
+ * e se conta. É a MESMA conta de `sexualNatureSignals` (que deriva daqui), exposta para a tela que
+ * explica por que a inferência não preencheu uma versão (`lib/calculations/expected-diagnosis.ts`).
+ */
+export interface SexualNatureExplanation {
+  /** Os sinais que confirmam — exatamente o que `sexualNatureSignals` devolve. */
+  signals: string[]
+  /** As tags adultas da obra, cada uma com o veredito. */
+  tags: Array<{ name: string; source: string | null | undefined; verdict: ReturnType<typeof tagSexualVerdict> }>
+  /** Os gêneros de `EXPLICIT_GENRES` que a obra tem no MangaUpdates (vazio = nenhum). */
+  muExplicitGenres: string[]
+  /** As classificações da fonte, cada uma dizendo se confirma. */
+  externalRatings: Array<{ rating: string; counts: boolean }>
+  /** A avaliação de IA mais recente e o veredito dela. */
+  aiEvaluation: { facts: AiEvaluationAdultFacts | null; verdict: ReturnType<typeof aiEvaluationSexualVerdict> }
+  /**
+   * A nota atual da versão adulta, quando é de fonte mais forte (só ela pode confirmar). `counts` =
+   * já está na faixa explícita. Null quando não há linha forte.
+   */
+  adultEditionRow: { score: number; source: EditionScoreSource; counts: boolean } | null
+}
+
+export function explainSexualNature(input: SexualSignalInput): SexualNatureExplanation {
+  const signals: string[] = []
+  const generos = input.muGenres.map((g) => g.trim().toLowerCase())
+  const muExplicitGenres = EXPLICIT_GENRES.filter((g) => generos.includes(g))
+  for (const g of muExplicitGenres) signals.push(`gênero do MangaUpdates: ${g}`)
+  const tags = input.tags.map((t) => {
+    const verdict = tagSexualVerdict(t)
+    if (verdict.counts) signals.push(verdict.signal)
+    return { name: t.name, source: t.source, verdict }
+  })
+  const externalRatings = input.externalRatings.map((r) => {
+    const rating = r.trim().toLowerCase()
+    const counts = SEXUAL_EXTERNAL_RATINGS.includes(rating)
+    if (counts) signals.push(`classificação externa: ${rating}`)
+    return { rating, counts }
+  })
+  const ia = input.aiEvaluation ?? null
+  const iaVerdict = aiEvaluationSexualVerdict(ia)
+  if (ia && iaVerdict.counts) signals.push(`avaliação de IA (${ia.promptVersion}): ${ia.adultContent!.toFixed(1)}`)
+  const adulta = input.adultEditionRow
+  let adultEditionRow: SexualNatureExplanation["adultEditionRow"] = null
+  if (adulta && STRONGER_EDITION_SOURCES.has(adulta.source) && adulta.score != null) {
+    const counts = adulta.score >= ADULT_EDITION_SEXUAL_FLOOR
+    if (counts) signals.push(`versão adulta já avaliada: ${adulta.score.toFixed(1)} (${adulta.source})`)
+    adultEditionRow = { score: adulta.score, source: adulta.source, counts }
+  }
+  return {
+    signals: [...new Set(signals)],
+    tags,
+    muExplicitGenres,
+    externalRatings,
+    aiEvaluation: { facts: ia, verdict: iaVerdict },
+    adultEditionRow,
+  }
+}
+
 /**
  * Os sinais que CONFIRMAM a natureza sexual da versão adulta. Vazio ⇒ não confirmada. Confirmam a
  * NATUREZA, não a intensidade: o 9 vem da classificação (ver `ADULT_EDITION_SEXUAL_FLOOR`).
@@ -220,26 +324,7 @@ export interface SexualSignalInput {
  * A nota da AVALIAÇÃO de IA conta desde 2026-11-15, só nas condições de `aiEvaluationConfirmsSexual`.
  */
 export function sexualNatureSignals(input: SexualSignalInput): string[] {
-  const out: string[] = []
-  const generos = input.muGenres.map((g) => g.trim().toLowerCase())
-  for (const g of EXPLICIT_GENRES) if (generos.includes(g)) out.push(`gênero do MangaUpdates: ${g}`)
-  for (const t of input.tags) {
-    if (t.source === undefined || !TAG_SOURCES_THAT_CONFIRM.has(t.source)) continue
-    if (t.tier === "explicit") out.push(`tag de ato explícito: ${t.name}`)
-    else if (t.subgroup && SEXUAL_TAG_SUBGROUPS.includes(t.subgroup) && ((t.tier != null && TIERS_COM_PISO.includes(t.tier)) || t.adultIndicatorStrong))
-      out.push(`tag sexual: ${t.name}`)
-    else if (SEXUAL_RATING_LABEL_TAGS.includes(t.name)) out.push(`tag sexual: ${t.name}`)
-  }
-  for (const r of input.externalRatings) {
-    const rating = r.trim().toLowerCase()
-    if (SEXUAL_EXTERNAL_RATINGS.includes(rating)) out.push(`classificação externa: ${rating}`)
-  }
-  const ia = input.aiEvaluation
-  if (ia && aiEvaluationConfirmsSexual(ia)) out.push(`avaliação de IA (${ia.promptVersion}): ${ia.adultContent!.toFixed(1)}`)
-  const adulta = input.adultEditionRow
-  if (adulta && STRONGER_EDITION_SOURCES.has(adulta.source) && adulta.score != null && adulta.score >= ADULT_EDITION_SEXUAL_FLOOR)
-    out.push(`versão adulta já avaliada: ${adulta.score.toFixed(1)} (${adulta.source})`)
-  return [...new Set(out)]
+  return explainSexualNature(input).signals
 }
 
 /**
@@ -309,10 +394,22 @@ export type EditionDecision =
   /** Segue sem nota. */
   | { kind: "none"; reason: string }
 
+/**
+ * Por que a política não tem ALVO para uma versão (sem alvo ⇒ a inferência não preenche). Estruturado
+ * para a tela explicar sem casar texto; o `reason` das decisões continua sendo o texto de log.
+ */
+export type StructuralGap =
+  | { kind: "nao_mixed" }
+  /** Só a versão padrão: o rótulo do MangaUpdates não é R15/R16. */
+  | { kind: "rotulo_padrao"; label: StandardEditionLabel }
+  | { kind: "natureza_sexual" }
+
 export interface StructuralPlan {
   sexualSignals: string[]
   standardLabel: StandardEditionLabel
   decisions: Record<MixedEdition, EditionDecision>
+  /** A lacuna da política em cada versão (null = há alvo). */
+  gaps: Record<MixedEdition, StructuralGap | null>
 }
 
 const EDITIONS: MixedEdition[] = ["normal", "r18"]
@@ -328,20 +425,23 @@ export function planStructuralInference(f: StructuralFacts): StructuralPlan {
   const sexual = sexualSignals.length > 0
   const standardLabel = standardEditionLabel(f.standardLines)
 
-  const naoSexual = "natureza sexual da versão adulta não confirmada"
-  const alvo: Record<MixedEdition, { target: StructuralTarget | null; why: string }> = {
+  const gaps: Record<MixedEdition, StructuralGap | null> = {
     normal: !f.isMixed
-      ? { target: null, why: "obra não é mixed" }
+      ? { kind: "nao_mixed" }
       : standardLabel !== "R15"
-        ? { target: null, why: `versão padrão ${standardLabel}` }
+        ? { kind: "rotulo_padrao", label: standardLabel }
         : !sexual
-          ? { target: null, why: naoSexual }
-          : { target: { score: STANDARD_EDITION_BASE, rule: STRUCTURAL_RULES.standardBase }, why: "" },
-    r18: !f.isMixed
-      ? { target: null, why: "obra não é mixed" }
-      : !sexual
-        ? { target: null, why: naoSexual }
-        : { target: { score: ADULT_EDITION_SEXUAL_FLOOR, rule: STRUCTURAL_RULES.adultFloor }, why: "" },
+          ? { kind: "natureza_sexual" }
+          : null,
+    r18: !f.isMixed ? { kind: "nao_mixed" } : !sexual ? { kind: "natureza_sexual" } : null,
+  }
+  const alvo: Record<MixedEdition, { target: StructuralTarget | null; why: string }> = {
+    normal: gaps.normal
+      ? { target: null, why: gapReason(gaps.normal) }
+      : { target: { score: STANDARD_EDITION_BASE, rule: STRUCTURAL_RULES.standardBase }, why: "" },
+    r18: gaps.r18
+      ? { target: null, why: gapReason(gaps.r18) }
+      : { target: { score: ADULT_EDITION_SEXUAL_FLOOR, rule: STRUCTURAL_RULES.adultFloor }, why: "" },
   }
 
   const decisions = {} as Record<MixedEdition, EditionDecision>
@@ -350,7 +450,19 @@ export function planStructuralInference(f: StructuralFacts): StructuralPlan {
     const fora = f.isMixed && cur?.score != null ? editionBoundsViolation(ed, cur.score, sexual) : null
     decisions[ed] = decide(cur, alvo[ed].target, alvo[ed].why, fora)
   }
-  return { sexualSignals, standardLabel, decisions }
+  return { sexualSignals, standardLabel, decisions, gaps }
+}
+
+/** O texto de log de cada lacuna (o mesmo que o `reason` das decisões sempre teve). */
+function gapReason(g: StructuralGap): string {
+  switch (g.kind) {
+    case "nao_mixed":
+      return "obra não é mixed"
+    case "rotulo_padrao":
+      return `versão padrão ${g.label}`
+    case "natureza_sexual":
+      return "natureza sexual da versão adulta não confirmada"
+  }
 }
 
 const FORA_DA_FRONTEIRA: Record<EditionBoundsViolation, string> = {

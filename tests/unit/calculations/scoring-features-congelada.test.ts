@@ -4,6 +4,7 @@ import { execSync } from "node:child_process"
 import {
   SCORING_CRITERION_SLUGS,
   NON_SCORING_CRITERION_SLUGS,
+  missingScoringAttributes,
 } from "@/lib/calculations/scoring-features"
 import { CRITERION_SLUGS, type CategoryScoreMap } from "@/types/domain"
 import { buildEmbeddingInput } from "@/lib/ml/embedding-input"
@@ -167,10 +168,13 @@ describe("arquitetura: os consumidores de CÁLCULO não podem voltar a CRITERION
 
   it("a guarda de expected_score exige os 9, nunca a lista do banco", () => {
     const src = readFileSync("server/actions/calculations.ts", "utf8")
-    // Sobre o mapa da PREVISÃO (fase 2 de mixed: o adult_content da edição) — o vetor é o mesmo.
-    expect(src).toContain(
-      "SCORING_CRITERION_SLUGS.every((slug) => w.predictionCategoryScores[slug] != null)",
-    )
+    // Sobre o mapa da PREVISÃO (fase 2 de mixed: o adult_content da edição) — pelo dono do gate.
+    expect(src).toContain("missingScoringAttributes(w.predictionCategoryScores).length === 0")
+    expect(src).toContain("missingScoringAttributes(maps.raw).length === 0")
+    // O dono do gate exige EXATAMENTE os 9: obra com os 9 e sem setting_era/angst passa; faltar um reprova.
+    const nove = Object.fromEntries(SCORING_CRITERION_SLUGS.map((slug) => [slug, 5]))
+    expect(missingScoringAttributes(nove)).toEqual([])
+    expect(missingScoringAttributes({ ...nove, romance: undefined })).toEqual(["romance"])
   })
 
   it("nenhum ARQUIVO DE CÁLCULO novo passa a iterar a lista do banco", () => {

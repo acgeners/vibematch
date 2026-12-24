@@ -117,6 +117,8 @@ import { BatchCreatedNavigator } from "@/components/titles/batch-created-navigat
 import { DevWorkAiCost } from "@/components/titles/dev-work-ai-cost"
 import { WorkCoverGallery } from "@/components/titles/work-cover-gallery"
 import { WorkStatePanel } from "@/components/titles/work-state-panel"
+import { ExpectedBlockersPanel } from "@/components/titles/expected-blockers-panel"
+import { getExpectedDiagnosisView } from "@/server/queries/expected-diagnosis"
 import { SynopsesViewer } from "@/components/titles/synopses-viewer"
 import { BackButton } from "@/components/titles/back-button"
 import { AltTitlesChips } from "@/components/titles/alt-titles-chips"
@@ -606,6 +608,8 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
    * sem a previsão da edição — ou gravada antes da fase 2, sobre a nota misturada — vira "não
    * calculada para esta edição". Nunca a da outra edição. Dono: `predictionForEdition`.
    */
+  /** A linha de notas COMO LIDA — o diagnóstico da curadoria olha as duas versões, não só a ativa. */
+  const scoresRowAsRead = work.calculated_scores ?? null
   const editionPrediction = predictionForEdition(work.calculated_scores, isMixedWork, activeEdition)
   work.calculated_scores = editionPrediction.row
   /** A justificativa da MESMA nota exibida: em obra mixed, a da edição ativa — nunca a da outra. */
@@ -929,6 +933,20 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   // acima: oferecer um botão que o servidor recusa é pior que não ter botão. Vale
   // pro "Regerar" da sinopse e pro "Editar capas" da galeria.
   const isAdmin = (await ensureAdmin()).ok
+  /**
+   * "O que impede a Nota Prevista" — só a curadoria vê, e só ela paga a leitura. Aparece quando alguma
+   * versão está sem nota (as duas versões de uma mixed, não só a da tela). Régua:
+   * `lib/calculations/expected-diagnosis.ts`, que lê os mesmos donos do recálculo.
+   */
+  const expectedDiagnosisView = isAdmin
+    ? await getExpectedDiagnosisView(work.id as string, {
+        isArchived: Boolean(work.is_archived),
+        isMixed: isMixedWork,
+        scoresRow: scoresRowAsRead,
+        categoryRows: work.category_scores ?? [],
+        editionRows,
+      })
+    : null
   // A avaliação em vigor: "Desfazer esta avaliação" (migration 231) e os sinais dela (PR 3b). Só a
   // curadoria vê, então só ela paga a leitura.
   const evaluationInForce = isAdmin ? await getEvaluationInForce(work.id as string) : null
@@ -1272,6 +1290,14 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
             )}
           </div>
         </div>
+
+        {/* O que impede a Nota Prevista — só a curadoria (o view só existe com isAdmin). Fora do
+            <TabsContent>, como a faixa acima: o "–" dela aparece nas seis abas. */}
+        {expectedDiagnosisView && (
+          <div className="mt-3">
+            <ExpectedBlockersPanel view={expectedDiagnosisView} />
+          </div>
+        )}
 
         {/* Avisos de conteúdo — temas sensíveis relatados nas reviews. Só na Visão Geral e FORA
             do AdultGate: o portão desfoca tudo que está abaixo, e o aviso é justamente o que
