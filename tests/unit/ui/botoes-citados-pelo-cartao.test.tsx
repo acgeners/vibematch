@@ -15,7 +15,10 @@ vi.mock("@/server/actions/ai-eval-maintenance", () => ({
   regenerateCanonicalSynopsis: vi.fn(),
 }))
 
+vi.mock("@/server/actions/attribute-levels", () => ({ evaluateWorkLevelsAction: vi.fn() }))
 import { RerankAiRkButton } from "@/components/titles/rerank-ai-rk-button"
+import { EvaluateLevelsButton } from "@/components/titles/evaluate-levels-button"
+import { WORK_ACTION_LABELS } from "@/lib/ui/work-action-labels"
 import { TagRowAction } from "@/components/ai-evaluation/tag-actions"
 import { RegenerateSynopsisAction } from "@/components/works/regenerate-actions"
 import { describeGenerateAll } from "@/lib/generate-all/work-pieces"
@@ -59,5 +62,13 @@ describe("botões citados pelo cartão do Gerar tudo", () => {
   it("🔴 sinopse: o botão diz o que o cartão cita", () => {
     render(<RegenerateSynopsisAction workId="w1" />)
     expect(screen.getByRole("button", { name: new RegExp(actionOf("synopsis")) })).toBeTruthy()
+  })
+  it("🔴 modo dos níveis, obra sem os níveis: o botão do cartão Atributos diz o que o cartão cita", () => {
+    const v = describeGenerateAll({ pieces: { ...PIECES, scores: false }, usefulReviews: 20, estimatedUsd: 0.13, levelsMode: true, scoredBefore: true })
+    if (v.advice.kind !== "missing") throw new Error(v.advice.kind)
+    const action = v.advice.missing.find((x) => x.key === "scores")?.action
+    expect(action).toBe(WORK_ACTION_LABELS.evaluate)
+    render(<EvaluateLevelsButton workId="w1" workTitle="Obra" evaluated={false} label={WORK_ACTION_LABELS.evaluate} />)
+    expect(screen.getByRole("button", { name: action })).toBeTruthy()
   })
 })

@@ -110,8 +110,18 @@ describe("ligada (provider falso)", () => {
     const callProvider = vi.fn()
     const r = await evaluateWorkLevels("w1", {}, { ...banco(), callProvider, loadCover: async () => null }, LIGADO)
     expect(r.kind).toBe("needs_cost_confirmation")
-    if (r.kind === "needs_cost_confirmation") expect(r.maxUsd).toBeGreaterThan(r.expectedUsd)
+    if (r.kind === "needs_cost_confirmation") {
+      expect(r.maxUsd).toBeGreaterThan(r.expectedUsd)
+      expect(r.reviewsRead).toBe(1)
+    }
     expect(callProvider).not.toHaveBeenCalled()
+  })
+
+  it("🔴 a evidência grava as reviews frescas SEM disparar o resumo e o digest (pagos) — já na pergunta de custo", async () => {
+    const callProvider = vi.fn()
+    await evaluateWorkLevels("w1", {}, { ...banco(), callProvider, loadCover: async () => null }, LIGADO)
+    expect(spies.evidencia).toHaveBeenCalledTimes(1)
+    expect(spies.evidencia.mock.calls[0][2]).toEqual({ skipPaidEnrichment: true })
   })
 
   it("obra sem capa: vai SEM imagem e sem a frase, com a MESMA mensagem das validadas sem imagem (sem URL, recusa do host, falha de download)", async () => {

@@ -58,7 +58,7 @@ export type EvaluateLevelsOutcome =
   | { kind: "disabled"; message: string }
   | { kind: "error"; error: string }
   | { kind: "needs_review_confirmation"; noReviewsReason: NoReviewsReason | null }
-  | { kind: "needs_cost_confirmation"; expectedUsd: number; maxUsd: number }
+  | { kind: "needs_cost_confirmation"; expectedUsd: number; maxUsd: number; reviewsRead: number }
   | { kind: "done"; evaluationId: string; situation: "valida" | "valida_convencao_arte" | "invalida"; problems: string[]; costUsd: number; becameCurrent: boolean }
 
 export interface EvaluateLevelsDeps {
@@ -106,7 +106,10 @@ export async function evaluateWorkLevels(
   const { data: work, error } = await supabase.from("works").select(WORK_EVIDENCE_SELECT).eq("id", workId).single()
   if (error || !work) return { kind: "error", error: "Obra não encontrada" }
   const row = work as unknown as EvidenceWorkRow
-  const ev = await assembleWorkEvaluationEvidence(supabase, row)
+  // 🔴 `skipPaidEnrichment`: a evidência é montada JÁ na pergunta de custo (1ª chamada, antes da confirmação). As
+  // reviews frescas são gravadas (acumulativo, como a coleta aprovada), mas o resumo e o digest — chamadas pagas —
+  // não disparam daqui: nenhuma chamada paga sai sem a curadora ter confirmado o custo.
+  const ev = await assembleWorkEvaluationEvidence(supabase, row, { skipPaidEnrichment: true })
   if (ev.effectiveSourcedReviews.length === 0 && !opts.proceedWithoutReviews) {
     return { kind: "needs_review_confirmation", noReviewsReason: ev.noReviewsReason }
   }
@@ -149,7 +152,7 @@ export async function evaluateWorkLevels(
 
   const custo = estimateLevelsCallUsd(montagem.mensagem.length, capa != null)
   if (opts.confirmedMaxUsd == null || opts.confirmedMaxUsd < custo.maximo) {
-    return { kind: "needs_cost_confirmation", expectedUsd: custo.esperado, maxUsd: custo.maximo }
+    return { kind: "needs_cost_confirmation", expectedUsd: custo.esperado, maxUsd: custo.maximo, reviewsRead: ev.effectiveSourcedReviews.length }
   }
 
   const mensagem = await deps.callProvider(params, workId)

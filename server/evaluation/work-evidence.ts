@@ -162,7 +162,15 @@ export function toAdultScoreTier(v: string | null | undefined): "label" | "expli
 
 export type NoReviewsReason = "no_external_ids" | "all_rejected" | "search_miss" | "sources_returned_empty"
 
-export async function assembleWorkEvaluationEvidence(supabase: Admin, work: EvidenceWorkRow) {
+export async function assembleWorkEvaluationEvidence(
+  supabase: Admin,
+  work: EvidenceWorkRow,
+  /**
+   * `skipPaidEnrichment`: grava as reviews frescas, mas NÃO dispara o resumo e o digest (chamadas pagas).
+   * A avaliação em níveis liga: ela monta a evidência já na pergunta de custo, antes da confirmação.
+   */
+  opts: { skipPaidEnrichment?: boolean } = {},
+) {
   const workId = work.id
   const tags = (
     (
@@ -282,7 +290,7 @@ export async function assembleWorkEvaluationEvidence(supabase: Admin, work: Evid
   // padrão (merge por fonte) apagava tudo da fonte que voltou e regravava só o que veio
   // agora — Mangago (até 40 tópicos) e Comix (até 2 páginas) entregam uma JANELA, então
   // cada avaliação descartava o que saiu dela: 290 reviews entre 27/09 e 19/10/2026.
-  await saveWorkReviews(workId, freshPool, { accumulate: true })
+  await saveWorkReviews(workId, freshPool, { accumulate: true, skipPaidEnrichment: opts.skipPaidEnrichment === true })
 
   // Debug: detalha o pipeline de reviews durante a avaliação. Útil pra
   // entender por que a IA recebeu N reviews quando esperava-se mais.

@@ -17,7 +17,9 @@ export const WORK_ACTION_LABELS = {
   inferTags: "Inferir tags",
   /** `RerankAiRkButton` sem Veredito, no card Notas calculadas. */
   calculateVerdict: "Calcular",
-  /** `AiEvaluationButton` de obra com notas, na aba Análise da IA. */
+  /** `EvaluateLevelsButton` de obra ainda sem os níveis, no cartão Atributos da aba Análise da IA. */
+  evaluate: "Avaliar com IA",
+  /** `EvaluateLevelsButton` de obra já avaliada em níveis, no cartão Atributos da aba Análise da IA. */
   reevaluate: "Reavaliar com IA",
   /** Painel de embeddings das configurações da curadoria. */
   updateEmbeddings: "Atualizar embeddings",
