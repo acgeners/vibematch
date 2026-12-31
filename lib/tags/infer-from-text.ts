@@ -8,6 +8,13 @@ type SupabaseAdmin = ReturnType<typeof createAdminClient>
 
 const MODEL = ACTIVE_MODELS.haiku
 
+/**
+ * Teto da resposta da inferência. Com 2048, 10% das chamadas dos últimos 60 dias (25 de 243)
+ * foram cortadas no meio da lista (`stop_reason = max_tokens`); a mediana das inteiras é ~1.300.
+ * Resposta cortada não vale como resultado: ver o `stop_reason` em `inferTagsFromText`.
+ */
+const MAX_OUTPUT_TOKENS = 4096
+
 // Grupos inferíveis da sinopse, incluídos por inteiro (menos o subgrupo "Looks").
 const INCLUDED_FULL = new Set([
   "tone_mood", "romance", "relationship_dynamics", "conflict", "themes", "setting",
@@ -153,13 +160,18 @@ export async function inferTagsFromText(opts: {
   menu: TagMenu
   /** Contexto adicional (resumo/digest de reviews) — usado como evidência extra quando presente. */
   reviewContext?: string
+  /**
+   * Obra da inferência. Vai para `metadata.work_id` do log, que é como a página da obra acha o
+   * modelo da inferência (`getWorkAiProvenance`). Sem ele o selo imprime "sem registro".
+   */
+  workId?: string
 }): Promise<InferredTag[]> {
   // Lança em vez de devolver []: lista vazia quer dizer "o modelo leu e não achou tag", e o
   // chamador grava `tags_inferred_at` em cima dela, o que tira a obra da fila de tags a refazer.
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new Error("ANTHROPIC_API_KEY ausente: o modelo não foi chamado")
   }
-  const { menu, synopsis, reviewContext } = opts
+  const { menu, synopsis, reviewContext, workId } = opts
   const userContent = `Sinopse da obra:\n\n${synopsis.trim()}` +
     (reviewContext && reviewContext.trim()
       ? `\n\n--- Contexto adicional (reviews de leitores) ---\n${reviewContext.trim()}`
@@ -169,14 +181,25 @@ export async function inferTagsFromText(opts: {
     client,
     {
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: MAX_OUTPUT_TOKENS,
       system: [{ type: "text", text: menu.systemPrompt, cache_control: { type: "ephemeral" } }],
       tools: [INFER_TOOL],
       tool_choice: { type: "tool", name: INFER_TOOL.name },
       messages: [{ role: "user", content: userContent }],
     },
-    { operation: "tag_inference", metadata: { nCandidates: menu.count, withReviews: !!reviewContext } },
+    {
+      operation: "tag_inference",
+      metadata: { nCandidates: menu.count, withReviews: !!reviewContext, ...(workId ? { work_id: workId } : {}) },
+    },
   )
+
+  // Resposta cortada no teto traz a lista pela metade (ou vazia), e devolver o que veio faria o
+  // chamador gravar `tags_inferred_at` como se a inferência estivesse completa.
+  if (message.stop_reason === "max_tokens") {
+    throw new Error(
+      `a resposta do modelo foi cortada no limite de ${MAX_OUTPUT_TOKENS} tokens: a lista de tags veio incompleta`,
+    )
+  }
 
   const toolUse = message.content.find(
     (b): b is Extract<typeof b, { type: "tool_use" }> => b.type === "tool_use",

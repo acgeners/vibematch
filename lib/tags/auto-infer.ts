@@ -77,7 +77,7 @@ export async function inferAndPersistTagsForWork(
 
     const reviewContext = buildReviewContext(work.review_summary, work.review_digest)
     const menu = await buildTagMenu(supabase)
-    const proposals = await inferTagsFromText({ supabase, synopsis, menu, reviewContext })
+    const proposals = await inferTagsFromText({ supabase, synopsis, menu, reviewContext, workId })
 
     // A inferência RODOU nesta obra (o modelo foi chamado com sinopse utilizável).
     // Marca a flag ANTES de filtrar/retornar — assim "rodou e achou 0" fica

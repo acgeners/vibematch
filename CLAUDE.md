@@ -2748,7 +2748,7 @@ e tags não têm coluna de modelo; o que existe é o log central (`ai_api_calls`
 | síntese das reviews | 841 | 487 (58%) |
 | resumo em prosa | 885 | 498 (56%) |
 | Veredito IA (via `alignment_run_id`) | 501 | 66 (**13%**) |
-| tags inferidas | 475 | **0** — nenhuma chamada grava `work_id` |
+| tags inferidas | 475 | **0** antes de 31/12/2026; desde então a chamada grava `work_id`, e o selo só mostra o modelo da chamada que gravou a data (`lib/tags/inference-provenance.ts`) |
 
 Não fixe o modelo numa constante: `synopsis_consolidator` e `review_digest` têm **2 modelos
 distintos** no histórico, então "Sonnet" mentiria em toda obra antiga, em silêncio.
@@ -5164,7 +5164,9 @@ pode ter regerado o digest, e é justamente esse caso que torna a inferência ne
 🔴 **A inferência de tags devolve o que houve, e falha nunca vira 0** (`TagInferenceOutcome`:
 inferiu · sem sinopse utilizável · falhou com o motivo; dono `lib/tags/auto-infer.ts`). "0 tags
 inferidas" é resultado legítimo e escondia a recusa da guarda de chamada paga. Falha nas tags para o
-"Preparar e avaliar" e a cascata "Gerar tudo" ANTES da avaliação; sem sinopse não para.
+"Preparar e avaliar" e a cascata "Gerar tudo" ANTES da avaliação; sem sinopse não para. **Resposta cortada no teto
+(`stop_reason = max_tokens`) é falha** (`inferTagsFromText` lança): a lista veio pela metade, e
+devolvê-la gravaria `tags_inferred_at` como inferência completa.
 
 🔴 **A régua tem dono único e é PURA: `lib/ai-evaluation/eval-readiness.ts`** (`classifyEvalPrep`).
 Dela saem as três coisas que a tela promete — o rótulo do botão, o chip de bloqueio e quantas
