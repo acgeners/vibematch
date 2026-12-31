@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
-import { parseLevelFilters } from "@/lib/attributes/level-filters"
+import { parseLevelFilters, parseLevelsStatus } from "@/lib/attributes/level-filters"
 import { PendingLevelsNote } from "@/components/ranking/pending-levels-note"
 import type { RankingMeta } from "@/server/queries/ranking"
 import { redirect } from "next/navigation"
@@ -133,6 +133,8 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
     "updated_at", "last_read_at",
+    // Coluna "Atrib." (avaliação dos atributos em níveis)
+    "levels_status",
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
     // Níveis dos atributos ORDENADOS (mig 233)
     ...LEVEL_ATTRIBUTES.filter((a) => a.tipo === "ordenado").map((a) => `lv_${a.campo}`),
@@ -261,6 +263,7 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
     sortLevels,
     // Filtros por NÍVEL dos atributos (mig 233). Os `min_<slug>/max_<slug>` da v32 o getRanking ignora.
     levelFilters: parseLevelFilters((k) => str(k)),
+    levelsStatus: parseLevelsStatus((k) => str(k)),
   }
   const rankingMeta: RankingMeta = {}
 

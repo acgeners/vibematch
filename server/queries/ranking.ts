@@ -26,6 +26,8 @@ import { artFilterMatches } from "@/lib/art/url"
 import { INTEREST_NONE, matchesManualInterest, matchesPredictedInterest } from "@/lib/interest-sentinels"
 import { isTerminalPersonalStatus } from "@/lib/constants/status-lookups"
 import { getCurrentLevelsLite } from "@/server/queries/attribute-levels"
+import { getPreLevelsExpected } from "@/server/queries/pre-levels-expected"
+import { compareLevelsStatus, resolvePreLevelsExpected } from "@/lib/ranking/pre-levels-expected"
 import { levelsUsable } from "@/lib/attributes/levels"
 import { applyLevelFilters, levelDegree, listLevelsFrom, DIFFERENTIATOR_ATTRIBUTES } from "@/lib/attributes/level-filters"
 import type { LevelFilter, ListLevels } from "@/lib/attributes/level-filters"
@@ -55,6 +57,13 @@ export interface RankingEntry {
   /** Stage 2 da decomposição — contribuição das 8 quality scores. */
   expectedQualityAdj: number | null
   expectedIsStub: boolean
+  /**
+   * A `expectedScore` desta linha é a Nota Prevista ANTERIOR à troca para os níveis (foto de 31/12/2026,
+   * `pre_levels_expected`): a obra ainda não tem a avaliação nova dos atributos. Só no Ranking, com
+   * `preLevelsExpected`. Quem mostra o número tem de marcá-lo como anterior; a Prioridade e a Chance
+   * dessas obras seguem vazias (decisão da curadora: só a coluna N. Prevista).
+   */
+  expectedPreLevels: boolean
   /**
    * Nota de Decisão (0–10) — número único de PRIORIDADE ("quão provável que goste").
    * Âncora = Prevista (que já embute o fit calibrado); só a IA Rk. ajusta quando
@@ -153,6 +162,8 @@ export interface RankingEntry {
   scores: Record<string, number>
   /** Os níveis da avaliação em vigor (sem os atributos sob lacre); `null` = avaliação pendente. */
   levels: ListLevels | null
+  /** Data da avaliação em níveis em vigor (a da coluna "Atrib."); `null` = pendente. */
+  levelsEvaluatedAt: string | null
   tags: Array<{ id: string; name: string; slug: string; tag_group_id: string | null }>
 }
 
@@ -185,6 +196,8 @@ export type RankingSortBy =
   | `crit_${string}`
   /** Nível de um atributo ORDENADO (mig 233), pela posição na tabela. Pendente vai para o fim. */
   | `lv_${string}`
+  /** Coluna "Atrib.": as avaliadas (pela data da avaliação) de um lado, as pendentes do outro. */
+  | "levels_status"
 
 export interface SortLevel {
   field: RankingSortBy
@@ -228,6 +241,11 @@ export interface RankingFilters {
    * misturar as réguas. Filtro salvo antigo com `min_<slug>` simplesmente não filtra.
    */
   levelFilters?: LevelFilter[]
+  /**
+   * "Avaliação dos atributos" (param `atrib`): só as avaliadas em níveis, ou só as pendentes. Com
+   * "pending", os filtros por nível não se aplicam (pendente não tem nível) e o painel os desliga.
+   */
+  levelsStatus?: "evaluated" | "pending"
   publicationStatus?: string[]
   personalStatus?: string[]
   /**
@@ -343,23 +361,21 @@ export interface RankingOptions {
   mode?: "full" | "ordering-only"
   /** Preenchido por `getRanking`: o que a tela precisa dizer sobre o que ficou de fora. */
   meta?: RankingMeta
+  /**
+   * Só o `/ranking` (decisão da curadora, 31/12/2026): obra PENDENTE entra na lista com a Nota Prevista
+   * ANTERIOR (`pre_levels_expected`), marcada em `expectedPreLevels`, e ordena com as demais. Sem isto ela
+   * fica sem Prevista (Catálogo, Favoritos, recomendações).
+   */
+  preLevelsExpected?: boolean
 }
 
 export interface RankingMeta {
-  /**
-   * Pedido da página: separar as obras PENDENTES numa seção própria em vez de deixá-las cair nos
-   * filtros que dependem da Nota Prevista/Chance (elas não têm nenhuma das duas). Ver `pendingEntries`.
-   */
-  collectPending?: boolean
-  /**
-   * As PENDENTES que passaram em todos os filtros que não dependem da previsão — fora da lista ordenada
-   * pela Prevista (nada misturado), na ordem do Alinhamento e da média externa. Só com `collectPending`.
-   */
-  pendingEntries?: RankingEntry[]
   /** Obras PENDENTES (sem avaliação nova) que um filtro por nível tirou da lista. */
   pendingExcludedByLevel?: number
-  /** Quantas da lista final estão pendentes (sem Prevista nem Chance). */
+  /** Quantas da lista final estão pendentes (sem avaliação em níveis). */
   pendingInList?: number
+  /** Dessas, quantas aparecem com a Nota Prevista ANTERIOR (só com `preLevelsExpected`). */
+  pendingWithPreLevels?: number
 }
 
 /** O que o modo `"ordering-only"` garante preencher. O resto da entry não é carregado. */
@@ -411,7 +427,10 @@ export async function getRanking(
   filters: RankingFilters,
   opts: { mode: "ordering-only"; meta?: RankingMeta },
 ): Promise<RankingOrderEntry[]>
-export async function getRanking(filters: RankingFilters, opts: { meta: RankingMeta }): Promise<RankingEntry[]>
+export async function getRanking(
+  filters: RankingFilters,
+  opts: { meta: RankingMeta; preLevelsExpected?: boolean },
+): Promise<RankingEntry[]>
 export async function getRanking(
   filters: RankingFilters = {},
   opts: RankingOptions = {},
@@ -500,6 +519,10 @@ export async function getRanking(
   // DELES — e, sem modelo, saem NULL: o que sobra é a nota da comunidade, que é um fato.
   // Idem: disparado aqui, aguardado antes do .map() (só usado em overlay/hasModel, pós-query).
   const scoresReaderPromise = getScoresReader()
+  // A Nota Prevista ANTERIOR de quem olha (só o /ranking a pede): uma leitura, em paralelo com o resto.
+  const preLevelsPromise = opts.preLevelsExpected
+    ? scoresReaderPromise.then((r) => getPreLevelsExpected(r.userId))
+    : Promise.resolve(new Map<string, never>())
   // A régua do Veredito (formula_config). Disparada junto das demais e aguardada
   // antes do .map(); é `cache()` por requisição, então custa uma leitura só.
   const verdictScalePromise = getVerdictScale()
@@ -848,6 +871,7 @@ export async function getRanking(
   )
 
   const levelsMap = await levelsPromise
+  const preLevels = await preLevelsPromise
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let entries: RankingEntry[] = (data ?? []).map((w: any) => {
     const publicationStatusId =
@@ -888,6 +912,17 @@ export async function getRanking(
     // ou linha gravada antes da fase 2, sobre a nota misturada — o número some e a obra cai para o fim
     // de quem ordena por ele. Nunca a previsão da outra edição.
     w.calculated_scores = predictionForEdition(w.calculated_scores, isMixed, contextEdition).row
+    // Obra PENDENTE no /ranking: a Nota Prevista ANTERIOR (foto de 31/12), pela mesma régua de edição das
+    // colunas vivas. Só quando a linha viva não tem número — obra avaliada nunca usa a foto.
+    const ownExpected: number | null = w.calculated_scores?.expected_score ?? null
+    const pre = resolvePreLevelsExpected({
+      hasLevels: levels != null,
+      ownExpected,
+      photo: preLevels.get(w.id),
+      isMixed,
+      edition: contextEdition,
+    })
+    const usePreLevels = pre.preLevels
 
     return {
       rank: 0,
@@ -895,10 +930,11 @@ export async function getRanking(
       differentiators: [],
       workId: w.id,
       title: w.title,
-      expectedScore: w.calculated_scores?.expected_score ?? null,
+      expectedScore: pre.expected,
       expectedBaseline: w.calculated_scores?.expected_baseline ?? null,
       expectedQualityAdj: w.calculated_scores?.expected_quality_adj ?? null,
-      expectedIsStub: w.calculated_scores?.expected_is_stub ?? true,
+      expectedIsStub: usePreLevels ? false : (w.calculated_scores?.expected_is_stub ?? true),
+      expectedPreLevels: usePreLevels,
       decisionScore: computeDecisionScore({
         expected: w.calculated_scores?.expected_score ?? null,
         alignment: w.calculated_scores?.alignment_score ?? null,
@@ -961,6 +997,7 @@ export async function getRanking(
       genres: [],
       scores,
       levels,
+      levelsEvaluatedAt: levels && wl ? wl.evaluatedAt : null,
       tags: [],
     }
   })
@@ -1069,17 +1106,16 @@ export async function getRanking(
         ? e.personalFit * 100
         : null
 
-  // Modo dos níveis: obra PENDENTE não tem Prevista nem Chance; com `collectPending` ela não cai nos
-  // filtros dessas duas (seria reprovar por um número que não existe) e segue para a seção própria.
-  const pendenteSegue = (e: RankingEntry) => opts.meta?.collectPending === true && e.levels == null
+  // Obra PENDENTE: no /ranking a Prevista dela é a ANTERIOR, e é por esse número (o da tela) que os
+  // limiares de Prevista a julgam; sem número nenhum, ela não passa (a régua de sempre). Chance não tem.
   if (scoresReader.hasModel) {
     if (filters.minExpectedScore != null) {
       const min = filters.minExpectedScore
-      entries = entries.filter((e) => pendenteSegue(e) || (e.expectedScore != null && e.expectedScore >= min))
+      entries = entries.filter((e) => (e.expectedScore != null && e.expectedScore >= min))
     }
     if (filters.maxExpectedScore != null) {
       const max = filters.maxExpectedScore
-      entries = entries.filter((e) => pendenteSegue(e) || (e.expectedScore != null && e.expectedScore <= max))
+      entries = entries.filter((e) => (e.expectedScore != null && e.expectedScore <= max))
     }
     if (filters.minPersonalFitPct != null) {
       const min = filters.minPersonalFitPct
@@ -1101,14 +1137,14 @@ export async function getRanking(
       const min = filters.minChance
       entries = entries.filter((e) => {
         const c = displayChance(e.chanceScore)
-        return pendenteSegue(e) || (c != null && c >= min)
+        return (c != null && c >= min)
       })
     }
     if (filters.maxChance != null) {
       const max = filters.maxChance
       entries = entries.filter((e) => {
         const c = displayChance(e.chanceScore)
-        return pendenteSegue(e) || (c != null && c <= max)
+        return (c != null && c <= max)
       })
     }
   }
@@ -1153,14 +1189,21 @@ export async function getRanking(
   if (filters.onlyWithoutFinalScore) {
     entries = entries.filter((e) => e.expectedScore == null)
   }
+  // "Avaliação dos atributos" (coluna "Atrib."): só as avaliadas em níveis, ou só as pendentes.
+  if (filters.levelsStatus === "pending") entries = entries.filter((e) => e.levels == null)
+  else if (filters.levelsStatus === "evaluated") entries = entries.filter((e) => e.levels != null)
   // Filtros por NÍVEL — por ÚLTIMO, para contar só as pendentes que passaram em todo o resto e caíram
   // apenas por não terem nível. A tela diz esse número; sumir calada seria o "não sei vira não serve".
-  if (filters.levelFilters?.length) {
+  // Com "só as pendentes" eles não se aplicam: nenhuma delas tem nível, e o painel os desliga.
+  if (filters.levelFilters?.length && filters.levelsStatus !== "pending") {
     const r = applyLevelFilters(entries, (e) => e.levels, filters.levelFilters)
     entries = r.kept
     if (opts.meta) opts.meta.pendingExcludedByLevel = r.pendingExcluded
   }
-  if (opts.meta) opts.meta.pendingInList = entries.filter((e) => !e.levels).length
+  if (opts.meta) {
+    opts.meta.pendingInList = entries.filter((e) => !e.levels).length
+    opts.meta.pendingWithPreLevels = entries.filter((e) => e.expectedPreLevels).length
+  }
 
   // Ordenação
   const levels: SortLevel[] = filters.sortLevels?.length
@@ -1269,6 +1312,8 @@ export async function getRanking(
     if (field === "publication_status") return m * a.publicationStatus.localeCompare(b.publicationStatus)
     if (field === "personal_status") return m * a.personalStatus.localeCompare(b.personalStatus)
     if (field === "ai_eval_status") return m * a.aiEvalStatus.localeCompare(b.aiEvalStatus)
+    // Coluna "Atrib.": avaliadas pela data da avaliação; pendentes no fim em "desc" (`compareLevelsStatus`).
+    if (field === "levels_status") return compareLevelsStatus(a, b, dir)
     if (field.startsWith("crit_")) {
       const slug = field.slice(5)
       return m * ((a.scores[slug] ?? -Infinity) - (b.scores[slug] ?? -Infinity))
@@ -1357,20 +1402,6 @@ export async function getRanking(
     }
     diffs.sort((a, b) => b.diff - a.diff)
     entries[i].differentiators = diffs.slice(0, MAX_DIFFS)
-  }
-
-  // A seção das PENDENTES sai da lista ordenada (nada misturado): ordem pelo Alinhamento e, no empate,
-  // pela média externa — a mesma régua de quem ainda não tem Nota Prevista (`sort-basis.ts`).
-  if (opts.meta?.collectPending) {
-    const pend = entries.filter((e) => e.levels == null)
-    entries = entries.filter((e) => e.levels != null)
-    pend.sort(
-      (a, b) =>
-        (b.personalFit ?? -Infinity) - (a.personalFit ?? -Infinity) ||
-        (b.platformAvg ?? -Infinity) - (a.platformAvg ?? -Infinity) ||
-        a.title.localeCompare(b.title),
-    )
-    opts.meta.pendingEntries = pend
   }
 
   if (filters.topN != null && filters.topN > 0) {

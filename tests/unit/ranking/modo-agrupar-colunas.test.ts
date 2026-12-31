@@ -39,7 +39,8 @@ const ESTRUTURAIS = ["select", "rank"] as const
  * maioria das colunas é consequência de a soma fechar, não a regra.
  *
  * Três não vêm de `max-content`:
- * - `separator` 294 — o degrau do container query (270 de conteúdo) + 24. O clone mede 24px
+ * - `separator` 226 — o 2º degrau do container query (≥ 200 de conteúdo: sem a frase, com barra, valor
+ *   e σ) + 24. Era 294 (o 1º degrau, com a frase) até a "Atrib." entrar em 31/12/2026. O clone mede 24px
  *   ali, porque a barra é `absolute` e o `@container` não resolve fora da árvore.
  * - `title` 200 — piso escolhido: ele é o único que degrada bem (reticências num nome são
  *   esperadas), e por isso é ele que absorve a sobra do orçamento. Caiu de 250 quando a Chance
@@ -59,7 +60,12 @@ const PEDE: Record<string, number> = {
   year: 58,
   art: 50,
   decision: 62,
-  separator: 294,
+  // 226 e não 294 desde 31/12/2026: a coluna "Atrib." (temporária) entrou pagando com o separador, que desce
+  // o degrau já previsto no componente — com ≥ 200px de conteúdo a FRASE sai (a barra já diz o lado) e ficam
+  // a barra, o valor e o σ. Tirar do título o deixaria com 137px. Escolha registrada com a curadora.
+  separator: 226,
+  // "ATRIB." (38,5) + botão (4) + o `px-3` do td (24), arredondado para cima.
+  levels_status: 68,
   expected_score: 58,
   // "62%" em mono text-sm: os mesmos três glifos da Média externa ("8,1"), medida em 50.
   chance_score: 50,

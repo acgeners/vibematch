@@ -48,7 +48,8 @@ import { formatPercentile } from "@/lib/calculations/percentile"
 import { ScoreBadge, criterionCellTextClass, getSoftScoreColor } from "@/components/ui/score-badge"
 import type { ColumnThresholds, CriterionRange, AttrColorMode } from "@/components/ui/score-badge"
 import { readAttrColorMode, subscribeAttrColorMode } from "@/lib/ui/attr-color-mode"
-import { PublicationStatusBadge, PersonalStatusBadge, AiStatusBadge } from "@/components/ui/status-badge"
+import { PublicationStatusBadge, PersonalStatusBadge } from "@/components/ui/status-badge"
+import { LevelsStatusCell, PreLevelsExpectedFrame, PRE_LEVELS_EXPECTED_HINT } from "@/components/ranking/levels-status-cell"
 import { WorkContentChip } from "@/components/ui/work-content-chip"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { formatRelativeDate, formatFullDateTime } from "@/lib/date-utils"
@@ -133,6 +134,7 @@ const COLUMN_TO_SORT_FIELD: Record<string, string> = {
   chance_score: "chance_score",
   personal_fit: "personal_fit",
   alignment_score: "alignment_score",
+  levels_status: "levels_status",
 }
 
 function getSortFieldForColumn(key: string, basis: SortBasis = "expected"): string | null {
@@ -526,7 +528,7 @@ function renderCell(
         confidence={entry.predictedSynopsisConfidence}
       />
     )
-  if (col.key === "ai_status") return <AiStatusBadge status={entry.aiEvalStatus} />
+  if (col.key === "levels_status") return <LevelsStatusCell evaluatedAt={entry.levelsEvaluatedAt} />
   if (col.key === "updated_at") {
     return entry.updatedAt ? (
       <Tooltip>
@@ -570,6 +572,7 @@ function renderCell(
         fitPercentile={entry.personalFitPercentile ?? (entry.personalFit != null ? entry.personalFit * 100 : null)}
         alignment={entry.alignmentScore}
         moodAdjusted={moodAdjusted}
+        levelsPending={entry.levels == null}
       />
     )
   if (col.key === "art") return <ArtCell percentile={entry.artPercentile} />
@@ -580,12 +583,15 @@ function renderCell(
     return (
       <span className="inline-flex items-center gap-1">
         {entry.expectedScore == null ? (
-          // Caso nulo: obra sem os 9 atributos da IA ainda não tem Nota Prevista.
+          // Caso nulo: obra sem a avaliação dos atributos ainda não tem Nota Prevista.
           // ScoreBadge não aceita title no estado "—", então o wrapper carrega o
           // tooltip nativo (mesmo texto do card da fila e da página da obra).
           <span title="Sem Nota Prevista ainda — aparece após a avaliação IA dos atributos da obra">
             {expectedBadge}
           </span>
+        ) : entry.expectedPreLevels ? (
+          // Obra pendente no Ranking: a Prevista ANTERIOR (foto de 31/12), marcada. É por ela que a lista ordena.
+          <PreLevelsExpectedFrame>{expectedBadge}</PreLevelsExpectedFrame>
         ) : (
           expectedBadge
         )}
@@ -2227,8 +2233,13 @@ function CardScores({
           violeta. Rótulo centralizado no chip cabe mesmo no card estreito. */}
       <div className="grid grid-cols-2 gap-2">
         <div
-          className={cn("flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-center", prevChipClass)}
-          title={LABELS.expected_score.tooltip_short}
+          className={cn(
+            "flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-center",
+            prevChipClass,
+            // Prevista ANTERIOR (obra pendente): tracejado, como na célula da Lista.
+            entry.expectedPreLevels && "border border-dashed",
+          )}
+          title={entry.expectedPreLevels ? PRE_LEVELS_EXPECTED_HINT : LABELS.expected_score.tooltip_short}
         >
           {/* Prevista sozinha, ou "Prevista / Real" quando você já avaliou (mesmo
               pareamento do cabeçalho da obra). O chip tinge pela faixa da Prevista. */}
@@ -2243,7 +2254,7 @@ function CardScores({
             )}
           </span>
           <span className="whitespace-nowrap text-[8.5px] font-bold uppercase tracking-wide text-muted-foreground">
-            {entry.userScore != null ? "Prevista / Real" : LABELS.expected_score.short}
+            {entry.expectedPreLevels ? "Prevista anterior" : entry.userScore != null ? "Prevista / Real" : LABELS.expected_score.short}
           </span>
         </div>
         <div

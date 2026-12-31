@@ -306,6 +306,8 @@ export interface WorkWithRelations extends Work {
    * passam por `getWorksByIds` o preenchem (ausente = não carregado).
    */
   attribute_levels?: ListLevels | null
+  /** Data da avaliação em níveis em vigor (coluna "Atrib."); `null` = pendente. Preenchido por `getWorksByIds`. */
+  levels_evaluated_at?: string | null
 }
 
 export interface AiEvaluationScore {

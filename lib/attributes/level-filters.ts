@@ -16,6 +16,20 @@ import type { WorkLevels } from "@/lib/attributes/levels"
 export const LEVEL_FILTER_PARAM_PREFIX = "nv_"
 
 /**
+ * "Avaliação dos atributos" (coluna "Atrib."): `?atrib=avaliadas` ou `?atrib=pendentes`. Dono único do nome
+ * do parâmetro e dos valores — as três páginas e o painel de filtros leem daqui.
+ */
+export const LEVELS_STATUS_PARAM = "atrib"
+export const LEVELS_STATUS_VALUES = { evaluated: "avaliadas", pending: "pendentes" } as const
+
+export function parseLevelsStatus(get: (key: string) => string | null | undefined): "evaluated" | "pending" | undefined {
+  const v = get(LEVELS_STATUS_PARAM)
+  if (v === LEVELS_STATUS_VALUES.evaluated) return "evaluated"
+  if (v === LEVELS_STATUS_VALUES.pending) return "pending"
+  return undefined
+}
+
+/**
  * Como cada atributo se filtra (mockup dos filtros, decisão 53, 27/12/2026): faixa "a partir de / até" nos
  * ordenados; "é um de" (seleção múltipla) em Época, Região e Dinamismo — e em Opinião, que é ordenada no
  * modelo mas tem três posições que se leem como escolhas.

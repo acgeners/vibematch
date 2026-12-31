@@ -828,7 +828,8 @@ async function withListLevels(works: WorkWithRelations[], adultFilter: "hide" | 
     const wl = levels.get(w.id)
     const state = (w as { edition_state?: string | null }).edition_state ?? null
     const attribute_levels = wl && levelsUsable(wl, state).ok ? listLevelsFrom(wl, isMixedEditionState(state) ? edition : null) : null
-    return { ...w, category_scores: [], attribute_levels }
+    // A data da avaliação em vigor (coluna "Atrib."): só quando ela é usável, como os níveis.
+    return { ...w, category_scores: [], attribute_levels, levels_evaluated_at: attribute_levels && wl ? wl.evaluatedAt : null }
   })
 }
 

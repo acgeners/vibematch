@@ -2,7 +2,7 @@
 
 import { LevelFilterControls } from "@/components/ranking/level-filter-controls"
 import { visibleLevelAttributes } from "@/lib/attributes/levels"
-import { LEVEL_FILTER_PARAM_PREFIX, describeLevelFilter, parseLevelFilters } from "@/lib/attributes/level-filters"
+import { LEVEL_FILTER_PARAM_PREFIX, LEVELS_STATUS_PARAM, describeLevelFilter, parseLevelFilters, parseLevelsStatus } from "@/lib/attributes/level-filters"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCallback, useMemo, useState, useTransition } from "react"
 import type { CSSProperties, ReactNode } from "react"
@@ -2646,6 +2646,16 @@ export function RankingFilters({
   pushRangeChip("align", LABELS.alignment_score.full, "min_align", "max_align", generalFmt("align"))
   pushRangeChip("platform", LABELS.platform_avg.full, "min_platform_avg", "max_platform_avg", generalFmt("platform"))
   pushRangeChip("votes", LABELS.total_votes.full, "min_votes", "max_votes", generalFmt("votes"))
+  // "Avaliação dos atributos" (coluna "Atrib."): só as avaliadas ou só as pendentes.
+  {
+    const st = parseLevelsStatus((k) => searchParams.get(k))
+    if (st)
+      activeFilterChips.push({
+        key: "atrib",
+        label: st === "pending" ? "Atributos: só as pendentes" : "Atributos: só as avaliadas",
+        onClear: () => updateParams({ [LEVELS_STATUS_PARAM]: null }),
+      })
+  }
   // Níveis (mig 233): um chip por atributo filtrado, com o texto do dono dos filtros.
   for (const f of parseLevelFilters((k) => searchParams.get(k))) {
     activeFilterChips.push({

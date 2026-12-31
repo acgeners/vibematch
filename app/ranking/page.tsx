@@ -1,7 +1,6 @@
 import { getRanking, type RankingFilters, type RankingSortBy, type SortLevel } from "@/server/queries/ranking"
-import { PendingWorksSection } from "@/components/ranking/pending-works-section"
 import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
-import { parseLevelFilters } from "@/lib/attributes/level-filters"
+import { parseLevelFilters, parseLevelsStatus } from "@/lib/attributes/level-filters"
 import { PendingLevelsNote } from "@/components/ranking/pending-levels-note"
 import type { RankingMeta } from "@/server/queries/ranking"
 import { sanitizeInterestSelection } from "@/lib/interest-sentinels"
@@ -170,6 +169,8 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
     "updated_at", "last_read_at",
+    // Coluna "Atrib." (avaliação dos atributos em níveis)
+    "levels_status",
     // Critérios IA
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
     // Níveis dos atributos ORDENADOS (mig 233)
@@ -311,9 +312,11 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
       const doMood = (moodPreset?.levelFilters ?? []).filter((f) => !daUrl.some((u) => u.attribute === f.attribute))
       return [...daUrl, ...doMood]
     })(),
+    levelsStatus: parseLevelsStatus((k) => str(k)),
   }
-  // As PENDENTES saem da lista ordenada pela Prevista e vão para uma seção própria (alternativa B).
-  const rankingMeta: RankingMeta = { collectPending: true }
+  // As PENDENTES ficam NA lista, com a Nota Prevista ANTERIOR (foto de 31/12), marcada — decisão da
+  // curadora de 31/12/2026: é por ela que se escolhe o que avaliar primeiro. A seção separada do fim saiu.
+  const rankingMeta: RankingMeta = {}
 
   // getRanking (a query pesada) roda em paralelo com TUDO que não alimenta `filters`: os
   // metadados do painel (gêneros/tags/status/presets) e as queries independentes da lista.
@@ -325,7 +328,7 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
     scoreThresholds, tierBandWidth, lowCoverageIds, staleAlignmentCount, recalcState, criterionPrefs,
     criterionMoments, highlightWeights, favoriteGroups,
   ] = await Promise.all([
-    getRanking(filters, { meta: rankingMeta }),
+    getRanking(filters, { meta: rankingMeta, preLevelsExpected: true }),
     getAllGenres(),
     getGenreCatTypes(),
     getAllTags(),
@@ -431,22 +434,10 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
         showAdultFilter
       />
 
-      <PendingLevelsNote meta={{ pendingExcludedByLevel: rankingMeta.pendingExcludedByLevel }} ordersByPrediction={false} />
+      <PendingLevelsNote meta={rankingMeta} ordersByPrediction={false} />
 
       <RankingTable entries={entries} scoreThresholds={scoreThresholds} defaultSort={defaultSort} sortBasis={sortBasis} isPaid={isPaid} tierBandWidth={effectiveTierBandWidth} criterionPrefs={criterionPrefs} criterionMoments={criterionMoments} highlightWeights={highlightWeights} favoriteGroups={favoriteGroups} />
 
-      <PendingWorksSection
-        rows={(rankingMeta.pendingEntries ?? []).map((e) => ({
-          workId: e.workId,
-          title: e.title,
-          coverUrls: e.coverUrls,
-          publicationStatusId: e.publicationStatusId,
-          personalFitPercentile: e.personalFitPercentile,
-          platformAvg: e.platformAvg,
-          personalStatusSymbol: e.personalStatusSymbol,
-          personalStatus: e.personalStatus,
-        }))}
-      />
     </div>
   )
 }

@@ -353,12 +353,12 @@ código que muda, é o que ele quer dizer.
 GRAVA (catálogo ou o log de custo em `ai_api_calls`). Mandá-los pro local descartável perde o
 trabalho no próximo `db:pull`, falha mais cara que o egress que o `.env.analysis` evita. Hoje
 cada arquivo `.ts`/`.mjs`/`.js` **rastreado pelo git**, fora do `package.json` e que toca o
-banco declara um dos dois (**115 arquivos, remedidos em 2026-12-18**):
+banco declara um dos dois (**116 arquivos, remedidos em 2026-12-31**):
 
 | declaração | quantos | o que significa |
 |---|---|---|
 | `--env-file=.env.analysis` na linha de uso | **45** | só LÊ ⇒ vai pro local, de graça |
-| `ALVO: NUVEM` no cabeçalho | **58** | GRAVA ⇒ tem que ir pra nuvem |
+| `ALVO: NUVEM` no cabeçalho | **59** | GRAVA ⇒ tem que ir pra nuvem |
 | (não tocam o banco) | 9 | fora da régua — entrou o `smoke-browser.mjs`, que só abre rota |
 
 🔴 **A régua tem DOIS rótulos e o mundo tem TRÊS casos — `smoke-logado.mjs` é o terceiro.**
@@ -2261,6 +2261,12 @@ colunas hoje e o padrão do `/ranking` liga **20 delas** (22 renderizadas, soma 
 **0,695**). Varredura por contagem, com as colunas na ordem canônica: 0 cortadas até 13, **1** em
 16, **3** em 19, **7** em 22, 11 em 25, 16 em 33 — ou seja um teto por CONTAGEM (a saída "c")
 seria proxy grosseiro, porque o que decide é QUAIS colunas.
+
+## Obra sem a avaliação em níveis: coluna "Atrib." e Nota Prevista anterior (temporário)
+
+**No `/ranking`, obra sem avaliação em níveis entra na lista com a Nota Prevista ANTERIOR — a foto de 31/12/2026 em `pre_levels_expected` (mig 235, carregada por `scripts/carregar-prevista-anterior.ts`) —, marcada com contorno tracejado, e ordena com as demais (decisão da curadora, 31/12/2026: é por ela que se escolhe o que avaliar primeiro).** Regra única: `resolvePreLevelsExpected` (`lib/ranking/pre-levels-expected.ts`) — só obra sem níveis usáveis e sem Prevista viva; obra avaliada nunca mostra a foto. Só o `/ranking` pede (`preLevelsExpected: true`); Prioridade e Chance dessas obras ficam vazias. A tabela é uma foto: nada a recalcula, e sai quando o catálogo estiver avaliado.
+**A coluna "Atrib." (`levels_status`, Catálogo, Favoritos e Ranking) diz só se a obra já tem a avaliação em níveis: ✓ (data no tooltip) ou vazia.** Substituiu a "IA" (`ai_status`, estágio da v32, que dizia "Avaliado" para obra pendente). O filtro é `?atrib=avaliadas|pendentes` (`parseLevelsStatus`); com "pendentes" os filtros por nível não se aplicam. Na página da obra o aviso é o chip azul "Atributos: avaliação pendente" do painel do topo.
+**Coluna nova que o config salvo não conhece entra na posição CANÔNICA (`normalizeWorkColumnConfig`), não no fim;** bump de versão só quando ela nasce oculta num namespace.
 
 ## Coluna sem largura declarada cai em 100px — e o conteúdo dela some sem nada acusar
 
@@ -4171,13 +4177,14 @@ faz `relatar()` devolver `false`. É o "declara o que esperava achar" do título
 
 ### Onde vale, e a válvula
 
-Aplicado a **21 scripts** de correção: `adult-content-retroactive-bounds` · `normalizar-titulos` · `status-pela-traducao` · `capas-semanal`
+Aplicado a **22 scripts** de correção: `adult-content-retroactive-bounds` · `normalizar-titulos` · `status-pela-traducao` · `capas-semanal`
 · `normalizar-titulos-alternativos` · `reverter-calibracao-auto-aplicada` ·
 `backfill-faixa-citada` · `repick-dead-covers` · `seed-art-signal` · `tag-r19-adult` ·
 `push-opening-structure` · `recalcular-vies-da-dona` · `reconciliar-inferencia-estrutural` ·
 `backup-icloud` (não corrige nada, mas o seu "nada a enviar" também prova que olhou) ·
 `limpar-sufixo-legado-mangaupdates` · `conferir-links-comix` · `carregar-classificacao-etaria` ·
-`restaurar-nota-das-categorias` · `desfazer-descarte-2026-11-22` · `incorporar-revisao-de-notas`.
+`restaurar-nota-das-categorias` · `desfazer-descarte-2026-11-22` · `incorporar-revisao-de-notas` ·
+`carregar-prevista-anterior`.
 
 ⚠️ **`funil.nadaAFazer("…")` substitui o `console.log` da frase**, e não é estilo: separados,
 volta a ser possível imprimir a conclusão sem a evidência, que é o estado exato que custou o

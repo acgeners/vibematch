@@ -43,6 +43,11 @@ export interface BussolaDatum extends BussolaMeasureInput {
   publicationStatusShort?: string | null
   publicationStatusColor?: string | null
   expectedScore: number | null
+  /**
+   * A `expectedScore` é a Nota Prevista ANTERIOR (obra pendente no /ranking). Opcional: só o Ranking a
+   * produz; o comparador nunca mostra a nota anterior, então ausente = "não é".
+   */
+  expectedPreLevels?: boolean
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)

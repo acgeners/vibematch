@@ -39,6 +39,7 @@ import {
   type LinkRow,
 } from "@/lib/ranking/bussola-links"
 import { getBussolaLinks } from "@/server/actions/bussola"
+import { PRE_LEVELS_EXPECTED_HINT } from "@/components/ranking/levels-status-cell"
 
 /**
  * Bússola do /ranking: o MAPA DE CAPAS (redesenho aprovado no mockup de 16/11/2026).
@@ -1086,7 +1087,9 @@ function SelectedWork({
           />
         </div>
         <div className="flex items-baseline justify-between border-b border-border px-3 py-2.5 text-[12px] text-muted-foreground">
-          <span>Nota Prevista</span>
+          <span title={e.expectedPreLevels ? PRE_LEVELS_EXPECTED_HINT : undefined}>
+            {e.expectedPreLevels ? "Nota Prevista anterior" : "Nota Prevista"}
+          </span>
           <b className={cn("font-mono text-[18px]", getScoreTextColor(e.expectedScore, thresholds))}>
             {e.expectedScore != null ? fmtScore(e.expectedScore) : "—"}
           </b>
