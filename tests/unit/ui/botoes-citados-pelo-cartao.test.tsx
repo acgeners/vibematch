@@ -68,7 +68,8 @@ describe("botões citados pelo cartão do Gerar tudo", () => {
     if (v.advice.kind !== "missing") throw new Error(v.advice.kind)
     const action = v.advice.missing.find((x) => x.key === "scores")?.action
     expect(action).toBe(WORK_ACTION_LABELS.evaluate)
-    render(<EvaluateLevelsButton workId="w1" workTitle="Obra" evaluated={false} label={WORK_ACTION_LABELS.evaluate} />)
-    expect(screen.getByRole("button", { name: action })).toBeTruthy()
+    // o botão leva o custo aproximado ao lado do nome (um clique só, 31/12/2026): o nome citado é o começo dele
+    render(<EvaluateLevelsButton workId="w1" workTitle="Obra" evaluated={false} label={WORK_ACTION_LABELS.evaluate} approxUsd={0.22} ceilingUsd={0.65} />)
+    expect(screen.getByRole("button", { name: new RegExp(`^${action}`) })).toBeTruthy()
   })
 })

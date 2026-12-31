@@ -31,7 +31,7 @@ import type { TagEditionFlags } from "@/server/queries/edition-scores"
 import { AiEvaluationButton } from "@/components/titles/ai-evaluation-button"
 import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { levelsUsable } from "@/lib/attributes/levels"
-import { isLevelsAppEvaluationEnabled } from "@/server/attributes/evaluate-levels"
+import { isLevelsAppEvaluationEnabled, levelsAppEvaluationCost } from "@/server/attributes/evaluate-levels"
 import { PRE_LEVELS_NOTE, isPreLevelsRanking } from "@/lib/attributes/pre-levels"
 import { ComixResolutionWatcher } from "@/components/titles/comix-resolution-watcher"
 import { UpdateProgressWatcher } from "@/components/titles/update-progress-watcher"
@@ -1404,8 +1404,8 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
       <AttributeLevelsCard
         workId={work.id as string}
         workTitle={work.title as string}
-        // Só a curadoria, e só com a avaliação pelo app LIGADA (desligada por padrão).
-        canEvaluate={isAdmin && isLevelsAppEvaluationEnabled()}
+        // Só a curadoria, e só com a avaliação pelo app LIGADA (desligada por padrão). Presente = pode avaliar.
+        evaluation={isAdmin && isLevelsAppEvaluationEnabled() ? levelsAppEvaluationCost() : null}
         newReviewsSinceEvidence={levelsGrowth?.newUseful ?? null}
         levels={workLevels}
         editionState={(work.edition_state as string | null) ?? null}

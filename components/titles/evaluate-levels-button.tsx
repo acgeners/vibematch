@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { evaluateWorkLevelsAction } from "@/server/actions/attribute-levels"
@@ -10,31 +10,43 @@ import { runTask } from "@/lib/tasks-store"
 import { formatUsd, makeUsdScale } from "@/lib/format/money"
 import { useRefresh } from "@/lib/use-refresh"
 
+/** Esperado e teto lado a lado: UMA régua (regra do dinheiro). Serve ao botão e à pergunta de custo. */
+function reguaDeCusto(esperado: number, maximo: number) {
+  const r = makeUsdScale(esperado, maximo)
+  return { esperado: r.format(esperado), maximo: r.format(maximo) }
+}
+
 /**
  * "Avaliar com IA" / "Reavaliar com IA" no cartão Atributos — a avaliação dos 15 atributos em NÍVEIS
  * (configuração B). Só renderizado pela página quando a avaliação pelo app está LIGADA e quem olha é a
  * curadoria.
  *
- * Duas etapas, e só a segunda custa:
- *   1. a estimativa (âmbar, nesta tela): busca as reviews atuais, monta a mensagem e devolve o custo — o
- *      servidor não chama o provider sem um teto confirmado;
- *   2. a avaliação (azul, `runTask`): grava no banco, então segue viva se você sair da página.
- * Antes da 1ª, se a obra não tem review nenhuma, a pergunta é essa (como na v32).
+ * Um clique só (decisão da curadora, 31/12/2026): o botão mostra o custo aproximado e já dispara a avaliação
+ * (azul, `runTask`: grava no banco, então segue viva se você sair da página), confirmando o teto FIXO
+ * (`NIVEIS_TETO_AVULSO_USD`, que a página passa). Até 31/12 havia uma etapa antes, só para calcular o custo da obra;
+ * ela saiu porque o custo quase não varia entre obras. O servidor continua recusando chamar o provider sem teto
+ * confirmado: se o máximo desta obra passar do teto fixo, ou se ela não tiver review nenhuma, ele devolve a pergunta
+ * antes de cobrar, e ela aparece aqui.
  */
 export function EvaluateLevelsButton({
   workId,
   workTitle,
   label,
   evaluated,
+  approxUsd,
+  ceilingUsd,
 }: {
   workId: string
   workTitle: string
   label: string
   /** A obra já tem uma avaliação em níveis em vigor (o texto do resultado inválido muda). */
   evaluated: boolean
+  /** Custo aproximado de uma avaliação avulsa (`custoAproximadoAvulso`). */
+  approxUsd: number
+  /** Teto fixo confirmado pelo clique (`NIVEIS_TETO_AVULSO_USD`). */
+  ceilingUsd: number
 }) {
   const refresh = useRefresh()
-  const [estimating, start] = useTransition()
   const taskId = `levels-eval:${workId}`
   const running = useAppTasks().some((t) => t.id === taskId && t.status === "running")
   const [pergunta, setPergunta] = useState<
@@ -44,6 +56,7 @@ export function EvaluateLevelsButton({
   const [aviso, setAviso] = useState<string | null>(null)
 
   const confirmLabel = evaluated ? "Reavaliar" : "Avaliar"
+  const custo = reguaDeCusto(approxUsd, ceilingUsd)
 
   /** Trata a resposta que pede uma decisão (custo ou reviews); devolve `true` se tratou. */
   const perguntar = (r: EvaluateLevelsOutcome): boolean => {
@@ -58,18 +71,8 @@ export function EvaluateLevelsButton({
     return false
   }
 
-  // Etapa 1: a estimativa. Nada é cobrado — o servidor recusa chamar o provider sem teto confirmado.
-  const estimar = (proceedWithoutReviews = semReviews) =>
-    start(async () => {
-      setAviso(null)
-      const r = await evaluateWorkLevelsAction(workId, { proceedWithoutReviews })
-      if (perguntar(r)) return
-      setPergunta(null)
-      setAviso(r.kind === "disabled" ? r.message : r.kind === "error" ? r.error : "Resposta inesperada: nada foi cobrado.")
-    })
-
-  // Etapa 2: a avaliação paga, com o teto que você viu. Tarefa durável (grava no banco).
-  const avaliar = (confirmedMaxUsd: number) => {
+  // A avaliação paga, com o teto confirmado. Tarefa durável (grava no banco).
+  const avaliar = (confirmedMaxUsd: number, proceedWithoutReviews: boolean) => {
     setPergunta(null)
     setAviso(null)
     runTask<EvaluateLevelsOutcome>({
@@ -78,7 +81,7 @@ export function EvaluateLevelsButton({
       label: `Avaliando atributos: ${workTitle}`,
       href: `/catalog/${workId}`,
       run: async () => {
-        const r = await evaluateWorkLevelsAction(workId, { confirmedMaxUsd, proceedWithoutReviews: semReviews })
+        const r = await evaluateWorkLevelsAction(workId, { confirmedMaxUsd, proceedWithoutReviews })
         // As actions daqui devolvem o erro em vez de lançar: sem o throw, o indicador diria "pronto" para uma falha.
         if (r.kind === "error") throw new Error(r.error)
         if (r.kind === "disabled") throw new Error(r.message)
@@ -92,7 +95,7 @@ export function EvaluateLevelsButton({
             }
           : null,
       onDone: (r) => {
-        // O custo mudou entre a estimativa e a confirmação (as reviews mudaram): pergunta de novo, sem cobrar.
+        // O máximo desta obra passou do teto, ou ela não tem review: pergunta, sem ter cobrado nada.
         if (perguntar(r)) return
         if (r.kind !== "done") return
         if (r.becameCurrent) {
@@ -117,29 +120,33 @@ export function EvaluateLevelsButton({
       {pergunta?.tipo === "custo" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-muted-foreground">
-            {/* Esperado e teto lado a lado: UMA régua (regra do dinheiro). */}
             {(() => {
-              const r = makeUsdScale(pergunta.esperado, pergunta.maximo)
+              const r = reguaDeCusto(pergunta.esperado, pergunta.maximo)
               const lidas = `${pergunta.reviews} ${pergunta.reviews === 1 ? "review" : "reviews"}`
-              return `Avaliar os 15 atributos em níveis (lê ${lidas}) custa por volta de ${r.format(pergunta.esperado)}, no máximo ${r.format(pergunta.maximo)}. Só é cobrado se você confirmar.`
+              return `Esta obra passa do teto de ${formatUsd(ceilingUsd)}: avaliar (lê ${lidas}) custa por volta de ${r.esperado}, no máximo ${r.maximo}. Só é cobrado se você confirmar.`
             })()}
           </span>
-          <Button size="sm" disabled={running} onClick={() => avaliar(pergunta.maximo)}>{confirmLabel}</Button>
+          <Button size="sm" disabled={running} onClick={() => avaliar(pergunta.maximo, semReviews)}>{confirmLabel}</Button>
           <Button size="sm" variant="ghost" onClick={() => setPergunta(null)}>Cancelar</Button>
         </div>
       ) : pergunta?.tipo === "reviews" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-muted-foreground">Sem reviews externas: a avaliação se apoia só na sinopse e nas tags.</span>
-          <Button size="sm" disabled={estimating} onClick={() => { setSemReviews(true); estimar(true) }}>Continuar mesmo assim</Button>
+          <Button size="sm" disabled={running} onClick={() => { setSemReviews(true); avaliar(ceilingUsd, true) }}>Continuar mesmo assim</Button>
           <Button size="sm" variant="ghost" onClick={() => setPergunta(null)}>Cancelar</Button>
         </div>
       ) : (
-        <Button size="sm" variant="outline" disabled={estimating || running} onClick={() => estimar()}>
-          {running ? "Avaliando…" : estimating ? "Calculando o custo…" : label}
-        </Button>
-      )}
-      {estimating && (
-        <p className="text-xs text-muted-foreground">Buscando as reviews atuais para calcular o custo. Pode levar até um minuto; nada é cobrado nesta etapa.</p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Button size="sm" variant="outline" disabled={running} onClick={() => avaliar(ceilingUsd, semReviews)}>
+            {running ? "Avaliando…" : label}
+            {!running && <span className="font-normal text-muted-foreground">~{custo.esperado}</span>}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {running
+              ? "Buscando as reviews atuais e avaliando. Pode levar alguns minutos; pode sair da página."
+              : `Custa por volta de ${custo.esperado} (até ${custo.maximo}; acima disso, pergunta antes).`}
+          </span>
+        </div>
       )}
       {aviso && <p className="text-xs text-muted-foreground">{aviso}</p>}
     </div>

@@ -44,7 +44,7 @@ export function AttributeLevelsCard({
   editionState,
   activeEdition,
   hideOnNormal,
-  canEvaluate = false,
+  evaluation = null,
   newReviewsSinceEvidence = null,
 }: {
   workId: string
@@ -54,8 +54,11 @@ export function AttributeLevelsCard({
   activeEdition: "normal" | "r18" | null
   /** Texto que cita conteúdo sexual explícito não aparece na versão normal (régua da ficha). */
   hideOnNormal: (text: string | null | undefined) => boolean
-  /** Curadoria COM a avaliação pelo app ligada (`NIVEIS_AVALIAR_NO_APP`). Desligada, o botão não existe. */
-  canEvaluate?: boolean
+  /**
+   * Presente só para a curadoria COM a avaliação pelo app ligada (`NIVEIS_AVALIAR_NO_APP`): o custo aproximado que o
+   * botão mostra e o teto que o clique confirma (`levelsAppEvaluationCost`). Ausente, o botão não existe.
+   */
+  evaluation?: { approxUsd: number; ceilingUsd: number } | null
   /** Reviews úteis que entraram depois da data da evidência da avaliação em vigor (`null` = sem avaliação). */
   newReviewsSinceEvidence?: number | null
 }) {
@@ -77,13 +80,14 @@ export function AttributeLevelsCard({
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">{motivoPendente}</p>
-          {canEvaluate && (
+          {evaluation && (
             // Com avaliação (a estrutura de versões mudou desde ela) é REavaliação; sem nenhuma, a 1ª.
             <EvaluateLevelsButton
               workId={workId}
               workTitle={workTitle}
               evaluated={levels != null}
               label={levels ? WORK_ACTION_LABELS.reevaluate : WORK_ACTION_LABELS.evaluate}
+              {...evaluation}
             />
           )}
         </CardContent>
@@ -202,9 +206,9 @@ export function AttributeLevelsCard({
         </p>
       </CardHeader>
       <CardContent>
-        {canEvaluate && (
+        {evaluation && (
           <div className="mb-3">
-            <EvaluateLevelsButton workId={workId} workTitle={workTitle} evaluated label={WORK_ACTION_LABELS.reevaluate} />
+            <EvaluateLevelsButton workId={workId} workTitle={workTitle} evaluated label={WORK_ACTION_LABELS.reevaluate} {...evaluation} />
           </div>
         )}
         {w.summary && !hideOnNormal(w.summary) && (
