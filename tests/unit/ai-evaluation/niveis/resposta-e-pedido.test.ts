@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { NIVEIS_ATRIBUTOS } from "@/lib/ai-evaluation/niveis/atributos"
 import { NIVEIS_SISTEMA, NIVEIS_FERRAMENTA, niveisConfiguracaoUsada } from "@/lib/ai-evaluation/niveis/config"
 import { custoDoUso, custoEsperado, custoMaximoGarantido, custoPiorCaso, parametrosDosNiveis, quantosCabemNoTeto, travaDoOrcamento } from "@/lib/ai-evaluation/niveis/pedido"
-import { artePelasListas, conferirResultado, interpretarNiveis, nivelEmDegraus, opiniaoPelasListas } from "@/lib/ai-evaluation/niveis/resposta"
+import { NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS, artePelasListas, conferirResultado, interpretarNiveis, nivelEmDegraus, opiniaoPelasListas } from "@/lib/ai-evaluation/niveis/resposta"
 import type { ResultadoDoPedido } from "@/lib/ai-evaluation/niveis/resposta"
 
 /** Uma resposta sintética válida (níveis do meio de cada tabela, listas vazias). */
@@ -98,15 +98,65 @@ describe("Níveis · conferência da resposta (mesmas mensagens do executor dos 
     expect(conferirResultado(ok(semJust), { duasVersoes: true }).problemas).toContain("versao_normal: sem justificativa")
   })
 
-  it("listas da Arte faltando valem pela convenção (nível da IA); outra falta não", () => {
+  it("listas da Arte faltando valem pela convenção (nível da IA)", () => {
     const r = respostaValida()
     delete r.arte.elogio
     const c = conferirResultado(ok(r), { duasVersoes: false })
     expect(c.situacao).toBe("valida_convencao_arte")
     expect(interpretarNiveis(c, { duasVersoes: false }).atributos.arte.origem).toBe("ia_sem_lista")
-    const r2 = respostaValida()
-    delete r2.opiniao_protagonista.elogio
-    expect(conferirResultado(ok(r2), { duasVersoes: false }).situacao).toBe("invalida")
+  })
+
+  it("🔴 a convenção vale também para Protagonista Marcante e Opinião: a resposta recusada de 31/12 passa, nada é completado", () => {
+    // A forma real das recusas (How to Prey on Your Master, 31/12): "Divide a condução" com baixa confiança, sem o nome nem
+    // as listas da Protagonista, e sem as listas da Opinião e da Arte.
+    const r = respostaValida()
+    r.protagonista_marcante = { nivel: "Divide a condução", justificativa: "Os leitores a chamam de forte, mas quase não descrevem o que ela faz.", baixa_confianca: true }
+    r.opiniao_protagonista = { nivel: "Elogiada", justificativa: "Leitores gostam dela.", baixa_confianca: false }
+    r.arte = { nivel: "Boa", justificativa: "Leitores elogiam o desenho.", baixa_confianca: false }
+    const c = conferirResultado(ok(r), { duasVersoes: false })
+    expect(c.situacao).toBe("valida_convencao_arte")
+    expect(c.problemas).toEqual(expect.arrayContaining(["protagonista_marcante: faltou protagonista", "protagonista_marcante: faltou conduz", "opiniao_protagonista: faltou motivos_critica"]))
+    const n = interpretarNiveis(c, { duasVersoes: false })
+    expect(n.atributos.protagonista_marcante).toMatchObject({ nivel: "Divide a condução", origem: "ia", baixaConfianca: true, extras: {} })
+    expect(n.atributos.opiniao_protagonista).toMatchObject({ nivel: "Elogiada", nivelDaIa: "Elogiada", origem: "ia_sem_lista", extras: {} })
+    expect(n.atributos.arte).toMatchObject({ nivel: "Boa", origem: "ia_sem_lista" })
+  })
+
+  it("Opinião com só UMA das listas: vale o nível da IA, não a régua das listas pela metade", () => {
+    const r = respostaValida()
+    r.opiniao_protagonista = { ...r.opiniao_protagonista, nivel: "Sem consenso", elogio: ["R1", "R2", "R3"] }
+    delete r.opiniao_protagonista.critica
+    const c = conferirResultado(ok(r), { duasVersoes: false })
+    expect(c.situacao).toBe("valida_convencao_arte")
+    expect(interpretarNiveis(c, { duasVersoes: false }).atributos.opiniao_protagonista).toMatchObject({ nivel: "Sem consenso", origem: "ia_sem_lista" })
+  })
+
+  it("a convenção só cobre campo extra FALTANDO: id fora do padrão, valor fora da lista e falta fora dos extras seguem recusando", () => {
+    const conduz = respostaValida()
+    conduz.protagonista_marcante.conduz = ["R1", "X2"]
+    expect(conferirResultado(ok(conduz), { duasVersoes: false }).situacao).toBe("invalida")
+    const motivo = respostaValida()
+    motivo.opiniao_protagonista.motivos_critica = ["inventado"]
+    expect(conferirResultado(ok(motivo), { duasVersoes: false }).situacao).toBe("invalida")
+    const just = respostaValida()
+    delete just.protagonista_marcante.protagonista
+    delete just.protagonista_marcante.justificativa
+    expect(conferirResultado(ok(just), { duasVersoes: false }).situacao).toBe("invalida")
+    const ausente = respostaValida()
+    delete ausente.opiniao_protagonista
+    expect(conferirResultado(ok(ausente), { duasVersoes: false }).situacao).toBe("invalida")
+  })
+
+  it("os problemas aceitos derivam dos extras: os 4 da Arte de antes, os da Protagonista e da Opinião, e nenhum outro atributo", () => {
+    for (const p of ["arte: faltou elogio", "arte: faltou critica", "arte.elogio: não é lista", "arte.critica: não é lista"]) expect(NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.has(p)).toBe(true)
+    expect(NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.has("protagonista_marcante: faltou protagonista")).toBe(true)
+    expect(NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.has("protagonista_marcante.passiva: não é lista")).toBe(true)
+    // o nome é texto, não lista: "não é lista" nunca vale para ele
+    expect(NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.has("protagonista_marcante.protagonista: não é lista")).toBe(false)
+    expect(NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.has("opiniao_protagonista: faltou motivos_elogio")).toBe(true)
+    const atributos = new Set([...NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS].map((p) => p.split(/[.:]/)[0]))
+    expect([...atributos].sort()).toEqual(["arte", "opiniao_protagonista", "protagonista_marcante"])
+    expect(NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.size).toBe(4 + 3 + 2 + 4 + 4)
   })
 
   it("ids fora do padrão, ferramenta chamada duas vezes, corte em max_tokens, recusa e erro do lote são falhas", () => {

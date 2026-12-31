@@ -56,7 +56,7 @@ describe("trava das duas versões: depois do reenvio único", () => {
     for (const ruim of [{ problemas: ["sem tool_use"] }, { problemas: ["cortada em max_tokens"] }, { problemas: ["conteudo_adulto: ausente"] }, { problemas: ["versao_normal: nível fora da lista"] }, { resultado: "errored", problemas: ["lote:errored {}"] }]) {
       expect(reenvioTrouxeVersaoNormal(re(f, ruim))).toBe(false)
     }
-    expect(reenvioTrouxeVersaoNormal(re(f, { problemas: ["opiniao_protagonista: faltou elogio"] }))).toBe(true) // inválida por outro motivo, mas com a versão normal
+    expect(reenvioTrouxeVersaoNormal(re(f, { problemas: ["humor: sem justificativa"] }))).toBe(true) // inválida por outro motivo, mas com a versão normal
     expect(duasVersoesDepoisDoReenvio([f], [re(f, { resultado: "expired", problemas: [] })]).naoReenviadas).toBe(1) // expirado não é resposta
   })
 
@@ -69,7 +69,7 @@ describe("trava das duas versões: depois do reenvio único", () => {
 
   it("taxas antes e depois do reenvio, registradas separadamente", () => {
     const fv = semNormal()
-    const fi = item({ problemas: ["opiniao_protagonista: faltou elogio"] })
+    const fi = item({ problemas: ["humor: sem justificativa"] }) // lista extra faltando não serve: vale pela convenção das listas
     const fi2 = item({ problemas: ["sem tool_use"] })
     const piloto = [...Array.from({ length: 7 }, () => item()), duas(), fv, fi, fi2]
     const t = taxasAntesEDepoisDoReenvio(piloto, [re(fv), re(fi), re(fi2, { problemas: ["sem tool_use"] })])
