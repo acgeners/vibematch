@@ -69,7 +69,9 @@ describe("abas da página da obra", () => {
     const ia = aba("ai")
     // ⚠️ Casa o COMPONENTE, não a forma do laço: a versão anterior exigia
     // `CRITERION_SLUGS.map` e reprovou quando ele virou `for`, com a grade no mesmo lugar.
-    expect(ia).toContain("<CriteriaGrid")
+    // Modo dos níveis (mig 233): a leitura da IA são os 15 atributos em NÍVEIS (o cartão "Atributos").
+    expect(ia).toContain("<AttributeLevelsCard")
+    expect(ia).not.toContain("<CriteriaGrid")
     expect(ia).toContain("<WorkReviewsCard")
     // A estimativa de arte é PILOTO e ainda não está no repositório — quando entrar, é
     // aqui que ela mora (é leitura da IA sobre as reviews, não ficha da obra). Condicional
@@ -103,20 +105,16 @@ describe("abas da página da obra", () => {
     if (SOURCE.includes("ArtEstimateCard")) expect(geral).not.toContain("<ArtEstimateCard")
   })
 
-  it("o resumo da avaliação abre o bloco de critérios, e não é mais card próprio", () => {
+  it("o resumo da avaliação não é card próprio na Visão Geral (mora no cartão dos atributos)", () => {
     // Medido em 400 obras: o resumo sobrepõe 4,4% do vocabulário da sinopse (não é
-    // redundante com ela) e 46% do das justificativas — é o contexto das nove notas.
+    // redundante com ela) e 46% do das justificativas — é o contexto das notas.
+    // Modo dos níveis (mig 233): o resumo da avaliação NOVA abre o cartão "Atributos" (dentro dele);
+    // o da v32 (`latestAiEval.summary`) saiu da página.
     const geral = aba("overview")
     expect(geral).not.toContain("Resumo da última avaliação IA")
-    expect(geral).not.toContain("latestAiEval.summary")
-
-    const ia = aba("ai")
-    const criterios = ia.slice(ia.indexOf("Notas por critério"))
-    expect(criterios).toContain("latestAiEval.summary")
-    // Antes da grade dos 9, não depois: ele existe pra dar contexto à leitura dos números.
-    expect(criterios.indexOf("latestAiEval.summary")).toBeLessThan(
-      criterios.indexOf("<CriteriaGrid"),
-    )
+    expect(SOURCE).not.toContain("latestAiEval.summary")
+    const card = readFileSync(resolve(process.cwd(), "components/titles/attribute-levels-card.tsx"), "utf8")
+    expect(card).toMatch(/\bw\.summary\b/)
   })
 
   it('"Gerar tudo" continua fora da aba da IA', () => {

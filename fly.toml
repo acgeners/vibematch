@@ -6,9 +6,13 @@ primary_region = "gru"
   [build.args]
     NEXT_PUBLIC_SUPABASE_URL = "https://obwlwukwovetgjqdpizd.supabase.co"
     NEXT_PUBLIC_SUPABASE_ANON_KEY = "sb_publishable_U7-TZWz9sq89uj8i3uYE0A_sDzi-c1s"  # publishable/anon, ok no toml
+    # Lacre dos atributos protegidos dos níveis ENCERRADO na publicação (D6, 30/12/2026). Igual em [env], abaixo.
+    NEXT_PUBLIC_NIVEIS_LACRE = ""
 
 [env]
   NODE_ENV = "production"
+  # Igual ao [build.args]: o lacre é embutido no build, e o servidor precisa ler o MESMO valor (D6).
+  NEXT_PUBLIC_NIVEIS_LACRE = ""
   TZ = "America/Sao_Paulo"
   # Host público, para os links que o Supabase monta e envia por email (reset de senha).
   # Não pode sair dos headers: atrás do proxy o servidor enxerga 0.0.0.0:3000 (ver lib/site-url.ts).

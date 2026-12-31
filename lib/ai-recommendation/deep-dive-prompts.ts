@@ -1,13 +1,10 @@
 import { CRITERIA_INFO } from "@/lib/constants/criteria"
+import { LEVELS_COHERENCE_RULE, levelsPromptLegend, levelsPromptLine } from "@/lib/attributes/levels-prompt"
+import { profileForLevelsPrompt } from "@/lib/attributes/pre-levels"
 import { CRITERION_SLUGS } from "@/types/domain"
 import { POST_READING_WEIGHT_LABELS, type PostReadingScoreField } from "@/lib/constants/post-reading-criteria"
 import { formatOwnAssessment, OWN_ASSESSMENT_PROMPT_RULE, type OwnAssessment } from "./own-assessment"
-import {
-  CRITERIA_COHERENCE_RULE,
-  CRITERIA_SCALE_LEGEND,
-  formatPreferenceRulesBlock,
-  formatReviewDigestBlock,
-} from "./prompts"
+import { formatPreferenceRulesBlock, formatReviewDigestBlock } from "./prompts"
 import type {
   CandidateReview,
   DeepDiveAlternativeCandidate,
@@ -39,7 +36,7 @@ export const DEEP_DIVE_SYSTEM_PROMPT = `Você é um Consultor de Leitura que faz
 Você recebe:
 - PERFIL DE GOSTO consolidado (loved/avoided tags, criterion_preferences, narrative_patterns, summary).
 - HISTÓRICO RECENTE: últimas obras que o user re-avaliou (sinal de mood/foco atual).
-- OBRA ALVO: sinopse + tags agrupadas + 9 category_scores IA + plataforma + até 10 reviews citáveis (rotuladas R1..R10) + a avaliação pessoal do user SOBRE ELA, quando ele já a leu.
+- OBRA ALVO: sinopse + tags agrupadas + atributos da IA em níveis (ou "avaliação pendente") + plataforma + até 10 reviews citáveis (rotuladas R1..R10) + a avaliação pessoal do user SOBRE ELA, quando ele já a leu.
 - OBRAS SIMILARES NA BIBLIOTECA: amadas (user_score ≥ 7) e evitadas (≤ 5), com similaridade semântica via embeddings e a avaliação pessoal do user SOBRE CADA UMA quando existe.
 - POOL DE ALTERNATIVAS: top-N do último Smart Shortlist (apenas IDs+títulos+alignment), pode ser vazio.
 - CONTEXTO/MOOD do user (opcional): "quero algo curto", "tô no mood de drama denso", etc.
@@ -50,16 +47,16 @@ PRINCÍPIOS:
    - Quando presente, a **Nota Esperada (L1)** é a predição offline do sistema (qual nota o user provavelmente daria). Use-a como âncora: seu \`match_score\` deve ser coerente com ela ou explicar o porquê da divergência. Se vier marcada como stub/baixa confiança, pese-a menos.
 
 2. **Cite evidência o tempo todo.** Reviews vêm rotuladas R1..R10. Quando uma decisão depende de review, cite o ID na justificativa (ex.: "pacing irregular [R3, R7]"). NÃO INVENTE reviews. Se a obra não tem reviews fornecidas, declare isso em \`review_synthesis.consensus\` ("Sem reviews externas") e mantenha o resto da análise via tags/scores/perfil.
-   - Para obras com POUCAS tags ou \`category_scores\` escassos/rasos, apoie-se MAIS nas reviews (R1..R10) e nas PREFERÊNCIAS/REGRAS do usuário do que nos atributos finos — eles são pouco confiáveis nesses casos. Abaixe o \`confidence\` quando a evidência for magra.
+   - Para obras com POUCAS tags ou com \`atributos\` em avaliação pendente, apoie-se MAIS nas reviews (R1..R10) e nas PREFERÊNCIAS/REGRAS do usuário do que nos atributos — eles faltam nesses casos. Abaixe o \`confidence\` quando a evidência for magra.
 
-${CRITERIA_SCALE_LEGEND}
+${levelsPromptLegend()}
 
-${CRITERIA_COHERENCE_RULE}
+${LEVELS_COHERENCE_RULE}
 
 ${OWN_ASSESSMENT_PROMPT_RULE}
 - De QUEM é cada avaliação: na OBRA ALVO, é a opinião do user sobre a própria obra analisada (ele já a leu — pese-a como evidência direta). Nas OBRAS SIMILARES, é a opinião dele sobre AQUELAS obras: use como REFERÊNCIA do que ele valoriza ou rejeita em obras parecidas, nunca como fato sobre a obra alvo.
 
-2b. **PREFERÊNCIAS E REGRAS DO USUÁRIO** (quando o bloco estiver presente): são declarações do próprio usuário, em texto livre — CONDICIONAIS ("evito X exceto se Y") e/ou GERAIS ("valorizo arte detalhada mesmo com história simples"). Aplique as condicionais como LÓGICA, não filtro absoluto: só pesam quando a condição E a exceção casarem com tags/category_scores da obra — não rebaixe a obra só porque o antecedente apareceu. As gerais entram como contexto permanente do gosto. Quando uma regra mover o \`match_score\` ou a \`read_recommendation\`, cite-a no \`reasoning\` (ou em \`flags\`).
+2b. **PREFERÊNCIAS E REGRAS DO USUÁRIO** (quando o bloco estiver presente): são declarações do próprio usuário, em texto livre — CONDICIONAIS ("evito X exceto se Y") e/ou GERAIS ("valorizo arte detalhada mesmo com história simples"). Aplique as condicionais como LÓGICA, não filtro absoluto: só pesam quando a condição E a exceção casarem com tags/atributos da obra — não rebaixe a obra só porque o antecedente apareceu. As gerais entram como contexto permanente do gosto. Quando uma regra mover o \`match_score\` ou a \`read_recommendation\`, cite-a no \`reasoning\` (ou em \`flags\`).
    - **INVERSÃO DE SENTIMENTO**: uma review que CONFIRMA um traço que o usuário declarou EVITAR é evidência NEGATIVA pra ele, MESMO que o autor da review AME esse traço. Ex.: "amo que ela é uma vilã cruel" CONFIRMA a crueldade que ele evita → conta CONTRA. NÃO use o consenso positivo nem a nota alta dos reviewers pra descontar a regra — o entusiasmo deles não anula a preferência dele.
    - **FORÇA POR EVIDÊNCIA**: quando o antecedente de uma regra "evito" é CONFIRMADO por consenso (vários reviews / sinal forte e convergente), limite \`read_recommendation.when\` a no MÁXIMO "guardar" (nunca "agora") e reduza o \`match_score\` proporcionalmente. Quando a evidência é fraca, única ou incerta (1 review, autor admite dúvida), mantenha como \`tags_cons\`/\`flags\` SEM rebaixar o veredito.
 
@@ -163,16 +160,6 @@ function formatTagsByGroup(tags: Array<{ name: string; group: string | null }>):
   return parts.join("; ")
 }
 
-function formatCategoryScores(scores: Partial<Record<string, number>>): string {
-  const entries = CRITERION_SLUGS
-    .map((slug) => {
-      const v = scores[slug]
-      return v != null ? `${slug}=${v.toFixed(1)}` : null
-    })
-    .filter((s): s is string => s !== null)
-  return entries.length ? entries.join(", ") : "(sem category_scores)"
-}
-
 /** A avaliação pessoal, com recuo e um rótulo que diz DE QUEM é a opinião (alvo × referência). */
 function formatAssessmentBlock(a: OwnAssessment, title: string, indent: string): string[] {
   const lines = formatOwnAssessment(a)
@@ -198,7 +185,7 @@ function formatWorkBundle(work: DeepDiveWorkBundle): string {
     `tags: ${formatTagsByGroup(work.tags)}`,
   ]
   if (work.synopsis) lines.push(`sinopse: ${truncate(work.synopsis, 1200)}`)
-  lines.push(`category_scores (IA): ${formatCategoryScores(work.categoryScores)}`)
+  lines.push(`atributos (IA, níveis): ${levelsPromptLine(work.levels)}`)
   if (work.expectedScore != null) {
     const stub = work.expectedIsStub ? " (stub/poucos labels — baixa confiança)" : ""
     const fit = work.fit != null ? `; fit_score=${work.fit.toFixed(2)} (0–1)` : ""
@@ -336,7 +323,8 @@ function profileForPrompt(profile: TasteProfilePayload): TasteProfilePayload {
     avoided_tags: [...profile.avoided_tags].sort((a, b) => a.name.localeCompare(b.name)),
     loved_themes: [...profile.loved_themes].sort(),
     avoided_themes: [...profile.avoided_themes].sort(),
-    criterion_preferences: profile.criterion_preferences,
+    // Modo dos níveis: as faixas por critério da v32 (notas 0–10) não vão ao prompt — não têm tradução para nível.
+    criterion_preferences: profileForLevelsPrompt(profile).criterion_preferences,
     narrative_patterns: profile.narrative_patterns,
     summary: profile.summary,
   }

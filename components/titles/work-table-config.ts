@@ -1,8 +1,38 @@
-import { CRITERIA_INFO } from "@/lib/constants/criteria"
+import { LEVEL_ATTRIBUTES, visibleLevelAttributes } from "@/lib/attributes/levels"
 import { LABELS } from "@/lib/constants/ui-labels"
 import { CRITERION_SLUGS } from "@/types/domain"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { CHANCE_DESCRIPTION, CHANCE_LABELS } from "@/lib/calculations/forces"
+
+
+/** Rótulo curto do cabeçalho das colunas de nível (o nome inteiro vai no seletor e no tooltip). */
+const LEVEL_COLUMN_ABBREV: Record<string, string> = {
+  romance: "Rom.",
+  dinamica: "Dinâm.",
+  conteudo_adulto: "Adulto",
+  humor: "Humor",
+  drama: "Drama",
+  // As duas sob lacre já têm abreviação: no fim do lacre a coluna aparece sem cabeçalho cortado.
+  tragedia: "Trag.",
+  angustia: "Angúst.",
+  epoca: "Época",
+  regiao: "Região",
+  fantasia: "Fant.",
+  ficcao_cientifica: "Ficç.",
+  dinamismo: "Dinam.",
+  protagonista_marcante: "Protag.",
+  opiniao_protagonista: "Opinião",
+  arte: "Arte",
+}
+/**
+ * Níveis visíveis por PADRÃO nas tabelas (o resto fica no seletor): 7 colunas a 64px ≈ os 9 critérios de
+ * 48px de antes — a tabela do /ranking é proporcional e sem rolagem lateral, e cada coluna a mais aperta as
+ * outras (ver "O aperto fora do Agrupar" no CLAUDE.md).
+ */
+const LEVEL_COLUMNS_VISIBLE_BY_DEFAULT = new Set(["lv_romance", "lv_dinamica", "lv_conteudo_adulto", "lv_humor", "lv_drama", "lv_angustia", "lv_fantasia"])
+/** As chaves de TODAS as colunas de nível (inclusive as sob lacre, para largura e padrões nunca faltarem). */
+export const LEVEL_COLUMN_KEYS: readonly string[] = LEVEL_ATTRIBUTES.map((a) => `lv_${a.campo}`)
+export const isLevelColumn = (key: string) => key.startsWith("lv_")
+const LEVEL_COLUMNS_HIDDEN_BY_DEFAULT: readonly string[] = LEVEL_ATTRIBUTES.map((a) => `lv_${a.campo}`).filter((k) => !LEVEL_COLUMNS_VISIBLE_BY_DEFAULT.has(k))
 
 export type WorkColumnGroup = "basico" | "notas" | "criterios"
 
@@ -185,10 +215,13 @@ export const WORK_TABLE_COLUMNS: WorkColumnDef[] = [
   { key: "ai_status", label: LABELS.ai_status.abbrev, configLabel: LABELS.ai_status.full, description: LABELS.ai_status.tooltip_full, align: "center", group: "basico" },
   { key: "updated_at", label: LABELS.updated_at.abbrev, configLabel: LABELS.updated_at.full, description: LABELS.updated_at.tooltip_full, align: "center", group: "basico" },
   { key: "last_read_at", label: LABELS.last_read_at.abbrev, configLabel: LABELS.last_read_at.full, description: LABELS.last_read_at.tooltip_full, align: "center", group: "basico" },
-  ...VISIBLE_CRITERION_SLUGS.map((slug) => ({
-    key: `crit_${slug}`,
-    label: CRITERIA_INFO[slug]?.emoji ?? slug,
-    configLabel: `${CRITERIA_INFO[slug]?.emoji ?? ""} ${CRITERIA_INFO[slug]?.name ?? slug}`.trim(),
+  // 🔴 Modo dos níveis (mig 233): as colunas de ATRIBUTO são os níveis da avaliação em vigor — a v32
+  // (`crit_*`) saiu da tabela. Sem os atributos sob lacre. Obra pendente mostra "—" com o motivo.
+  ...visibleLevelAttributes().map((a) => ({
+    key: `lv_${a.campo}`,
+    label: LEVEL_COLUMN_ABBREV[a.campo] ?? a.nome,
+    configLabel: a.nome,
+    description: `${a.nome} na avaliação nova dos atributos (em níveis). Vazio: avaliação pendente.`,
     align: "center" as const,
     group: "criterios" as const,
   })),
@@ -228,6 +261,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "last_read_at",
     ...LEGACY_HIDDEN,
     ...CRITERION_SLUGS.map((slug) => `crit_${slug}`),
+    ...LEVEL_COLUMN_KEYS,
   ],
   // Favoritos (filosofia: RICA — deep dive). Critérios visíveis; metadados
   // como publication_status, ai_status e updated_at saem do default por serem
@@ -246,6 +280,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "updated_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
+    ...LEVEL_COLUMNS_HIDDEN_BY_DEFAULT,
   ],
   // Ranking: foco em comparar notas; sinopse, ano e ai_status fora; critérios visíveis.
   // Veredito IA. visível — quem chega aqui geralmente quer ver o re-rank IA.
@@ -263,6 +298,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "updated_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
+    ...LEVEL_COLUMNS_HIDDEN_BY_DEFAULT,
   ],
   // Recomendações: 9 critérios em destaque; resto enxuto.
   // Veredito IA. visível — É a nota que ORDENA o próprio resultado da run.
@@ -283,6 +319,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "updated_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
+    ...LEVEL_COLUMNS_HIDDEN_BY_DEFAULT,
   ],
 }
 
@@ -414,6 +451,8 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   // Derivado de `CRITERION_SLUGS` pelo mesmo motivo que `WORK_TABLE_COLUMNS` deriva: critério
   // novo no Supabase nasce com largura, não no fallback invisível.
   ...Object.fromEntries(CRITERION_SLUGS.map((slug) => [`crit_${slug}`, 48])),
+  // Níveis (mig 233): a célula é uma barra de degraus (ordenados) ou uma palavra curta (categorias).
+  ...Object.fromEntries(LEVEL_COLUMN_KEYS.map((k) => [k, 64])),
 }
 
 /**
@@ -617,9 +656,14 @@ export function readWorkColumnConfig(
       const cached = cachedColumnConfig.get(namespace)
       if (cached) return cached
     }
-    const parsed = normalizeWorkColumnConfig(
-      JSON.parse(stored) as Partial<WorkColumnConfig>
-    )
+    const raw = JSON.parse(stored) as Partial<WorkColumnConfig>
+    const normalized = normalizeWorkColumnConfig(raw)
+    // Coluna NOVA (fora da ordem salva) nasce com a visibilidade PADRÃO desta tela, nunca visível por
+    // acaso — foi o caso das colunas de nível (mig 233): sem isto, a config salva mostraria as 13 de uma
+    // vez. A ordem e as larguras que a pessoa ajustou ficam.
+    const conhecidas = new Set(raw.order ?? [])
+    const novasOcultas = (raw.order?.length ? fallback.hidden : []).filter((k) => !conhecidas.has(k) && !normalized.hidden.includes(k))
+    const parsed = novasOcultas.length ? { ...normalized, hidden: [...normalized.hidden, ...novasOcultas] } : normalized
     cachedRawColumnConfig.set(namespace, stored)
     cachedColumnConfig.set(namespace, parsed)
     return parsed

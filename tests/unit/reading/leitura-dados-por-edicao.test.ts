@@ -25,6 +25,34 @@ vi.mock("@/server/queries/edition-scores", () => ({
   getR18ExtrasWorkIds: async () => new Set<string>(),
 }))
 
+// Modo dos níveis (mig 233): os níveis da avaliação em vigor, SINTÉTICOS. "simples" tem uma versão;
+// "mixed" foi avaliada com duas (Conteúdo Adulto da normal em `adultNormal`, o da R18 em `attrs`).
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
+import type { LevelValue, WorkLevels } from "@/lib/attributes/levels"
+const valor = (attribute: string, index: number): LevelValue => {
+  const a = LEVEL_ATTRIBUTES.find((x) => x.campo === attribute)!
+  return { attribute, level: a.niveis[index], index, ordered: a.tipo === "ordenado", lowConfidence: false, justification: "", origin: "ia" }
+}
+const avaliacao = (workId: string, twoVersions: boolean, attrs: Record<string, number>, adultNormal: number | null): WorkLevels => ({
+  workId,
+  evaluationId: `e-${workId}`,
+  evaluatedAt: "2026-12-30T00:00:00Z",
+  evidenceAsOf: "2026-12-29T00:00:00Z",
+  evidenceSource: "teste",
+  evidenceFlags: [],
+  promptVersion: "niveis-b1",
+  configId: "teste",
+  twoVersions,
+  summary: null,
+  attrs: Object.fromEntries(Object.entries(attrs).map(([k, i]) => [k, valor(k, i)])),
+  adultNormal: adultNormal == null ? null : valor("conteudo_adulto", adultNormal),
+})
+const niveis = new Map<string, WorkLevels>([
+  ["simples", avaliacao("simples", false, { romance: 3, drama: 1, tragedia: 2 }, null)],
+  ["mixed", avaliacao("mixed", true, { romance: 2, conteudo_adulto: 6 }, 2)],
+])
+vi.mock("@/server/queries/attribute-levels", () => ({ getCurrentLevelsLite: async () => niveis }))
+
 import { getReadingWorks } from "@/server/queries/reading"
 
 const linhas = [
@@ -88,9 +116,13 @@ describe("obra sem data de leitura", () => {
 })
 
 describe("getReadingWorks traz o que os filtros consultam", () => {
-  it("só critérios visíveis, com número de verdade", async () => {
+  it("nenhuma nota da v32: os atributos vêm em níveis, sem os sob lacre", async () => {
     const [simples] = await getReadingWorks({ statuses: ["Reading"] })
-    expect(simples?.criterionScores).toEqual({ romance: 8.5 })
+    expect(simples?.criterionScores).toEqual({})
+    expect(simples?.levels?.romance?.level).toBe(LEVEL_ATTRIBUTES.find((a) => a.campo === "romance")!.niveis[3])
+    expect(simples?.levels?.drama?.index).toBe(1)
+    expect(simples?.levels).not.toHaveProperty("tragedia")
+    expect(simples?.levelsByEdition).toBeNull()
     expect(simples?.alignmentScore).toBe(64)
     expect(simples?.synopsisQuality).toBe("♥♥♥")
     expect(simples?.byEdition).toBeNull()
@@ -105,6 +137,21 @@ describe("getReadingWorks traz o que os filtros consultam", () => {
       normal: { expectedScore: 7.9, adultContent: null },
       r18: { expectedScore: 7.1, adultContent: 9.5 },
     })
+    // O Conteúdo Adulto em nível, também por versão.
+    expect(mixed?.levelsByEdition?.normal?.conteudo_adulto?.index).toBe(2)
+    expect(mixed?.levelsByEdition?.r18?.conteudo_adulto?.index).toBe(6)
+  })
+
+  it("obra cuja estrutura de versões mudou desde a avaliação fica pendente", async () => {
+    // Avaliada com UMA versão, hoje mixed: os níveis não descrevem a obra de hoje.
+    niveis.set("mixed", avaliacao("mixed", false, { romance: 2, conteudo_adulto: 6 }, null))
+    try {
+      const [, mixed] = await getReadingWorks({ statuses: ["Reading"] })
+      expect(mixed?.levels).toBeNull()
+      expect(mixed?.levelsByEdition).toEqual({ normal: null, r18: null })
+    } finally {
+      niveis.set("mixed", avaliacao("mixed", true, { romance: 2, conteudo_adulto: 6 }, 2))
+    }
   })
 
   it("sem obra mixed não consulta as notas por edição", async () => {

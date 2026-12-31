@@ -1,5 +1,8 @@
 "use client"
 
+import { LevelFilterControls } from "@/components/ranking/level-filter-controls"
+import { visibleLevelAttributes } from "@/lib/attributes/levels"
+import { LEVEL_FILTER_PARAM_PREFIX, describeLevelFilter, parseLevelFilters } from "@/lib/attributes/level-filters"
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Filter, RotateCcw, Search, Trash2, X } from "lucide-react"
@@ -43,7 +46,6 @@ import { cn } from "@/lib/utils"
 import { useCollapsedFilters } from "@/lib/use-collapsed-filters"
 import { CollapseIconTrigger, CollapseTitleTrigger } from "@/components/ui/collapse-trigger"
 import { ActiveFilterChips } from "@/components/ranking/active-filter-chips"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { R19EditionChip } from "@/components/ui/work-content-chip"
 import { workContentBadge } from "@/lib/editions/mixed-edition"
 
@@ -76,12 +78,10 @@ const SORTABLE_FIELDS: Array<{ value: string; label: string }> = [
  * Ordenar pelos 9 atributos. O backend de /catalog já aceitava `crit_<slug>`
  * (a whitelist em app/catalog/page.tsx), só a UI não oferecia.
  */
-const CRITERION_SORT_FIELDS: Array<{ value: string; label: string }> = VISIBLE_CRITERION_SLUGS.map(
-  (slug) => ({
-    value: `crit_${slug}`,
-    label: `${CRITERIA_INFO[slug]?.emoji ?? ""} ${CRITERION_LABELS[slug] ?? slug}`.trim(),
-  }),
-)
+// Modo dos níveis (mig 233): ordenar pelo NÍVEL dos atributos ordenados (sem os sob lacre).
+const CRITERION_SORT_FIELDS: Array<{ value: string; label: string }> = visibleLevelAttributes()
+  .filter((a) => a.tipo === "ordenado")
+  .map((a) => ({ value: `lv_${a.campo}`, label: a.nome }))
 
 const ALL_SORTABLE_FIELDS = [...SORTABLE_FIELDS, ...CRITERION_SORT_FIELDS]
 
@@ -980,7 +980,11 @@ export function TitleFilters({
   const criterionRangeCount = CRITERION_SLUGS.filter(
     (slug) => searchParams.get(`min_${slug}`) || searchParams.get(`max_${slug}`),
   ).length
-  const attributesTabCount = criterionRangeCount
+  // Modo dos níveis: os limiares da v32 o servidor ignora; quem conta é o filtro por nível.
+  void criterionRangeCount
+  const levelFilters = parseLevelFilters((k) => searchParams.get(k))
+  const levelFilterCount = levelFilters.length
+  const attributesTabCount = levelFilterCount
 
   // Active filter chips
   const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = []
@@ -1009,7 +1013,16 @@ export function TitleFilters({
   pushRange("platform", LABELS.platform_avg.full, "min_platform_avg", "max_platform_avg")
   pushRange("votes", LABELS.total_votes.full, "min_votes", "max_votes")
   // Idem: o CHIP de filtro ativo cobre o legado, senão um preset antigo filtra em silêncio.
-  for (const slug of CRITERION_SLUGS) {
+  // Níveis (mig 233): um chip por atributo filtrado.
+  for (const f of levelFilters) {
+    activeChips.push({
+      key: `nv-${f.attribute}`,
+      label: describeLevelFilter(f),
+      onRemove: () => updateParams({ [`${LEVEL_FILTER_PARAM_PREFIX}${f.attribute}`]: null }),
+    })
+  }
+  for (const slug of [] as string[]) {
+    // v32: desligado no modo dos níveis (o servidor ignora `min_<slug>`).
     pushRange(`crit-${slug}`, CRITERION_LABELS[slug] ?? slug, `min_${slug}`, `max_${slug}`)
   }
   if (isAllPub) {
@@ -1466,22 +1479,10 @@ export function TitleFilters({
                 presets salvos, o mood e a bússola — e era lá que a normalização
                 fazia falta (o preset "Romance ≥ 7" devolvia 55% do acervo).
                 /catalog é pra navegar; filtro literal é o certo aqui. */}
-            <FilterCard title={`Notas dos 9 atributos${criterionRangeCount ? ` (${criterionRangeCount})` : ""}`}>
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
-                {VISIBLE_CRITERION_SLUGS.map((slug) => (
-                  <ScoreRangeCard
-                    key={slug}
-                    emoji={CRITERIA_INFO[slug]?.emoji ?? "•"}
-                    label={CRITERION_LABELS[slug] ?? slug}
-                    tooltip={CRITERIA_INFO[slug]?.description}
-                    minKey={`min_${slug}`}
-                    maxKey={`max_${slug}`}
-                    step={0.5}
-                    searchParams={searchParams}
-                    updateParams={updateParams}
-                  />
-                ))}
-              </div>
+            {/* 🔴 Modo dos níveis (mig 233): os mín/máx em pontos da v32 saíram — filtro por nível, o mesmo
+                do /ranking (um dono só: `lib/attributes/level-filters.ts`). */}
+            <FilterCard title={`Atributos em níveis${levelFilterCount ? ` (${levelFilterCount})` : ""}`}>
+              <LevelFilterControls searchParams={searchParams} updateParams={updateParams} />
             </FilterCard>
           </TabsContent>
 

@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { Archive, BarChart3, Ban, ChevronDown, Compass, Heart, LayoutDashboard, Lightbulb, Tags as TagsIcon, User, BrainCircuit, FileText, Calculator, Globe, Sliders, Hash, ExternalLink } from "lucide-react"
+import { Archive, BarChart3, Ban, ChevronDown, Compass, Heart, LayoutDashboard, Lightbulb, Tags as TagsIcon, User, BrainCircuit, FileText, Calculator, Globe, Hash, ExternalLink } from "lucide-react"
 import { ArchivedBanner } from "@/components/titles/archived-banner"
 import {
   CurationRequestActions,
@@ -8,13 +8,11 @@ import {
 } from "@/components/titles/curation-request-panel"
 import { ApprovalBadge, ApprovalActions } from "@/components/titles/approval-controls"
 import { getMyOpenRequestsForWork } from "@/server/queries/curation-requests"
-import { formatTimeAgo, formatProvenanceWhen } from "@/lib/date-utils"
+import { formatTimeAgo } from "@/lib/date-utils"
 import { AdultGate } from "@/components/titles/adult-gate"
 import { EditionSelector } from "@/components/titles/edition-selector"
 import {
   adultContentFor,
-  EDITION_LABEL,
-  editionScoreProvenance,
   isMixedEditionState,
   parseMixedEdition,
   predictionForEdition,
@@ -30,6 +28,9 @@ import { AgeRatingBadge } from "@/components/titles/age-rating-badge"
 import { fetchTagEditionFlags, getEditionScoresForWork, getMixedEditionSettings, getR18ExtrasWorkIds, withTagFlags } from "@/server/queries/edition-scores"
 import type { TagEditionFlags } from "@/server/queries/edition-scores"
 import { AiEvaluationButton } from "@/components/titles/ai-evaluation-button"
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
+import { isLevelsAppEvaluationEnabled } from "@/server/attributes/evaluate-levels"
+import { PRE_LEVELS_NOTE, isPreLevelsRanking } from "@/lib/attributes/pre-levels"
 import { ComixResolutionWatcher } from "@/components/titles/comix-resolution-watcher"
 import { UpdateProgressWatcher } from "@/components/titles/update-progress-watcher"
 import { DeepDiveButton } from "@/components/titles/deep-dive-button"
@@ -76,13 +77,12 @@ import { getOpeningStructure } from "@/server/queries/opening-structure"
 import { OpeningStructureCard } from "@/components/titles/opening-structure-card"
 import { ArtEstimateCard } from "@/components/titles/art-estimate-card"
 import { getArtEvidenceForWork } from "@/server/queries/art-evidence"
-import { getCalibrationProvenanceForWork } from "@/server/queries/calibration"
 import { getSynopsisPredictionForWork } from "@/server/queries/synopsis-quality"
 import { getGenerationReadinessMany } from "@/server/queries/generation-readiness"
 import { getWorkAiCost, getFromScratchBaselineCost } from "@/server/queries/ai-usage"
 import {
   getWorkAiProvenance,
-  getAlignmentRunModel,
+  getAlignmentRunProvenance,
   getWorkEmbeddingProvenance,
 } from "@/server/queries/ai-provenance"
 import { WorkReviewsCard } from "@/components/titles/work-reviews-card"
@@ -91,8 +91,7 @@ import { displayableContentWarnings } from "@/lib/reviews/digest-view"
 import { RegenerateSynopsisAction } from "@/components/works/regenerate-actions"
 import { readManualExternalReviewsForDisplay } from "@/server/queries/external-manual-reviews"
 import { isLocalExternalReviewEditorAllowed } from "@/lib/synopsis-interest/local-external-review-gate"
-import { ScoreBadge, getScoreTextColor, pickCriterionTierByRange, criterionTierPillClass } from "@/components/ui/score-badge"
-import type { CriterionTier } from "@/components/ui/score-badge"
+import { ScoreBadge, getScoreTextColor } from "@/components/ui/score-badge"
 import { ForceMeters } from "@/components/ranking/force-meters"
 import { computeWorkForces } from "@/lib/calculations/forces"
 import { sumVotes } from "@/lib/calculations/platform"
@@ -105,6 +104,8 @@ import { SimilarWorksCard } from "@/components/titles/similar-works-card"
 import { getSimilarWorks } from "@/server/queries/similar-works"
 import { getFavoriteFolderMenu } from "@/server/queries/lists"
 import { getExpectedExplanation } from "@/server/queries/user-scores"
+import { getLevelsReviewGrowth, getWorkLevels } from "@/server/queries/attribute-levels"
+import { AttributeLevelsCard } from "@/components/titles/attribute-levels-card"
 import { explanationForEdition } from "@/lib/calculations/expected-explanation"
 import { ExpectedExplanation } from "@/components/titles/expected-explanation"
 import {
@@ -117,12 +118,9 @@ import { BatchCreatedNavigator } from "@/components/titles/batch-created-navigat
 import { DevWorkAiCost } from "@/components/titles/dev-work-ai-cost"
 import { WorkCoverGallery } from "@/components/titles/work-cover-gallery"
 import { WorkStatePanel } from "@/components/titles/work-state-panel"
-import { ExpectedBlockersPanel } from "@/components/titles/expected-blockers-panel"
-import { getExpectedDiagnosisView } from "@/server/queries/expected-diagnosis"
 import { SynopsesViewer } from "@/components/titles/synopses-viewer"
 import { BackButton } from "@/components/titles/back-button"
 import { AltTitlesChips } from "@/components/titles/alt-titles-chips"
-import { CriterionTitleTooltip } from "@/components/titles/criterion-title-tooltip"
 import { AlignmentTooltipContent, VerdictTooltipContent } from "@/components/ranking/score-tooltip-content"
 import { Badge } from "@/components/ui/badge"
 import { EditionNoteBadge } from "@/components/ui/edition-note-badge"
@@ -130,14 +128,8 @@ import { TagRowAction } from "@/components/ai-evaluation/tag-actions"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { GlossaryLink } from "@/components/guide/glossary-link"
-import { CriteriaGrid } from "@/components/titles/criteria-grid"
-import type { CriterioItem } from "@/components/titles/criteria-grid"
-import { CriterionIcon } from "@/components/titles/criterion-icon"
-import { CriterionBandChip } from "@/components/titles/criterion-band-chip"
-import { CriterionFitBar } from "@/components/titles/criterion-fit-bar"
-import { parseJustification, bandForScore, bandBarBounds, rubricForBand, rubricTitle, RUBRIC_BANDS } from "@/lib/criteria/justification"
 import { Tabs, TabsContent, TabsExtraContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CRITERIA_INFO, PLATFORM_LABELS } from "@/lib/constants/criteria"
+import { PLATFORM_LABELS } from "@/lib/constants/criteria"
 import {
   getPublicationStatusNameById,
   getPersonalStatusNameById,
@@ -147,9 +139,6 @@ import type { WorkStatusValues } from "@/lib/validations/work.schema"
 import type { PersonalStatus, SynopsisQuality } from "@/types/domain"
 import { pickPrimarySynopsis, pickPrimaryCover } from "@/lib/work-derived"
 import { TAG_GROUP_IDS, TAG_GROUP_LABELS, type TagGroupSlug } from "@/lib/constants/tag-groups"
-import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
-import { computeAdultContentBounds, clampAdultContentScore } from "@/lib/ai-evaluation/adult-content-rules"
-import { autorDaNota } from "@/lib/criteria/nota-autor"
 import { isFollowingPersonalStatus, personalStatusNameOrDefault } from "@/lib/constants/status-lookups"
 import {
   DEFAULT_POST_READING_WEIGHTS,
@@ -161,11 +150,7 @@ import { STATUS_CHIP_BASE, STATUS_TONE } from "@/lib/ui/status-tone"
 import { verdictBandClass } from "@/lib/ui/verdict-band"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { unstable_cache } from "next/cache"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
-import { getActiveCriterionCorrections } from "@/server/queries/criterion-corrections"
 import { getEvaluationInForce } from "@/server/queries/evaluation-in-force"
-import { correctionBlockedReason, scoreToRestore } from "@/lib/criteria/correction"
-import { CriterionCorrection } from "@/components/titles/criterion-correction"
 
 interface TitleDetailPageProps {
   params: Promise<{ id: string }>
@@ -293,60 +278,6 @@ function TagBadge({ tag }: { tag: DetailTag }) {
   )
 }
 
-/**
- * Extrai a contagem de reviews da avaliação IA a partir do `raw_response`
- * persistido (sem migration — o dado já está lá). `used` = reviews que a IA
- * citou (reviewAudit.usedReviewIds); `provided` = reviews fornecidas no prompt
- * após dedup (evaluationContext). Retorna null quando nenhuma review foi
- * incluída no prompt (obras sem fonte externa).
- *
- * `used` só é preenchido em avaliações antigas: do v21 em diante o prompt trata
- * as reviews como CONSENSO e PROÍBE citar IDs (R1/R2), e o campo `review_usage`
- * saiu da tool. Por isso `used` é sempre 0 nas avaliações novas — ver
- * `reviewUsageLabel`, que nesse caso mostra "N no contexto" em vez de um
- * "0 de N" que sugeriria, falsamente, que a IA ignorou as reviews.
- */
-function extractReviewUsage(rawResponse: unknown): { used: number; provided: number } | null {
-  if (!rawResponse || typeof rawResponse !== "object") return null
-  const raw = rawResponse as Record<string, unknown>
-
-  const audit = raw.reviewAudit as { usedReviewIds?: unknown } | undefined
-  const ctx = raw.evaluationContext as
-    | {
-        reviewsIncludedInPrompt?: unknown
-        sourcedReviewsAfterDedup?: unknown
-        legacyReviewsAfterDedup?: unknown
-      }
-    | undefined
-
-  if (ctx?.reviewsIncludedInPrompt === false) return null
-
-  const used = Array.isArray(audit?.usedReviewIds) ? audit.usedReviewIds.length : 0
-  const provided =
-    (typeof ctx?.sourcedReviewsAfterDedup === "number" ? ctx.sourcedReviewsAfterDedup : 0) +
-    (typeof ctx?.legacyReviewsAfterDedup === "number" ? ctx.legacyReviewsAfterDedup : 0)
-
-  if (provided === 0 && used === 0) return null
-  return { used, provided }
-}
-
-/** Rótulo + tooltip da pill "Reviews" do card de avaliação IA. */
-function reviewUsageLabel(usage: { used: number; provided: number }): {
-  text: string
-  title: string
-} {
-  if (usage.used > 0) {
-    return {
-      text: `${usage.used} de ${usage.provided}`,
-      title: "Reviews externas citadas pela IA / fornecidas no prompt",
-    }
-  }
-  return {
-    text: `${usage.provided} no contexto`,
-    title:
-      "Reviews externas fornecidas no prompt. A IA as lê como consenso e não cita reviews individuais.",
-  }
-}
 
 const getSourceRows = unstable_cache(
   async () => {
@@ -447,7 +378,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
 
   // Obra `mixed` (fase 2): UMA obra com DUAS edições. Só ela tem seletor e nota por edição.
   const isMixedWork = isMixedEditionState(work.edition_state)
-  const [editionRows, editionSettings, r18ExtrasWorkIds, tagEditionFlags, ageRatingRows, criterionCorrections] = await Promise.all([
+  const [editionRows, editionSettings, r18ExtrasWorkIds, tagEditionFlags, ageRatingRows] = await Promise.all([
     isMixedWork ? getEditionScoresForWork(work.id as string) : Promise.resolve([] as EditionScoreRow[]),
     isMixedWork ? getMixedEditionSettings() : Promise.resolve(null),
     isMixedWork ? getR18ExtrasWorkIds() : Promise.resolve(null),
@@ -459,13 +390,10 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
         )
       : Promise.resolve(new Map<string, TagEditionFlags>()),
     getAgeRatingForWork(work.id as string),
-    // Correções da curadoria por critério (migration 230): no painel, o motivo substitui a
-    // justificativa da IA, que argumenta por outro número.
-    getActiveCriterionCorrections(work.id as string),
   ])
 
   const configClient = createAdminClient()
-  const [scoreThresholds, reviewsSnapshot, similarWorks, lastDeepDive, openingStructure, sources, canAi, allTagsCatalog, synopsisPrediction, declaredTagPrefs, tasteProfileRow, externalIdMap, tasteCriteria, tasteScoresData, hideAdultContent, archivedCovers, favoriteFolderMenu, aiProvenance, alignmentModel, embeddingProvenance, expectedExplanationRead] = await Promise.all([
+  const [scoreThresholds, reviewsSnapshot, similarWorks, lastDeepDive, openingStructure, sources, canAi, allTagsCatalog, synopsisPrediction, declaredTagPrefs, tasteProfileRow, externalIdMap, tasteCriteria, tasteScoresData, hideAdultContent, archivedCovers, favoriteFolderMenu, aiProvenance, alignmentRun, embeddingProvenance, expectedExplanationRead, workLevels, levelsGrowth] = await Promise.all([
     getScoreColorThresholds(),
     getWorkReviews(work.id as string),
     getSimilarWorks(work.id as string, 8),
@@ -488,11 +416,14 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
     // embedding. Entram AQUI, no mesmo Promise.all, pra não somar round-trip:
     // três queries pequenas em paralelo com as 16 que a página já fazia.
     getWorkAiProvenance(work.id as string),
-    getAlignmentRunModel(work.calculated_scores?.alignment_run_id as string | null | undefined),
+    getAlignmentRunProvenance(work.calculated_scores?.alignment_run_id as string | null | undefined),
     getWorkEmbeddingProvenance(work.id as string),
     // A justificativa da Nota Prevista de quem olha (mig 224). Fora do `calculated_scores(*)` para
     // quem não é o dono — o overlay a zera, como os demais campos pessoais.
     getExpectedExplanation(work.id as string),
+    // Os 15 atributos em níveis (mig 233): a avaliação em vigor, com as justificativas. `null` = pendente.
+    getWorkLevels(work.id as string),
+    getLevelsReviewGrowth(work.id as string),
   ])
   // Capas que você apagou na edição (migration 163): o "Atualizar dados" não as
   // traz de volta sozinho, mas as lista numa seção "Arquivadas (N)" de onde podem
@@ -593,7 +524,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
     { isMixed: isMixedWork, legacyScore: scoreMap.adult_content, editionRows },
     activeEdition,
   )
-  const editionProvenance = editionScoreProvenance(adultResolution)
   if (isMixedWork) {
     if (adultResolution.kind === "edition") scoreMap.adult_content = adultResolution.score
     else delete scoreMap.adult_content
@@ -608,8 +538,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
    * sem a previsão da edição — ou gravada antes da fase 2, sobre a nota misturada — vira "não
    * calculada para esta edição". Nunca a da outra edição. Dono: `predictionForEdition`.
    */
-  /** A linha de notas COMO LIDA — o diagnóstico da curadoria olha as duas versões, não só a ativa. */
-  const scoresRowAsRead = work.calculated_scores ?? null
   const editionPrediction = predictionForEdition(work.calculated_scores, isMixedWork, activeEdition)
   work.calculated_scores = editionPrediction.row
   /** A justificativa da MESMA nota exibida: em obra mixed, a da edição ativa — nunca a da outra. */
@@ -621,8 +549,20 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   // "Não calculada para esta edição": a linha não tem a previsão da edição, ou a edição não tem nota
   // de conteúdo adulto (o gate dos 9 atributos zera a previsão). Falta de OUTRO atributo não entra
   // aqui — aí a mensagem de sempre ("após avaliação IA") é a verdadeira.
-  const predictionHiddenForEdition =
-    editionPrediction.view === "absent" || (editionPrediction.view === "edition" && adultResolution.kind === "absent")
+  // Modo dos níveis: a previsão por edição já sai do nível de Conteúdo Adulto de cada versão; a nota
+  // da v32 por edição (`adultResolution`) não decide mais nada aqui.
+  const predictionHiddenForEdition = editionPrediction.view === "absent"
+  /**
+   * Por que a Nota Prevista está vazia — o motivo CERTO para quem olha (alternativa B, 30/12/2026): sem
+   * sessão a Prevista é pessoal e não aparece; sem avaliação nova a obra está pendente; com avaliação e
+   * sem número, falta o recálculo.
+   */
+  const temSessao = (await getSessionUserId()) != null
+  const previstaVazia: { curto: string; longo: string } = !temSessao
+    ? { curto: "entre para ver", longo: "A Nota Prevista é pessoal: entre para ver a sua." }
+    : !workLevels
+      ? { curto: "avaliação pendente", longo: "Aparece quando a obra tiver a avaliação nova dos atributos (pendente)" }
+      : { curto: "aguarda recálculo", longo: "A obra já tem a avaliação nova; a Nota Prevista aparece no próximo recálculo." }
   /**
    * Tem NOTA de critério? Dono único da pergunta — o botão de avaliar e o card de
    * "Notas por critério" a fazem, e duas cópias divergiriam no primeiro critério novo.
@@ -633,11 +573,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
    * parcial mostra o que tem.
    */
   const hasCriteriaScores = Object.keys(scoreMap).length > 0
-  // Só busca a procedência da calibração se ALGUMA nota veio dela — na esmagadora maioria
-  // das obras (37 notas em 8.811, medido) isto não chega a virar consulta.
-  const calibrationProvenance = Object.values(scoreSourceMap).includes("ai_calibrated")
-    ? await getCalibrationProvenanceForWork(work.id as string)
-    : null
   // 18+ oficial = works.is_adult (COALESCE(adult_override, adult_auto), migração
   // 161) — alimentado pelas 59 tags curadas do content_indicator + override humano,
   // NÃO pela nota da IA. Fallback pra nota enquanto a coluna não existe (pré-migração).
@@ -649,62 +584,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   const gateAdult = isAdult && hideAdultContent
   /** Quem oculta 18+ e abriu a R18 de uma mixed: mostra só depois de confirmar (preferência intacta). */
   const gateR18Edition = editionResolution?.requiresConfirmation === true
-  // Faixas ideais do perfil (criterion_preferences): a cor e a barra medem o FIT (distância da sua
-  // faixa), não a altura no catálogo. Sem entrada pro slug → tier neutro, sem zona ideal na barra.
-  const criterionPrefs = (tasteProfileRow?.profile.criterion_preferences ?? {}) as Partial<
-    Record<string, { ideal_min: number; ideal_max: number; weight: number }>
-  >
-
-  const aiEvaluations: Array<{
-    id: string
-    status: string
-    model_name: string | null
-    prompt_version: string | null
-    summary: string | null
-    confidence: number | null
-    created_at: string
-    raw_response?: unknown
-    ai_evaluation_scores?: Array<{
-      criterion_slug: string
-      suggested_score: number | null
-      justification: string | null
-      accepted_score: number | null
-    }>
-  }> = work.ai_evaluations ?? []
-
-  const latestAiEval = aiEvaluations
-    .filter((e) => e.status === "completed")
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0]
-  const latestAiScoreMap = new Map(
-    (latestAiEval?.ai_evaluation_scores ?? []).map((score) => [score.criterion_slug, score])
-  )
-  const reviewUsage = extractReviewUsage(latestAiEval?.raw_response)
-
-  // Proveniência da avaliação IA: UMA fonte pros DOIS selos que a exibem — o do
-  // "Resumo da última avaliação IA" (aba Geral) e o de "Notas por critério" (aba
-  // Notas). Antes as duas faixas eram escritas em separado, e nada garantia que
-  // dissessem a mesma coisa sobre a MESMA avaliação.
-  const aiEvalProvenance: AiProvenanceSealProps | null = latestAiEval
-    ? {
-        title: "Avaliação por IA",
-        model: latestAiEval.model_name,
-        promptVersion: latestAiEval.prompt_version,
-        at: latestAiEval.created_at,
-        extra: [
-          {
-            label: "Confiança",
-            value:
-              latestAiEval.confidence != null
-                ? `${(latestAiEval.confidence * 100).toFixed(0)}%`
-                : null,
-          },
-          ...(reviewUsage
-            ? [{ label: "Reviews", value: reviewUsageLabel(reviewUsage).text }]
-            : []),
-        ],
-        note: reviewUsage ? reviewUsageLabel(reviewUsage).title : undefined,
-      }
-    : null
 
   const genres = Array.isArray(work.genres) ? work.genres.filter(Boolean) : []
   // Na versão NORMAL de uma mixed, saem as tags da R18 E as adultas de edição desconhecida (régua de 3
@@ -769,38 +648,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
       confidence: typeof tag === "string" ? null : tag.confidence ?? null,
     })
   }
-
-  /**
-   * Piso/teto de `adult_content` pelas tags de HOJE — é o que permite creditar a nota que o
-   * LIMITE definiu, em vez de deixá-la sem autor.
-   *
-   * 🔴 A régua desta base é "nota trocada diz QUEM trocou", e ela tinha um buraco: a página
-   * creditava `ai_edited` ("Ajustada por você") e `ai_calibrated` ("Ajustada pela auditoria"),
-   * mas a nota movida pelo limite fica com `source: ai_accepted` e não dizia nada. Medido na
-   * nuvem em 2026-08-20: **85 obras** com a nota movida e o limite explicando exatamente o
-   * valor — 83 delas sem nenhum outro crédito possível.
-   *
-   * ⚠️ Calculado AO VIVO, não lido do texto. A justificativa carrega a razão histórica (o
-   * backfill de 20/08 a escreveu em 83 fichas); esta linha reflete as tags de agora. Quando
-   * uma tag muda de tier, é este crédito que acompanha — e é por isso que ele não deriva da
-   * prosa.
-   *
-   * ⚠️ Sem `contentRatings` (eles vivem nas fontes externas e a página não os carrega), então
-   * obra cujo limite venha SÓ da classificação externa não ganha crédito. Falso negativo é o
-   * lado seguro: não creditar é o estado de antes; creditar errado seria afirmar procedência.
-   */
-  const adultContentBounds = computeAdultContentBounds({
-    tags: (tags as Array<WorkTagForDisplay | string>).map((t) =>
-      typeof t === "string"
-        ? { name: t, group: null, scoreTier: null }
-        : {
-            name: t.name ?? "",
-            group: TAG_GROUP_ID_TO_NORMALIZED_SLUG[t.tag_group_id ?? ""] ?? null,
-            scoreTier: t.adult_score_tier ?? null,
-          },
-    ),
-    genres: (work.genres ?? []) as string[],
-  })
 
   // Cobertura de proveniência (rodapé do card de tags): quantas vieram de IA.
   const aiTagCount = normalizedTags.filter((t) => t.source === "ai_inferred").length
@@ -933,20 +780,10 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
   // acima: oferecer um botão que o servidor recusa é pior que não ter botão. Vale
   // pro "Regerar" da sinopse e pro "Editar capas" da galeria.
   const isAdmin = (await ensureAdmin()).ok
-  /**
-   * "O que impede a Nota Prevista" — só a curadoria vê, e só ela paga a leitura. Aparece quando alguma
-   * versão está sem nota (as duas versões de uma mixed, não só a da tela). Régua:
-   * `lib/calculations/expected-diagnosis.ts`, que lê os mesmos donos do recálculo.
-   */
-  const expectedDiagnosisView = isAdmin
-    ? await getExpectedDiagnosisView(work.id as string, {
-        isArchived: Boolean(work.is_archived),
-        isMixed: isMixedWork,
-        scoresRow: scoresRowAsRead,
-        categoryRows: work.category_scores ?? [],
-        editionRows,
-      })
-    : null
+  // 🔴 Modo dos níveis (mig 233): o painel "O que impede a Nota Prevista" (`ExpectedBlockersPanel`) saiu
+  // da página. O diagnóstico dele é o gate dos 9 atributos da v32 e da nota por versão — no modo dos níveis
+  // o que impede a Prevista é a avaliação nova pendente (ou a estrutura de versões mudada), e quem diz isso
+  // é o cartão "Atributos". Mostrar os dois afirmaria duas causas diferentes para o mesmo "–".
   // A avaliação em vigor: "Desfazer esta avaliação" (migration 231) e os sinais dela (PR 3b). Só a
   // curadoria vê, então só ela paga a leitura.
   const evaluationInForce = isAdmin ? await getEvaluationInForce(work.id as string) : null
@@ -1281,7 +1118,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                   title={
                     predictionHiddenForEdition
                       ? `Nota Prevista não calculada para a ${activeEdition === "r18" ? "versão R18" : "versão normal"}`
-                      : "Aparece após a avaliação IA dos atributos da obra"
+                      : previstaVazia.longo
                   }
                 >
                   <ScoreBadge score={null} size="md" />
@@ -1290,14 +1127,6 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
             )}
           </div>
         </div>
-
-        {/* O que impede a Nota Prevista — só a curadoria (o view só existe com isAdmin). Fora do
-            <TabsContent>, como a faixa acima: o "–" dela aparece nas seis abas. */}
-        {expectedDiagnosisView && (
-          <div className="mt-3">
-            <ExpectedBlockersPanel view={expectedDiagnosisView} />
-          </div>
-        )}
 
         {/* Avisos de conteúdo — temas sensíveis relatados nas reviews. Só na Visão Geral e FORA
             do AdultGate: o portão desfoca tudo que está abaixo, e o aviso é justamente o que
@@ -1432,15 +1261,16 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                     ...reviewsSnapshot.manual.map((r) => r.source),
                   ]).size,
                   digestN: reviewsSnapshot.digestN,
-                  evalLabel: reviewUsage ? reviewUsageLabel(reviewUsage).text : null,
-                  newSinceEval: Boolean(
-                    (work as { ai_eval_reviews_stale?: boolean | null }).ai_eval_reviews_stale,
-                  ),
+                  // Modo dos níveis (mig 233): "quantas foram ao prompt" e "reviews novas desde a avaliação"
+                  // eram da avaliação v32 — a dos níveis tem evidência própria (data no cartão "Atributos").
+                  evalLabel: null,
+                  // Medido contra a data da EVIDÊNCIA da avaliação em níveis (`work_review_growth_levels`).
+                  newSinceEval: (levelsGrowth?.newUseful ?? 0) > 0,
                 }}
                 dates={{
                   created: (work as { created_at?: string | null }).created_at ?? null,
                   refreshed: (work as { data_refreshed_at?: string | null }).data_refreshed_at ?? null,
-                  evaluated: latestAiEval?.created_at ?? null,
+                  evaluated: workLevels?.evaluatedAt ?? null,
                   reviews: reviewsSnapshot.fetchedAt,
                   tags: tagsInferredAt,
                   lastRead: (work as { last_read_at?: string | null }).last_read_at ?? null,
@@ -1451,7 +1281,9 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                 externalIds={externalIdMap}
                 pending={{
                   verdictStale: Boolean(work.calculated_scores?.alignment_stale),
-                  neverEvaluated: work.ai_eval_status === "pending",
+                  // A avaliação nova pendente já é dita pelo cartão "Atributos"; como chip, acenderia na
+                  // maioria das obras enquanto o lote não termina (o alarme que sempre toca).
+                  neverEvaluated: false,
                   noDigest: reviewsSnapshot.digest == null,
                 }}
               />
@@ -1545,303 +1377,34 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
           Os botões seguem a régua da página: a ação mora onde o resultado aparece. Por
           isso "Avaliar com IA" e o Deep Dive vivem aqui, e o "Gerar tudo" — que não
           pertence a nenhum resultado, porque cria todos — segue no topo da Visão Geral. */}
-      <AiEvaluationButton
-        workId={work.id}
-        workTitle={work.title}
-        hasCriteriaScores={hasCriteriaScores}
-        coverUrl={primaryCover}
-        evaluationInForce={evaluationInForce}
-        externalEditorEnabled={externalEditorEnabled}
-        externalReviews={externalManualReviews}
-      />
-      {/* Notas por critério.
-          🔴 SEM nota nenhuma o bloco não some por estética — ele MENTE: a grade desenha as 9
-          linhas com "–", cada uma com a barra de faixa vazia, e o painel lateral abre no
-          primeiro critério mostrando só o ícone e o nome. Uma tela inteira afirmando que a
-          obra foi analisada e não pontuou, quando o que houve é que ninguém avaliou ainda —
-          e é o estado por onde TODA obra nova passa.
-          ⚠️ O preço, medido em 20/08/2026 na nuvem: 3 obras ativas estão sem nota (as três
-          `skipped`) e em 2 delas existe um `summary` de avaliação que deixa de aparecer.
-          Aceito — avaliação que não virou nota não é o estado da obra, e um card chamado
-          "Notas por critério" sem uma única nota erra no próprio título. */}
-      {hasCriteriaScores && (
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <Sliders className="h-4.5 w-4.5 text-muted-foreground" />
-            <CardTitle className="text-base font-bold text-foreground">Notas por critério</CardTitle>
-            {/* Mesmo objeto de proveniência do "Resumo da última avaliação IA": as
-                9 notas e o resumo saem da MESMA avaliação. */}
-            {aiEvalProvenance && <AiProvenanceSeal {...aiEvalProvenance} />}
-            {/* A porta do dicionário mora AQUI, e não no chip de faixa: quem está olhando as
-                9 notas de uma obra é exatamente quem quer saber o que elas significam. */}
-            <GlossaryLink href="/guide/attributes">O que cada nota quer dizer</GlossaryLink>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {/* O resumo da avaliação abre o bloco, em vez de ser um card próprio na Visão
-              Geral. Medido em 400 obras (13/08/2026): ele sobrepõe só 4,4% do vocabulário
-              da sinopse — não é redundante com ela —, mas 46% do das justificativas logo
-              abaixo (p90 61,5%). Ou seja: ele NÃO conta o enredo, ele caracteriza tom e
-              tipo, que é exatamente o contexto que as nove notas pedem. Empilhado sob a
-              sinopse eram dois parágrafos cinzas disputando o mesmo olhar. */}
-          {latestAiEval?.summary && !hideOnNormal(latestAiEval.summary) && (
-            <p className="mb-4 border-b border-border/50 pb-3.5 whitespace-pre-line text-sm leading-6 text-foreground/85">
-              {latestAiEval.summary}
-            </p>
-          )}
-          {latestAiEval?.summary && hideOnNormal(latestAiEval.summary) && (
-            <p className="mb-4 border-b border-border/50 pb-3.5 text-sm leading-6 text-muted-foreground">
-              O resumo da avaliação cita conteúdo sexual explícito, que é da versão R18 — ele não é mostrado
-              como se descrevesse a versão normal.
-            </p>
-          )}
-          {/* 🔴 GRADE COMPACTA (2026-08-19): a lista mostra nome, nota e faixa; a
-              justificativa de UM critério abre por vez. Antes eram 9 cards com a prosa toda
-              aberta, e a altura do bloco era refém do quanto o modelo escreveu — medido:
-              1.687px no desktop (63% da aba) e 4.244px no iPhone SE (70%, 6,4 telas).
-              O cálculo por critério continua AQUI, no servidor; o cliente só arruma e abre. */}
-          {(() => {
-            const itens: CriterioItem[] = []
-            const detalhes: React.ReactNode[] = []
-            // Leitura: o legado misto sai da grade (ver lib/criteria/visible.ts). Ele continua
-            // no cálculo e na curadoria — só não é mais afirmado ao leitor.
-            for (const slug of VISIBLE_CRITERION_SLUGS) {
-              const info = CRITERIA_INFO[slug]
-              const score = scoreMap[slug]
-              const aiScore = latestAiScoreMap.get(slug)
-              const pref = criterionPrefs[slug]
-              const hasIdeal = !!pref && pref.weight >= 0.05
-              // Cor/tier pela faixa ideal do perfil; sem pref → neutro (não pinta como se fosse fit).
-              const tier: CriterionTier =
-                score == null ? "neutral" : pref ? pickCriterionTierByRange(score, pref) : "neutral"
-              // A faixa é DERIVADA da nota vigente, nunca da prosa da IA — ver `bandForScore`
-              // para os três jeitos silenciosos de a faixa citada apodrecer.
-              // 🔴 A prosa tem que seguir o NÚMERO. Quando a auditoria reescreveu a nota, a
-              // justificativa da avaliação fala de outro valor (medido: 28 das 37 notas
-              // calibradas, a 1,79 ponto de distância) — então quem explica é a sugestão que de
-              // fato moveu o número, e o rótulo diz de onde ela veio.
-              const calibrated = calibrationProvenance?.get(slug) ?? null
-              // ⚠️ `!!calibrated` continua exigido: o crédito imprime a nota ANTERIOR e a data,
-              // que vêm da proveniência. Sem ela, o rótulo prometeria um "antes" que não tem.
-              const isCalibratedSource = scoreSourceMap[slug] === "ai_calibrated" && !!calibrated
-              // 🔴 Nota que VOCÊ editou também precisa dizer isso: medido em 2026-08-17, das 20
-              // justificativas que contradizem a nota exibida, 19 são exatamente isto e só 1 é o
-              // modelo se contradizendo. Não é erro, é troca de autor sem crédito.
-              const iaSuggested = aiScore?.suggested_score ?? null
-              /**
-               * 🔴 QUEM decidiu a nota sai de um dono único (`autorDaNota`), compartilhado com
-               * `scripts/coherence-audit.ts --tela`. Com a régua escrita nos dois lados, a
-               * auditoria aprovaria exatamente as fichas que a tela deixa sem crédito — o
-               * instrumento confirmando o defeito que ele existe para pegar.
-               */
-              const autor = autorDaNota({
-                source: scoreSourceMap[slug],
-                exibida: score,
-                proposta: iaSuggested,
-                // Só `adult_content` tem clamp; nos outros oito o limite não existe.
-                limiteExplica:
-                  slug === "adult_content" &&
-                  score != null &&
-                  iaSuggested != null &&
-                  clampAdultContentScore(iaSuggested, adultContentBounds) === score,
-              })
-              /**
-               * 🔴 Correção da curadoria (migration 230): a nota é a da correção, com MOTIVO. Vale
-               * pela presença da correção, não pela distância à sugestão — depois de uma reavaliação
-               * a IA pode concordar com a correção, e ela continua sendo quem decidiu.
-               */
-              const correcao =
-                scoreSourceMap[slug] === "curator_corrected" ? (criterionCorrections.get(slug) ?? null) : null
-              const isUserEdited = autor === "curadoria" && correcao == null && !(isMixedWork && slug === "adult_content")
-              /**
-               * Quarto autor (migration 197): a nota é HERDADA do critério misto — cópia do
-               * `fantasy_nobility` da obra, com `source: legacy_split_copy`. Nenhum modelo a
-               * produziu para este critério, e por isso ela não tem justificativa própria.
-               */
-              const isHerdado = autor === "legado"
-              /**
-               * 🔴 Terceiro autor possível: o LIMITE de `adult_content`. Ele move a nota e
-               * deixa `source: ai_accepted`, então até 2026-08-20 essa nota era a única sem
-               * crédito nenhum — medido: 85 obras, 83 delas sem outro autor possível.
-               *
-               * ⚠️ A precedência é HUMANO → auditoria → limite, e não é arbitrária: quando a
-               * curadora escolhe o mesmo número que o limite imporia (aconteceu em 2 obras),
-               * nenhum dado distingue quem decidiu, e creditar a máquina por uma decisão dela
-               * é o erro mais caro dos dois.
-               *
-               * ⚠️ A régua é `clamp(sugerida) === exibida` — o limite tem que explicar
-               * EXATAMENTE o valor. "A nota subiu e existe um piso" não basta: outras 4 notas
-               * do catálogo estão movidas por caminhos que este crédito não deve reivindicar.
-               */
-              const isBoundLimited = autor === "limite" && !(isMixedWork && slug === "adult_content")
-              const isCalibrated = isCalibratedSource
-              /**
-               * 🔴 Obra mixed, `adult_content`: a nota é a da EDIÇÃO ativa e quem fala por ela é a
-               * procedência da edição — não a justificativa da avaliação, que leu as DUAS edições
-               * misturadas. Exceção: a nota reaproveitada (`reused_existing`) É a da avaliação, e a
-               * justificativa dela é a prova da atribuição.
-               */
-              const isEditionScore = isMixedWork && slug === "adult_content"
-              const editionUsesEval = isEditionScore && adultResolution.kind === "edition" && adultResolution.row.source === "reused_existing"
-              const rawSourceText = isCalibrated ? calibrated.justification : aiScore?.justification
-              const sourceText = isEditionScore && !editionUsesEval ? null : rawSourceText
-              const textHiddenOnNormal = !isEditionScore && hideOnNormal(sourceText)
-              const parsed = sourceText && !textHiddenOnNormal ? parseJustification(sourceText) : null
-              const band = score != null ? bandForScore(score) : null
-              const [bandLo, bandHi] = band ? bandBarBounds(band) : [null, null]
-
-              itens.push({
-                slug,
-                nome: info.name,
-                notaTexto: score != null ? score.toFixed(1) : null,
-                // A ORDEM das faixas sai da rubrica, não de uma lista escrita aqui.
-                faixaIndex: band ? RUBRIC_BANDS.indexOf(band as (typeof RUBRIC_BANDS)[number]) : -1,
-                faixaLabel: band,
-                pillClass: criterionTierPillClass(tier),
-              })
-
-              detalhes.push(
-                <div key={slug} className="flex flex-col gap-2.5">
-                  {/* No card ESTREITO este cabeçalho é redundante: a linha que acabou de ser
-                      tocada já diz o nome e a nota, a 40px daqui. Ele existe para o painel
-                      LATERAL, que não tem linha vizinha. */}
-                  <div className="hidden items-center gap-2.5 @2xl:flex">
-                    <span className="grid h-[52px] w-[52px] shrink-0 place-items-center">
-                      <CriterionIcon slug={slug} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <CriterionTitleTooltip name={info.name} description={info.description} multiline />
-                    </div>
-                    {score != null && (
-                      <div
-                        className={cn(
-                          "grid h-9 min-w-[52px] shrink-0 place-items-center rounded-md px-2 font-mono text-lg font-bold leading-none",
-                          criterionTierPillClass(tier),
-                        )}
-                      >
-                        {score.toFixed(1)}
-                      </div>
-                    )}
-                  </div>
-                  {band && (
-                    <CriterionBandChip
-                      band={band}
-                      label={rubricTitle(slug, band)}
-                      rubric={rubricForBand(slug, band)}
-                    />
-                  )}
-                  {isUserEdited && (
-                    <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                      Ajustada por você · a IA sugeria {iaSuggested!.toFixed(1)}
-                    </p>
-                  )}
-                  {correcao && (
-                    /* Procedência, sem cor de estado, como os outros créditos. O motivo é o texto
-                       que explica ESTE número; a justificativa da IA fica recolhida logo abaixo. */
-                    <div className="space-y-1">
-                      <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                        Corrigida pela curadoria
-                        {iaSuggested != null ? ` · a IA sugeria ${Number(iaSuggested).toFixed(1)}` : ""}
-                      </p>
-                      <p className="text-xs leading-relaxed text-foreground/90">{correcao.reason}</p>
-                    </div>
-                  )}
-                  {isBoundLimited && (
-                    /* Mesmo vocabulário do realinhamento que a prosa usa ("definida pelo limite
-                       obrigatório"): duas superfícies falando do mesmo fato precisam falar
-                       igual, senão viram dois nomes pra mesma coisa a dois centímetros. */
-                    <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                      Definida pelo limite obrigatório · a IA sugeria {iaSuggested!.toFixed(1)}
-                    </p>
-                  )}
-                  {isHerdado && (
-                    /* Procedência, não estado — mesma régua dos outros três créditos: sem cor,
-                       porque âmbar aqui significaria "desatualizado" (ver STATUS_TONE), e a nota
-                       herdada não está desatualizada: ela nunca foi avaliada separadamente.
-                       ⚠️ Marca DISCRETA de propósito: no dia do seed ela vale para ~99,7% das
-                       fichas, e um chip visível em toda obra é o alarme que ninguém lê. */
-                    <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                      Herdada do critério combinado · ainda não avaliada separadamente
-                    </p>
-                  )}
-                  {isCalibrated && (
-                    /* Procedência, não estado: o selo ✨ do card credita a avaliação, e esta nota
-                       não veio dela. Sem cor de estado — âmbar aqui significaria "desatualizado",
-                       que é outra coisa (ver STATUS_TONE). */
-                    <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                      Ajustada pela auditoria
-                      {calibrated.appliedAt ? ` · ${formatProvenanceWhen(calibrated.appliedAt)}` : ""}
-                      {` · antes ${calibrated.previousScore.toFixed(1)}`}
-                    </p>
-                  )}
-                  {isEditionScore && editionProvenance && activeEdition && (
-                    /* Procedência da nota DA EDIÇÃO — sem cor de estado, como os outros créditos. O
-                       baseline diz que NÃO é avaliação: é o que impede o 5,0 de ser lido como "a IA leu". */
-                    <div className="space-y-1">
-                      <p className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                        {EDITION_LABEL[activeEdition]} · {editionProvenance.label}
-                      </p>
-                      <p className="text-xs leading-relaxed text-muted-foreground">{editionProvenance.detail}</p>
-                    </div>
-                  )}
-                  {textHiddenOnNormal && (
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      A justificativa cita conteúdo sexual explícito, que é da versão R18.
-                    </p>
-                  )}
-                  {parsed?.detail &&
-                    (correcao ? (
-                      /* A justificativa da IA argumenta pela nota que ela sugeriu, não pela
-                         corrigida: fica acessível, mas recolhida, para não contradizer o número. */
-                      <details className="text-xs text-muted-foreground">
-                        <summary className="cursor-pointer select-none">Ver a justificativa da IA</summary>
-                        <p className="mt-1 leading-relaxed">{parsed.detail}</p>
-                      </details>
-                    ) : (
-                      <p className="text-xs leading-relaxed text-muted-foreground">{parsed.detail}</p>
-                    ))}
-                  {score != null && (
-                    <div className="pt-1">
-                      <CriterionFitBar
-                        score={score}
-                        tier={tier}
-                        idealMin={pref?.ideal_min ?? 0}
-                        idealMax={pref?.ideal_max ?? 0}
-                        hasIdeal={hasIdeal}
-                        bandLo={bandLo}
-                        bandHi={bandHi}
-                        bandLabel={band}
-                      />
-                    </div>
-                  )}
-                  {isAdmin && (
-                    <CriterionCorrection
-                      workId={work.id as string}
-                      slug={slug}
-                      aiSuggested={iaSuggested == null ? null : Number(iaSuggested)}
-                      currentScore={score ?? null}
-                      corrected={correcao != null}
-                      restoreTo={
-                        iaSuggested == null
-                          ? null
-                          : scoreToRestore({ slug, aiSuggested: Number(iaSuggested), bounds: adultContentBounds })
-                      }
-                      blockedReason={correctionBlockedReason({
-                        slug,
-                        isMixedWork,
-                        aiSuggested: iaSuggested == null ? null : Number(iaSuggested),
-                      })}
-                    />
-                  )}
-                </div>,
-              )
-            }
-            return <CriteriaGrid items={itens} detalhes={detalhes} />
-          })()}
-        </CardContent>
-      </Card>
+      {/* Modo dos níveis (mig 233): "Avaliar com IA" disparava a v32, aposentada — o botão sai. A
+          avaliação em níveis tem a própria porta (preparada e desligada; ver `server/attributes/`). */}
+      {!isV32EvaluationBlocked() && (
+        <AiEvaluationButton
+          workId={work.id}
+          workTitle={work.title}
+          hasCriteriaScores={hasCriteriaScores}
+          coverUrl={primaryCover}
+          evaluationInForce={evaluationInForce}
+          externalEditorEnabled={externalEditorEnabled}
+          externalReviews={externalManualReviews}
+        />
       )}
+      {/* Atributos — os 15 em NÍVEIS (mig 233, decisão da curadora de 30/12/2026, alternativa B).
+          🔴 O cartão antigo ("Notas por critério", as notas da v32) SAIU da ficha: com os níveis em
+          vigor, mostrar a v32 ao lado — ou no lugar, nas obras pendentes — seria misturar duas réguas
+          sobre a mesma obra. Obra pendente ganha um aviso discreto; as notas da v32 seguem no banco,
+          sem uso, para o plano de volta. A correção por nível (curadoria) ainda não existe. */}
+      <AttributeLevelsCard
+        workId={work.id as string}
+        // Só a curadoria, e só com a avaliação pelo app LIGADA (desligada por padrão).
+        canEvaluate={isAdmin && isLevelsAppEvaluationEnabled()}
+        newReviewsSinceEvidence={levelsGrowth?.newUseful ?? null}
+        levels={workLevels}
+        editionState={(work.edition_state as string | null) ?? null}
+        activeEdition={activeEdition}
+        hideOnNormal={hideOnNormal}
+      />
       {/* Reviews externas — apoiam visualmente os scores da IA. "Buscar reviews" vive no header do card. */}
       {/* A síntese estruturada e o resumo em prosa são gerações SEPARADAS, com
           modelos e datas próprios — por isso as duas descem no mesmo objeto. */}
@@ -1967,7 +1530,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                       </div>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="max-w-xs whitespace-pre-line text-left leading-relaxed">
-                      {`A previsão vem do Perfil (encaixe com seu tipo de obra): ${work.calculated_scores.expected_score.toFixed(2)}. As 9 notas por critério (que alimentam o Perfil) vêm da avaliação da IA. As 8 dimensões pós-leitura que você preenche NÃO entram na previsão — alimentam seu user_score e o ajuste de bias das notas-IA.`}
+                      {`A previsão vem do seu modelo de gosto: ${work.calculated_scores.expected_score.toFixed(2)}. Os 15 atributos (em níveis) vêm da avaliação da IA; as demais entradas são a recepção externa, o formato, o Interesse e as tags que você ama ou evita. Veja "Por que esta nota?" logo abaixo.`}
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
@@ -1979,13 +1542,13 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                   title={
                     predictionHiddenForEdition
                       ? "A Nota Prevista desta obra foi calculada para a outra versão (ou antes da separação por versão)."
-                      : "Aparece após a avaliação IA dos atributos da obra"
+                      : previstaVazia.longo
                   }
                 >
                   <p className="text-xs font-medium text-muted-foreground">{LABELS.expected_score.full}</p>
                   <p className="text-3xl font-black font-mono leading-none text-muted-foreground">—</p>
                   <p className="text-xs text-muted-foreground">
-                    {predictionHiddenForEdition ? "não calculada para esta versão" : "após avaliação IA"}
+                    {predictionHiddenForEdition ? "não calculada para esta versão" : previstaVazia.curto}
                   </p>
                 </div>
               )}
@@ -2087,7 +1650,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                               É — que é a pergunta de quem vê "87" pela primeira vez. */}
                           <AiProvenanceSeal
                             title="Veredito por IA"
-                            model={alignmentModel}
+                            model={alignmentRun?.model ?? null}
                             at={alignAt}
                             extra={[
                               {
@@ -2099,9 +1662,12 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                               },
                             ]}
                             note={
-                              stale
-                                ? "Desatualizado: seu perfil de gosto ou os dados da obra mudaram desde o cálculo."
-                                : undefined
+                              [
+                                stale ? "Desatualizado: seu perfil de gosto ou os dados da obra mudaram desde o cálculo." : null,
+                                // Régua de origem (`pre-levels.ts`): Veredito de rodada anterior aos níveis.
+                                // Sem rodada registrada (a maioria dos Vereditos antigos), a versão é desconhecida: conta como anterior.
+                                isPreLevelsRanking(alignmentRun?.promptVersion ?? null) ? PRE_LEVELS_NOTE : null,
+                              ].filter(Boolean).join(" ") || undefined
                             }
                           />
                         </span>

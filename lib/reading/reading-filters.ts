@@ -1,8 +1,8 @@
-import { CRITERIA_INFO } from "@/lib/constants/criteria"
+import { LEVEL_FILTER_PARAM_PREFIX, describeLevelFilter, matchesLevelFilters, parseLevelFilters } from "@/lib/attributes/level-filters"
+import type { LevelFilter, ListLevels } from "@/lib/attributes/level-filters"
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
 import { LABELS } from "@/lib/constants/ui-labels"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { INTEREST_NONE, matchesManualInterest, sanitizeInterestSelection } from "@/lib/interest-sentinels"
-import { SCORE_GRID } from "@/lib/ranking/criterion-unit"
 import { formatThresholdNumber, numParam } from "@/lib/ranking/score-threshold"
 import type { ThresholdScale } from "@/lib/ranking/score-threshold"
 import { roundToDisplayScore } from "@/lib/score-rounding"
@@ -45,6 +45,12 @@ export interface ReadingFilterFields {
   criterionScores: Record<string, number>
   /** Só nas `mixed`. */
   byEdition: Record<MixedEdition, ReadingEditionValues> | null
+  /**
+   * Os níveis da avaliação em vigor (mig 233), sem os sob lacre; `null` = pendente. Obra mixed: o
+   * Conteúdo Adulto de cada versão vem em `levelsByEdition`.
+   */
+  levels?: ListLevels | null
+  levelsByEdition?: Record<MixedEdition, ListLevels | null> | null
 }
 
 export interface ReadingScoreField extends ThresholdScale {
@@ -65,20 +71,6 @@ export interface ReadingScoreField extends ThresholdScale {
   absentPasses?: boolean
   /** Escala bipolar: o que cada ponta quer dizer. */
   poles?: readonly [string, string]
-}
-
-/** O rótulo longo não cabe na pílula; o nome oficial segue no tooltip. */
-const ATTRIBUTE_LABEL: Record<string, string> = {
-  couple_dynamics: "Casal",
-  setting_era: "Ambientação",
-  action_adventure: "Dinamismo",
-  adult_content: "Cont. adulto",
-  protagonist: "Protagonista",
-}
-
-const ATTRIBUTE_POLES: Record<string, readonly [string, string]> = {
-  setting_era: ["0: histórica", "10: contemporânea"],
-  action_adventure: ["0: rotina", "10: eventos e perigo"],
 }
 
 export const READING_NOTE_FIELDS: readonly ReadingScoreField[] = [
@@ -111,27 +103,9 @@ export const READING_NOTE_FIELDS: readonly ReadingScoreField[] = [
   },
 ]
 
-// Derivado de VISIBLE_CRITERION_SLUGS: critério novo no Supabase entra no painel sozinho.
-export const READING_ATTRIBUTE_FIELDS: readonly ReadingScoreField[] = VISIBLE_CRITERION_SLUGS.map((slug) => {
-  const name = CRITERIA_INFO[slug]?.name ?? slug
-  return {
-    key: slug,
-    emoji: CRITERIA_INFO[slug]?.emoji ?? "",
-    label: ATTRIBUTE_LABEL[slug] ?? name,
-    fullLabel: name,
-    minKey: `min_${slug}`,
-    maxKey: `max_${slug}`,
-    min: 0,
-    max: 10,
-    // Passo 1 no rótulo (como no /ranking: "≥ 8", não "≥ 8,0"); as notas existem de 0,5 em 0,5.
-    step: 1,
-    sliderStep: SCORE_GRID,
-    grid: SCORE_GRID,
-    presets: [5, 6, 7, 8, 9],
-    maxPresets: [3, 5],
-    poles: ATTRIBUTE_POLES[slug],
-  }
-})
+// 🔴 Modo dos níveis (mig 233): os limiares em pontos dos atributos da v32 saíram da /reading — o filtro por
+// atributo é por NÍVEL (`levelFilters`, o mesmo dono do /ranking). Sem campos de atributo em pontos.
+export const READING_ATTRIBUTE_FIELDS: readonly ReadingScoreField[] = []
 
 export const READING_SCORE_FIELDS: readonly ReadingScoreField[] = [...READING_NOTE_FIELDS, ...READING_ATTRIBUTE_FIELDS]
 
@@ -146,6 +120,8 @@ export interface ReadingFilters {
   interest: ReadonlySet<string>
   /** Só os campos com limiar. */
   ranges: Readonly<Record<string, ReadingScoreRange>>
+  /** Filtros por nível dos atributos (mig 233). Obra pendente não passa. */
+  levelFilters?: readonly LevelFilter[]
 }
 
 const INTEREST_VALUES: ReadonlySet<string> = new Set([...SYNOPSIS_QUALITIES, INTEREST_NONE])
@@ -167,12 +143,17 @@ export function parseReadingFilters(params: Pick<URLSearchParams, "get">): Readi
     if (max != null && max < field.max) range.max = max
     if (range.min != null || range.max != null) ranges[field.key] = range
   }
-  return { adult, interest, ranges }
+  return { adult, interest, ranges, levelFilters: parseLevelFilters((k) => params.get(k)) }
 }
 
 /** Quantos filtros estão ligados — o número do botão. Cada dimensão conta uma vez. */
 export function activeReadingFilterCount(filters: ReadingFilters): number {
-  return (filters.adult === "all" ? 0 : 1) + (filters.interest.size > 0 ? 1 : 0) + Object.keys(filters.ranges).length
+  return (
+    (filters.adult === "all" ? 0 : 1) +
+    (filters.interest.size > 0 ? 1 : 0) +
+    Object.keys(filters.ranges).length +
+    (filters.levelFilters?.length ?? 0)
+  )
 }
 
 /** Tudo que `updateParams` precisa para zerar os filtros, sem tocar em mais nada da URL. */
@@ -182,6 +163,9 @@ export function clearedReadingFilterParams(): Record<string, null> {
     out[field.minKey] = null
     out[field.maxKey] = null
   }
+  // Os filtros por nível (mig 233) — todos os atributos, inclusive os sob lacre: um `nv_` antigo na URL
+  // não pode sobreviver ao "Limpar".
+  for (const a of LEVEL_ATTRIBUTES) out[`${LEVEL_FILTER_PARAM_PREFIX}${a.campo}`] = null
   return out
 }
 
@@ -243,7 +227,22 @@ export function matchesReadingFilters(work: ReadingFilterFields, filters: Readin
     if (!range) continue
     if (!passesRange(readingScoreValue(work, field, filters.adult), range, field.absentPasses)) return false
   }
+  if (filters.levelFilters?.length && !matchesLevelFilters(readingLevelsFor(work, filters.adult), filters.levelFilters)) return false
   return true
+}
+
+/** Os níveis da obra na edição que a /reading considera (mixed: a lida, ou a padrão). */
+export function readingLevelsFor(work: ReadingFilterFields, adult: ReadingAdultMode): ListLevels | null {
+  const ed = readingEditionFor(work, adult)
+  if (ed && work.levelsByEdition) return work.levelsByEdition[ed] ?? null
+  return work.levels ?? null
+}
+
+/** Quantas PENDENTES (sem níveis) caem só pelo filtro por nível — a tela diz esse número. */
+export function readingPendingExcludedByLevel(works: readonly ReadingFilterFields[], filters: ReadingFilters): number {
+  if (!filters.levelFilters?.length) return 0
+  const semNivel = { ...filters, levelFilters: [] }
+  return works.filter((w) => readingLevelsFor(w, filters.adult) == null && matchesReadingFilters(w, semNivel)).length
 }
 
 /** O número de cada opção: quantas obras sobrariam com esta escolha, mantidos os outros filtros. */
@@ -341,6 +340,14 @@ export function readingFilterChips(filters: ReadingFilters): ReadingFilterChip[]
       id: `range:${field.key}`,
       label: `${field.label} ${formatReadingRange(field, range)}`,
       clear: { [field.minKey]: null, [field.maxKey]: null },
+    })
+  }
+  // Modo dos níveis (mig 233): um chip por atributo filtrado, no texto do /ranking.
+  for (const f of filters.levelFilters ?? []) {
+    chips.push({
+      id: `level:${f.attribute}`,
+      label: describeLevelFilter(f),
+      clear: { [`${LEVEL_FILTER_PARAM_PREFIX}${f.attribute}`]: null },
     })
   }
   return chips

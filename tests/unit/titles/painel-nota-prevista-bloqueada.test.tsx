@@ -43,23 +43,18 @@ describe("ExpectedBlockersPanel", () => {
   })
 })
 
-describe("página da obra: só a curadoria vê e só ela paga a leitura (lida do source)", () => {
+describe("página da obra no modo dos níveis (lida do source)", () => {
+  // Modo dos níveis (mig 233): o diagnóstico deste painel é o gate dos 9 atributos da v32 e da nota por
+  // versão. No modo dos níveis o que impede a Prevista é a avaliação pendente (ou a estrutura de versões
+  // mudada) — e quem diz é o cartão "Atributos". Os dois juntos afirmariam duas causas para o mesmo "–".
   const semComentarios = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\/[^\n]*/g, "")
   const page = semComentarios(readFileSync(join(process.cwd(), "app/catalog/[id]/page.tsx"), "utf8"))
 
-  it("o diagnóstico só é carregado com isAdmin", () => {
-    expect(page).toMatch(/const expectedDiagnosisView = isAdmin\s*\?\s*await getExpectedDiagnosisView\(/)
-    expect(page.match(/getExpectedDiagnosisView\(/g)).toHaveLength(1)
+  it("não carrega o diagnóstico da v32 nem monta o painel", () => {
+    expect(page).not.toMatch(/getExpectedDiagnosisView\(/)
+    expect(page).not.toMatch(/<ExpectedBlockersPanel/)
   })
-  it("o painel só é montado a partir desse diagnóstico", () => {
-    expect(page).toMatch(/\{expectedDiagnosisView && \(\s*<div[^>]*>\s*<ExpectedBlockersPanel view=\{expectedDiagnosisView\} \/>/)
-    expect(page.match(/<ExpectedBlockersPanel/g)).toHaveLength(1)
-  })
-  it("o diagnóstico recebe a linha de notas COMO LIDA (as duas versões), não a da versão da tela", () => {
-    const linha = page.indexOf("const scoresRowAsRead = work.calculated_scores")
-    const troca = page.indexOf("work.calculated_scores = editionPrediction.row")
-    expect(linha).toBeGreaterThan(-1)
-    expect(linha).toBeLessThan(troca)
-    expect(page).toMatch(/scoresRow: scoresRowAsRead/)
+  it("quem explica a Prevista ausente é o cartão dos níveis", () => {
+    expect(page).toMatch(/<AttributeLevelsCard/)
   })
 })

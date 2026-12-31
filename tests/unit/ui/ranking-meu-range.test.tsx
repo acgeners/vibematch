@@ -16,6 +16,13 @@ vi.mock("@/components/layout/admin-context", () => ({
 import { RankingFilters } from "@/components/ranking/ranking-filters"
 import type { IdealRange } from "@/lib/ranking/my-range"
 
+// O slider dos níveis (Radix) mede o próprio tamanho; jsdom não tem ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false
   Element.prototype.setPointerCapture = () => {}
@@ -32,9 +39,10 @@ const RANGES: Record<string, IdealRange> = {
 /**
  * O controle "Meu range", em RENDER.
  *
- * De render de propósito: `my-range.test.ts` já cobre a fórmula e passava verde
- * enquanto o controle não estava LIGADO em lugar nenhum. O que regride nesta
- * classe é o escopo — se ele aparece, e se aparece pra quem não tem perfil.
+ * Modo dos níveis (mig 233): o "Meu range" punha as faixas ideais do perfil de gosto (notas 0–10 da v32)
+ * como limiares dos 9 critérios. Os atributos agora são NÍVEIS, e uma faixa em pontos não tem tradução
+ * para nível — aplicá-la seria a v32 decidindo um filtro sobre a régua nova. O controle sai do painel
+ * até existir uma preferência por nível; no lugar fica a seção "Atributos (níveis)".
  */
 function renderFilters(props: Partial<Parameters<typeof RankingFilters>[0]> = {}) {
   return render(
@@ -62,72 +70,17 @@ afterEach(() => {
   nav.replace.mockClear()
 })
 
-describe("quando aparece", () => {
-  it("some sem perfil de gosto — mesma condição do modo de cor 'Minha faixa'", () => {
-    renderFilters()
+describe("modo dos níveis", () => {
+  it("o 'Meu range' não aparece nem com as faixas do perfil", () => {
+    renderFilters({ criterionRanges: RANGES })
     openNotas()
     expect(screen.queryByText("Meu range")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Exata" })).toBeNull()
   })
 
-  it("some quando o perfil existe mas não opina sobre nada (peso ~0)", () => {
-    renderFilters({ criterionRanges: { romance: { ideal_min: 7, ideal_max: 9.5, weight: 0 } } })
-    openNotas()
-    expect(screen.queryByText("Meu range")).toBeNull()
-  })
-
-  it("aparece com as faixas, e começa desligado", () => {
+  it("no lugar fica a seção dos níveis", () => {
     renderFilters({ criterionRanges: RANGES })
     openNotas()
-    expect(screen.getByText("Meu range")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Desligado" }).getAttribute("aria-pressed")).toBe("true")
-  })
-})
-
-describe("os degraus", () => {
-  it("são dois, do mais frouxo pro mais estrito", () => {
-    renderFilters({ criterionRanges: RANGES })
-    openNotas()
-    // ±2,5 foi cortado por medição: não derruba nenhuma das 40 do topo.
-    expect(screen.getByRole("button", { name: "Com folga" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Exata" })).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /Ampla/ })).toBeNull()
-  })
-
-  it("clicar marca o degrau — o estado sai da URL de rascunho, não de state paralelo", () => {
-    renderFilters({ criterionRanges: RANGES })
-    openNotas()
-    fireEvent.click(screen.getByRole("button", { name: "Exata" }))
-    expect(screen.getByRole("button", { name: "Exata" }).getAttribute("aria-pressed")).toBe("true")
-    expect(screen.getByRole("button", { name: "Desligado" }).getAttribute("aria-pressed")).toBe("false")
-  })
-
-  it("trocar de degrau reescreve os limiares em vez de somar dois recortes", () => {
-    renderFilters({ criterionRanges: RANGES })
-    openNotas()
-    fireEvent.click(screen.getByRole("button", { name: "Exata" }))
-    fireEvent.click(screen.getByRole("button", { name: "Com folga" }))
-    expect(screen.getByRole("button", { name: "Com folga" }).getAttribute("aria-pressed")).toBe("true")
-    expect(screen.getByRole("button", { name: "Exata" }).getAttribute("aria-pressed")).toBe("false")
-  })
-
-  it("desligar volta ao estado inicial", () => {
-    renderFilters({ criterionRanges: RANGES })
-    openNotas()
-    fireEvent.click(screen.getByRole("button", { name: "Exata" }))
-    fireEvent.click(screen.getByRole("button", { name: "Desligado" }))
-    expect(screen.getByRole("button", { name: "Desligado" }).getAttribute("aria-pressed")).toBe("true")
-    expect(screen.getByRole("button", { name: "Exata" }).getAttribute("aria-pressed")).toBe("false")
-  })
-})
-
-describe("é RASCUNHO, como o resto do painel", () => {
-  it("clicar num degrau NÃO navega — quem navega é o 'Aplicar filtros'", () => {
-    // 🔴 Navegar por fora do rascunho é o bug documentado do "Esconder tags
-    // evitadas": o Aplicar seguinte reescreve a query inteira a partir de uma
-    // foto que não conhece a mudança, e o filtro some sem erro.
-    renderFilters({ criterionRanges: RANGES })
-    openNotas()
-    fireEvent.click(screen.getByRole("button", { name: "Exata" }))
-    expect(nav.replace).not.toHaveBeenCalled()
+    expect(screen.getByText("Atributos (níveis)")).toBeTruthy()
   })
 })

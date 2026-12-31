@@ -1,3 +1,4 @@
+import { VERDICT_ADJUSTS_PRIORITY } from "@/lib/calculations/decision"
 /**
  * As ressalvas do dicionário dos números — o que nenhuma constante do cálculo carrega.
  *
@@ -47,7 +48,9 @@ export const SCORE_NOTES: Record<string, ScoreNote> = {
   decision: {
     tone: "contexto",
     title: "É prioridade, não previsão.",
-    body: "A Nota Prevista responde “quanto eu daria”; a Prioridade responde “o que eu leio primeiro”. Ela parte da Prevista e só se afasta dela quando existe um Veredito — e o Veredito entra como desvio da própria média, não como nota: antes de 16/08/2026 ele era somado direto e derrubava 625 das 695 obras que o tinham, favorecendo na ordenação justamente quem não tinha sido processado.",
+    body: VERDICT_ADJUSTS_PRIORITY
+      ? "A Nota Prevista responde “quanto eu daria”; a Prioridade responde “o que eu leio primeiro”. Ela parte da Prevista e só se afasta dela quando existe um Veredito — e o Veredito entra como desvio da própria média, não como nota: antes de 16/08/2026 ele era somado direto e derrubava 625 das 695 obras que o tinham, favorecendo na ordenação justamente quem não tinha sido processado."
+      : "A Nota Prevista responde “quanto eu daria”; a Prioridade responde “o que eu leio primeiro”. Durante a troca para os atributos em níveis as duas são iguais: os Vereditos em vigor foram feitos sobre as notas antigas, então ficam guardados e visíveis, mas fora da Prioridade até serem refeitos.",
   },
   score_weights: {
     tone: "alerta",

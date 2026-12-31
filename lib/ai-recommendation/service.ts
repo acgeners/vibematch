@@ -1,4 +1,5 @@
 import "server-only"
+import { versionForSeal } from "@/lib/attributes/levels-prompt"
 import type Anthropic from "@anthropic-ai/sdk"
 import { CRITERION_SLUGS } from "@/types/domain"
 import { createLoggedMessage, getAnthropicClient } from "@/lib/ai/anthropic-client"
@@ -32,7 +33,8 @@ export const MODEL = SONNET_MODEL
 // seleção das cruas por qualidade/diversidade de fonte (não mais por nota).
 // v6 (Item C, Passe 2): digest estruturado (review_digest, Sonnet) tem
 // precedência sobre o review_summary-texto no tailBlock.
-export const PROMPT_VERSION = "v7"
+// v8: níveis (mig 233). A versão acompanha o lacre (`versionForSeal`): encerrar o lacre muda o texto.
+export const PROMPT_VERSION = versionForSeal("v8")
 
 /**
  * Versão do texto do PERFIL DE GOSTO — separada da do ranking (`PROMPT_VERSION`) desde a v8: até a
@@ -42,7 +44,7 @@ export const PROMPT_VERSION = "v7"
  * gosto como fonte principal (com o Final só quando avaliado) e a avaliação antiga de qualidade só
  * como reserva, rotulada como outra régua. Entra no `input_hash` (`computeInputHash`).
  */
-export const TASTE_PROFILE_PROMPT_VERSION = "v8"
+export const TASTE_PROFILE_PROMPT_VERSION = versionForSeal("v9")
 
 const CRITERION_SLUG_ENUM = [...CRITERION_SLUGS]
 

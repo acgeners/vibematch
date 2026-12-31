@@ -3,11 +3,15 @@ import { describe, it, expect } from "vitest"
 import {
   ALIGN_MAX_WEIGHT,
   STALE_CONFIDENCE_FACTOR,
-  computeDecisionScore,
+  computeDecisionScore as computeDecisionScoreBase,
   computeVerdictScale,
   decisionAlignWeight,
   type VerdictScale,
 } from "@/lib/calculations/decision"
+
+// A fórmula do ajuste pelo Veredito, testada LIGADA: o interruptor da transição (`VERDICT_ADJUSTS_PRIORITY`, D1)
+// está desligado, mas a fórmula volta quando ele for religado.
+const computeDecisionScore = (i: Parameters<typeof computeDecisionScoreBase>[0]) => computeDecisionScoreBase(i, { verdict: true })
 
 /**
  * O Veredito ajusta a Prioridade por DESVIO PADRONIZADO, e não pelo valor cru.

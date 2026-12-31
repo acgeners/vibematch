@@ -21,6 +21,10 @@ export function computeInputHash(works: RatedWorkInput[]): string {
           .filter(([, v]) => v != null)
           .sort(([a], [b]) => a.localeCompare(b)),
       ),
+      // Modo dos níveis: os níveis que o prompt recebe (palavra por atributo; `null` = pendente).
+      levels: w.levels
+        ? Object.fromEntries(Object.entries(w.levels).map(([k, v]) => [k, v.level]).sort(([a], [b]) => a.localeCompare(b)))
+        : null,
       tags: [...w.tags].map((t) => `${t.group ?? ""}::${t.name}`).sort(),
       personalStatus: w.personalStatus ?? null,
       synopsisLen: w.synopsis?.length ?? 0,

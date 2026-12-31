@@ -1,5 +1,6 @@
 "use server"
 
+import { exigirAvaliacaoV32Ativa } from "@/lib/attributes/v32-retired"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllRows } from "@/lib/supabase/paginate"
 import { slugifyTagName } from "@/lib/utils"
@@ -453,6 +454,9 @@ export async function evaluateCandidateForCreate(input: {
 }): Promise<CandidateAiResult | CandidateAiNeedsReviewConfirmation> {
   const gate = await ensureAdmin()
   if (!gate.ok) throw new Error(gate.error)
+  // Modo dos níveis: a v32 está aposentada — o cadastro segue sem notas (a obra nasce pendente da
+  // avaliação em níveis). A tela já não chama; isto é a 2ª linha.
+  exigirAvaliacaoV32Ativa()
   // Descoberta do hid da Comix no create (sidecar): a Comix não entra na busca
   // multi-fonte (token-gated), então sem isto a avaliação de criação NUNCA usa
   // reviews da Comix. Resolve por cross-ID e injeta o hid pra o caminho candidate

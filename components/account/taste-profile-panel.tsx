@@ -1,5 +1,6 @@
 "use client"
 
+import { PRE_LEVELS_NOTE, isPreLevelsTasteProfile } from "@/lib/attributes/pre-levels"
 import { useMemo, useState } from "react"
 import {
   ArrowRight,
@@ -316,6 +317,13 @@ export function TasteProfilePanel({
                   <>{status.ratedWorksCount} obra(s) com nota pessoal</>
                 )}
               </p>
+              {/* Régua de origem (`pre-levels.ts`). Nada é regenerado sozinho: tags, temas e padrões seguem
+                  valendo; as faixas por critério (notas 0–10) já não vão aos prompts nem ao cálculo. */}
+              {profile && isPreLevelsTasteProfile(profile.prompt_version) && (
+                <p className="mt-1 max-w-xl text-xs text-muted-foreground">
+                  {PRE_LEVELS_NOTE} Tags, temas e padrões continuam valendo; as faixas por critério ficaram sem uso.
+                </p>
+              )}
             </div>
           </div>
           <div className="flex flex-col items-end gap-1.5">

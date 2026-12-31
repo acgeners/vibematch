@@ -26,8 +26,9 @@ describe("isolamento — canal único de review manual (externas)", () => {
     expect(src.includes("work_manual_reviews")).toBe(false)
   })
 
-  it("a avaliação IA (ai.ts) lê reviews EXTERNAS manuais — não o store pessoal", () => {
-    const src = code("server/actions/ai.ts")
+  it("a avaliação IA lê reviews EXTERNAS manuais — não o store pessoal (a evidência saiu de ai.ts para um dono só)", () => {
+    const src = code("server/evaluation/work-evidence.ts")
+    expect(code("server/actions/ai.ts").includes("getManualReviews")).toBe(false)
     expect(src).toContain("readManualExternalReviewsForDisplay")
     expect(src.includes("getManualReviews")).toBe(false)
     expect(src.includes("work_manual_reviews")).toBe(false)

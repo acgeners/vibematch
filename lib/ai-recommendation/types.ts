@@ -1,3 +1,4 @@
+import type { ListLevels } from "@/lib/attributes/level-filters"
 import type { CriterionSlug } from "@/types/domain"
 import type { OwnAssessment } from "./own-assessment"
 
@@ -210,6 +211,11 @@ export interface RatedWorkInput {
   personalStatus: string | null
   synopsis: string | null
   categoryScores: Partial<Record<CriterionSlug, number>>
+  /**
+   * Modo dos níveis (mig 233): os níveis da avaliação em vigor (sem os sob lacre); `null` = pendente. Os
+   * prompts leem ISTO — `categoryScores` vem vazio (a v32 não vai mais aos prompts).
+   */
+  levels?: ListLevels | null
   tags: Array<{ name: string; group: string | null }>
 }
 
@@ -222,6 +228,11 @@ export interface CandidateWorkInput {
   isMixed: boolean
   synopsis: string | null
   categoryScores: Partial<Record<CriterionSlug, number>>
+  /**
+   * Modo dos níveis (mig 233): os níveis da avaliação em vigor (sem os sob lacre); `null` = pendente. Os
+   * prompts leem ISTO — `categoryScores` vem vazio (a v32 não vai mais aos prompts).
+   */
+  levels?: ListLevels | null
   tags: Array<{ name: string; group: string | null }>
   platformAvg: number | null
   totalVotes: number | null
@@ -385,6 +396,11 @@ export interface DeepDiveWorkBundle {
   synopsis: string | null
   tags: Array<{ name: string; group: string | null }>
   categoryScores: Partial<Record<CriterionSlug, number>>
+  /**
+   * Modo dos níveis (mig 233): os níveis da avaliação em vigor (sem os sob lacre); `null` = pendente. Os
+   * prompts leem ISTO — `categoryScores` vem vazio (a v32 não vai mais aos prompts).
+   */
+  levels?: ListLevels | null
   /** A avaliação pessoal de QUEM OLHA sobre esta obra (quando já leu) — ver `own-assessment.ts`. */
   ownAssessment: OwnAssessment
   platformAvg: number | null

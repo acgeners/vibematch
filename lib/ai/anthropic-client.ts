@@ -47,6 +47,12 @@ export interface LogMeta {
   /** Observabilidade: ciclo de vida da capa (só ai_evaluation). */
   imageStatus?: AiImageStatus | null
   metadata?: Record<string, unknown>
+  /**
+   * Envia os parâmetros EXATOS (só os surrogates soltos saem). Sem isto, `sanitizeParamsForModel` fixa
+   * `thinking: disabled` quando o pedido não declara raciocínio — o que trocaria em silêncio a configuração
+   * congelada do avaliador de níveis (Opus 5.5, effort medium, raciocínio ADAPTATIVO = campo omitido).
+   */
+  exactParams?: boolean
 }
 
 export interface LoggedMessageResult {
@@ -235,7 +241,7 @@ export async function createLoggedMessage(
   // serializar. Sem isso, qualquer texto raspado truncado no meio de um emoji
   // (vários `.slice(0, N)` em lib/external/*) faz a Anthropic responder 400
   // "no low surrogate in string". Vale pra todas as chamadas que passam por aqui.
-  const safeParams = deepStripLoneSurrogates(sanitizeParamsForModel(params))
+  const safeParams = deepStripLoneSurrogates(meta.exactParams ? params : sanitizeParamsForModel(params))
 
   try {
     // Usa streaming internamente (.stream().finalMessage()) em vez de

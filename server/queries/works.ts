@@ -1,4 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin"
+import { getCurrentLevelsLite } from "@/server/queries/attribute-levels"
+import { levelsUsable } from "@/lib/attributes/levels"
+import { listLevelsFrom } from "@/lib/attributes/level-filters"
 import { unstable_cache } from "next/cache"
 import type {
   WorkWithRelations,
@@ -805,7 +808,28 @@ export async function getWorksByIds(
       .filter((row): row is NonNullable<typeof row> => Boolean(row))
       .map(normalizeWorkRelations),
   )
-  return withEditionView(works, opts.adultFilter ?? null)
+  return withListLevels(await withEditionView(works, opts.adultFilter ?? null), opts.adultFilter ?? null)
+}
+
+/**
+ * Modo dos níveis (mig 233): cada obra ganha os níveis da avaliação em vigor (`attribute_levels`, sem os
+ * atributos sob lacre; `null` = pendente) e PERDE as notas da v32 (`category_scores` vazio) — listas,
+ * comparador e mapa de calor não podem mostrar as duas réguas, nem a v32 no lugar da pendente.
+ */
+async function withListLevels(works: WorkWithRelations[], adultFilter: "hide" | "only" | null): Promise<WorkWithRelations[]> {
+  if (works.length === 0) return works
+  const levels = await getCurrentLevelsLite()
+  let edition: MixedEdition | null = null
+  if (works.some((w) => isMixedEditionState((w as { edition_state?: unknown }).edition_state))) {
+    const settings = await getMixedEditionSettings()
+    edition = resolveMixedEdition({ hideAdult: settings.hideAdult, signedIn: settings.signedIn, adultFilter }).edition
+  }
+  return works.map((w) => {
+    const wl = levels.get(w.id)
+    const state = (w as { edition_state?: string | null }).edition_state ?? null
+    const attribute_levels = wl && levelsUsable(wl, state).ok ? listLevelsFrom(wl, isMixedEditionState(state) ? edition : null) : null
+    return { ...w, category_scores: [], attribute_levels }
+  })
 }
 
 /**

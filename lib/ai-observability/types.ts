@@ -1,4 +1,5 @@
 import { ACTIVE_MODELS, SONNET_MODEL } from "@/lib/ai/models"
+import { LEVEL_EVALUATION_MODEL } from "@/lib/attributes/levels"
 /**
  * Observabilidade das chamadas de IA (Plano 1 — Fase B, "observabilidade mínima").
  *
@@ -21,6 +22,7 @@ import { ACTIVE_MODELS, SONNET_MODEL } from "@/lib/ai/models"
 
 export const AI_OPERATION_KEYS = [
   "ai_evaluation",
+  "attribute_levels",
   "synopsis_quality_predict",
   "recommendation_rank",
   "recommendation_taste_profile",
@@ -196,6 +198,17 @@ export const AI_OPERATIONS: Record<AiOperationKey, AiOperationDefinition> = {
     typicalWorkload: "recurring",
     hasResultCache: true,
     description: "Avaliação dos 9 critérios via tool/Zod, com capa em base64 e auditoria de reviews.",
+  },
+  attribute_levels: {
+    key: "attribute_levels",
+    status: "active",
+    label: "Avaliação dos atributos em níveis (configuração B)",
+    // Derivado do dono da configuração congelada (via `lib/attributes`), nunca copiado.
+    defaultModel: LEVEL_EVALUATION_MODEL,
+    typicalWorkload: "admin",
+    hasResultCache: false,
+    description:
+      "Os 15 atributos em níveis (Opus 5.5, effort medium, sistema e ferramenta congelados). No app, uma chamada por obra, desligada por padrão (NIVEIS_AVALIAR_NO_APP).",
   },
   synopsis_quality_predict: {
     key: "synopsis_quality_predict",

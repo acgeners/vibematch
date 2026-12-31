@@ -286,6 +286,8 @@ export const EDITION_AWARE_SCORING_CONTRACTS: ReadonlySet<string> = new Set([
   // v2 (mig 217): a mesma previsão por edição; muda só o TREINO (rótulo pela versão lida). Linha v1 e
   // linha v2 convivem entre o deploy e o recálculo, e as duas são lidas como previsão por edição.
   "s9-fantasy-b-edicao-v2",
+  // níveis (mig 233): previsão por edição com o Conteúdo Adulto do NÍVEL de cada versão.
+  "n15-niveis-b1-v1",
 ])
 
 export type PredictionView = "own" | "edition" | "absent"

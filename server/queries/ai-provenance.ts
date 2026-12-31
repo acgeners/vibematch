@@ -116,6 +116,17 @@ export async function getWorkAiProvenance(workId: string): Promise<WorkAiProvena
  * 🔴 Cobertura medida (2026-08-08): **66 de 501** vereditos (13%) têm `alignment_run_id` —
  * os demais vieram de caminhos que gravaram a nota sem a FK. Sem run, "não registrado".
  */
+/** Modelo E versão do prompt da rodada do Veredito — a versão diz se ele veio da régua da v32 (`pre-levels.ts`). */
+export async function getAlignmentRunProvenance(runId: string | null | undefined): Promise<{ model: string | null; promptVersion: string | null } | null> {
+  if (!runId) return null
+  const { data, error } = await createAdminClient().from("recommendation_runs").select("model_name, prompt_version").eq("id", runId).maybeSingle()
+  if (error) {
+    console.error("[ai-provenance] getAlignmentRunProvenance falhou:", error.message)
+    return null
+  }
+  return data ? { model: (data.model_name as string | null) ?? null, promptVersion: (data.prompt_version as string | null) ?? null } : null
+}
+
 export async function getAlignmentRunModel(runId: string | null | undefined): Promise<string | null> {
   if (!runId) return null
   const supabase = createAdminClient()

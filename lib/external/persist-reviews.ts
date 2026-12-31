@@ -20,6 +20,27 @@ import { pgSafeText } from "@/lib/text/pg-safe-text"
  * Falhas são silenciosas (apenas logam). Persistir reviews é otimização, não
  * fonte de verdade.
  */
+/**
+ * A linha de `work_reviews` de uma review, como o app a GRAVA (`pgSafeText` na fronteira). Dono único — a
+ * gravação do app e a importação da coleta da avaliação em níveis usam esta mesma montagem.
+ */
+export function buildWorkReviewRow(workId: string, r: SourcedReview, at: { fetchedAt: string; createdAt?: string | null }) {
+  return {
+    work_id: workId,
+    source: r.source,
+    source_title: pgSafeText(r.sourceTitle ?? null),
+    text: pgSafeText(r.text),
+    text_length: r.textLength ?? r.text.length,
+    user_rating: r.userRating ?? null,
+    match_score: Math.round(r.matchScore * 100) / 100,
+    fetched_at: at.fetchedAt,
+    ...(at.createdAt ? { created_at: at.createdAt } : {}),
+  }
+}
+
+/** A chave do modo ACUMULATIVO: o texto como ele é gravado, por fonte (ver o comentário em `saveWorkReviews`). */
+export const reviewAccumulateKey = (source: string, text: string) => `${source}\u0000${text.trim()}`
+
 export async function saveWorkReviews(
   workId: string,
   reviews: SourcedReview[],
@@ -98,17 +119,7 @@ export async function saveWorkReviews(
   // `.slice(0, 900)`, que corta por unidade UTF-16 e pode deixar meio emoji. O
   // Postgres recusa o corpo inteiro com 400 — e como o erro abaixo só é LOGADO, o
   // delete já rodou e a obra fica sem as reviews daquelas fontes.
-  const toRow = (r: SourcedReview) => ({
-    work_id: workId,
-    source: r.source,
-    source_title: pgSafeText(r.sourceTitle ?? null),
-    text: pgSafeText(r.text),
-    text_length: r.textLength ?? r.text.length,
-    user_rating: r.userRating ?? null,
-    match_score: Math.round(r.matchScore * 100) / 100,
-    fetched_at: now,
-    ...(seenByEvaluationAt ? { created_at: seenByEvaluationAt } : {}),
-  })
+  const toRow = (r: SourcedReview) => buildWorkReviewRow(workId, r, { fetchedAt: now, createdAt: seenByEvaluationAt })
 
   if (opts.accumulate && !opts.replace) {
     // ACUMULATIVO: NÃO apaga nada — insere só as reviews cujo texto ainda não existe
@@ -119,7 +130,7 @@ export async function saveWorkReviews(
     // conector corta em 900 e às vezes parte um emoji, que o saneamento remove. Cru × salvo
     // nunca casaria e cada execução reinseriria a mesma review — eram 136 textos nessa
     // condição em 19/10/2026 (115 da Comix, com exatamente 899 caracteres).
-    const key = (source: string, text: string) => `${source}\u0000${text.trim()}`
+    const key = reviewAccumulateKey
     const { data: existing, error: readError } = await supabase
       .from("work_reviews")
       .select("source, text")

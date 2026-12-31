@@ -1,4 +1,5 @@
 import { CRITERION_SLUGS } from "@/types/domain"
+import { parseLevelFilters } from "@/lib/attributes/level-filters"
 import { sanitizeInterestSelection } from "@/lib/interest-sentinels"
 import type { RankingFilters } from "@/server/queries/ranking"
 import { UNREAD_PERSONAL_STATUSES } from "@/lib/constants/criteria"
@@ -38,6 +39,8 @@ export function parseFiltersFromSearchParams(sp: URLSearchParams): RankingFilter
   const publication = readStatusFilter((k) => sp.get(k), "publication", ["Completed"])
 
   return {
+    // Filtros por NÍVEL dos atributos (mig 233): a recomendação e o re-rank respeitam o mesmo recorte da tela.
+    levelFilters: parseLevelFilters((k) => sp.get(k)),
     criterionMin: Object.keys(criterionMin).length ? criterionMin : undefined,
     criterionMax: Object.keys(criterionMax).length ? criterionMax : undefined,
     publicationStatus: publication.include,

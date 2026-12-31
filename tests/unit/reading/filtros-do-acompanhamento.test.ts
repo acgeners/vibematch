@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
+import { LEVEL_ATTRIBUTES, isLevelSealed } from "@/lib/attributes/levels"
+import type { ListLevels } from "@/lib/attributes/level-filters"
 import { INTEREST_NONE } from "@/lib/interest-sentinels"
 import {
   READING_ATTRIBUTE_FIELDS,
@@ -15,7 +16,8 @@ import {
   passesReadingAdultFilter,
   readingEditionFor,
   readingFilterChips,
-  readingScoreHistogram,
+  readingLevelsFor,
+  readingPendingExcludedByLevel,
   readingScoreValue,
 } from "@/lib/reading/reading-filters"
 import type { ReadingFilterFields, ReadingFilters } from "@/lib/reading/reading-filters"
@@ -53,6 +55,17 @@ const filtros = (over: Partial<ReadingFilters> = {}): ReadingFilters => ({
 })
 
 const campo = (key: string) => READING_SCORE_FIELDS.find((f) => f.key === key)!
+
+/** Níveis SINTÉTICOS (modo dos níveis, mig 233): `{ campo: índice }` → ListLevels. */
+const nv = (pairs: Record<string, number>): ListLevels => {
+  const out: ListLevels = {}
+  for (const [k, i] of Object.entries(pairs)) {
+    const a = LEVEL_ATTRIBUTES.find((x) => x.campo === k)!
+    out[k] = { level: a.niveis[i], index: i, ordered: a.tipo === "ordenado", lowConfidence: false }
+  }
+  return out
+}
+const nivel = (k: string, i: number) => LEVEL_ATTRIBUTES.find((x) => x.campo === k)!.niveis[i]
 
 describe("18+ na lista de leitura: a obra R19 segue a versão que a pessoa lê", () => {
   it("lida na R18 sai de Ocultar e entra em Só 18+", () => {
@@ -110,20 +123,28 @@ describe("a nota de uma edição nunca vem da outra", () => {
     expect(readingEditionFor(obra(), "all")).toBeNull()
   })
 
-  it("conteúdo adulto de uma mixed é o da edição, nunca a nota misturada", () => {
-    const adulto = campo("adult_content")
-    expect(readingScoreValue(mixed({ readEdition: "normal" }), adulto, "all")).toBe(6)
-    expect(readingScoreValue(mixed({ readEdition: "r18" }), adulto, "all")).toBe(9.5)
+  // Modo dos níveis (mig 233): o Conteúdo Adulto de uma mixed vem do nível DA VERSÃO.
+  const porVersao = { normal: nv({ conteudo_adulto: 2, drama: 1 }), r18: nv({ conteudo_adulto: 6, drama: 1 }) }
+
+  it("conteúdo adulto de uma mixed é o da versão, nunca o da outra", () => {
+    const lidaNormal = mixed({ readEdition: "normal", levels: nv({ conteudo_adulto: 6 }), levelsByEdition: porVersao })
+    const lidaR18 = mixed({ readEdition: "r18", levels: nv({ conteudo_adulto: 6 }), levelsByEdition: porVersao })
+    expect(readingLevelsFor(lidaNormal, "all")?.conteudo_adulto?.level).toBe(nivel("conteudo_adulto", 2))
+    expect(readingLevelsFor(lidaR18, "all")?.conteudo_adulto?.level).toBe(nivel("conteudo_adulto", 6))
+    // Ocultar 18+ olha a normal mesmo que a pessoa leia a R18.
+    expect(readingLevelsFor(lidaR18, "hide")?.conteudo_adulto?.level).toBe(nivel("conteudo_adulto", 2))
   })
 
-  it("edição sem nota é AUSÊNCIA: o filtro corta, em vez de herdar a outra", () => {
+  it("versão sem níveis é AUSÊNCIA: o filtro corta, em vez de herdar a outra", () => {
     const w = mixed({
       readEdition: "normal",
+      levels: nv({ conteudo_adulto: 6 }),
+      levelsByEdition: { normal: null, r18: nv({ conteudo_adulto: 6 }) },
       byEdition: { normal: { expectedScore: null, adultContent: null }, r18: { expectedScore: 7, adultContent: 9.5 } },
     })
-    expect(readingScoreValue(w, campo("adult_content"), "all")).toBeNull()
     expect(readingScoreValue(w, campo("expected"), "all")).toBeNull()
-    expect(matchesReadingFilters(w, filtros({ ranges: { adult_content: { min: 5 } } }))).toBe(false)
+    const f = filtros({ levelFilters: [{ attribute: "conteudo_adulto", kind: "range", from: 0, to: 6 }] })
+    expect(matchesReadingFilters(w, f)).toBe(false)
   })
 
   it("a Nota Prevista de uma mixed é a da edição, não a coluna da edição padrão", () => {
@@ -138,10 +159,11 @@ describe("a nota de uma edição nunca vem da outra", () => {
 })
 
 describe("obra sem nota", () => {
-  it("sai da lista num filtro de atributo, nos dois sentidos", () => {
-    const w = obra({ criterionScores: { romance: 8 } })
-    expect(matchesReadingFilters(w, filtros({ ranges: { angst: { min: 5 } } }))).toBe(false)
-    expect(matchesReadingFilters(w, filtros({ ranges: { angst: { max: 5 } } }))).toBe(false)
+  it("sem avaliação (pendente) sai da lista num filtro por nível, nos dois sentidos", () => {
+    // A nota da v32 não substitui o nível: obra só com `criterionScores` é pendente.
+    const w = obra({ criterionScores: { romance: 8 }, levels: null })
+    expect(matchesReadingFilters(w, filtros({ levelFilters: [{ attribute: "angustia", kind: "range", from: 3, to: 4 }] }))).toBe(false)
+    expect(matchesReadingFilters(w, filtros({ levelFilters: [{ attribute: "angustia", kind: "range", from: 0, to: 1 }] }))).toBe(false)
   })
 
   it("continua na lista no filtro de Veredito, como no /ranking", () => {
@@ -158,41 +180,41 @@ describe("obra sem nota", () => {
 
 describe("as contagens são de quantas obras SOBRARIAM", () => {
   const lista = [
-    obra({ synopsisQuality: "♥♥♥♥", criterionScores: { tragedy: 2 } }),
-    obra({ synopsisQuality: "♥♥♥♥", isAdult: true, criterionScores: { tragedy: 2 } }),
-    obra({ synopsisQuality: "♥♥", criterionScores: { tragedy: 6 } }),
+    obra({ synopsisQuality: "♥♥♥♥", levels: nv({ drama: 1 }) }),
+    obra({ synopsisQuality: "♥♥♥♥", isAdult: true, levels: nv({ drama: 1 }) }),
+    obra({ synopsisQuality: "♥♥", levels: nv({ drama: 4 }) }),
+    obra({ synopsisQuality: "♥♥♥♥", levels: null }),
   ]
+  const poucoDrama = filtros({ levelFilters: [{ attribute: "drama", kind: "range", from: 0, to: 2 }] })
 
   it("a opção de uma dimensão respeita os filtros das outras", () => {
-    const base = filtros({ ranges: { tragedy: { max: 3 } } })
-    expect(countReadingWorks(lista, { ...base, adult: "hide" })).toBe(1)
-    expect(countReadingWorks(lista, { ...base, adult: "only" })).toBe(1)
-    expect(countReadingWorks(lista, { ...base, interest: new Set(["♥♥"]) })).toBe(0)
+    expect(countReadingWorks(lista, { ...poucoDrama, adult: "hide" })).toBe(1)
+    expect(countReadingWorks(lista, { ...poucoDrama, adult: "only" })).toBe(1)
+    expect(countReadingWorks(lista, { ...poucoDrama, interest: new Set(["♥♥"]) })).toBe(0)
   })
 
-  it("o histograma ignora o limiar do próprio campo e marca o que está dentro", () => {
-    const f = filtros({ adult: "hide", ranges: { tragedy: { max: 3 } } })
-    const bins = readingScoreHistogram(lista, f, campo("tragedy"))
-    expect(bins).toHaveLength(21)
-    expect(bins.find((b) => b.value === 2)).toMatchObject({ count: 1, inRange: true })
-    expect(bins.find((b) => b.value === 6)).toMatchObject({ count: 1, inRange: false })
+  it("as pendentes que o filtro por nível tira são contadas à parte (a tela diz o número)", () => {
+    expect(readingPendingExcludedByLevel(lista, poucoDrama)).toBe(1)
+    expect(readingPendingExcludedByLevel(lista, { ...poucoDrama, interest: new Set(["♥♥"]) })).toBe(0)
+    expect(readingPendingExcludedByLevel(lista, filtros())).toBe(0)
   })
 })
 
 describe("a URL fala a língua do /ranking", () => {
   const de = (q: string) => parseReadingFilters(new URLSearchParams(q))
 
-  it("lê limiar em pontos, ♥ e 18+", () => {
-    const f = de("adult=hide&synopsis_q=%E2%99%A5%E2%99%A5%E2%99%A5%E2%99%A5,none&max_tragedy=3&min_expected=8")
+  it("lê limiar de nota em pontos, nível por atributo, ♥ e 18+", () => {
+    const f = de("adult=hide&synopsis_q=%E2%99%A5%E2%99%A5%E2%99%A5%E2%99%A5,none&nv_drama=0-1&min_expected=8")
     expect(f.adult).toBe("hide")
     expect([...f.interest]).toEqual(["♥♥♥♥", INTEREST_NONE])
-    expect(f.ranges).toEqual({ tragedy: { max: 3 }, expected: { min: 8 } })
+    expect(f.ranges).toEqual({ expected: { min: 8 } })
+    expect(f.levelFilters).toEqual([{ attribute: "drama", kind: "range", from: 0, to: 1 }])
     expect(activeReadingFilterCount(f)).toBe(4)
   })
 
-  it("ignora o que não é filtro: limiar na ponta da escala, adult inválido, ♥ inventado", () => {
-    const f = de("adult=x&synopsis_q=lixo,unknown&min_romance=0&max_romance=10&max_align=100&min_nada=4")
-    expect(f).toEqual({ adult: "all", interest: new Set(), ranges: {} })
+  it("ignora o que não é filtro: limiar da v32, atributo sob lacre, escala inteira, adult inválido, ♥ inventado", () => {
+    const f = de("adult=x&synopsis_q=lixo,unknown&max_tragedy=3&nv_tragedia=0-1&nv_drama=0-4&max_align=100&min_nada=4")
+    expect(f).toEqual({ adult: "all", interest: new Set(), ranges: {}, levelFilters: [] })
     expect(activeReadingFilterCount(f)).toBe(0)
   })
 
@@ -213,15 +235,18 @@ describe("a URL fala a língua do /ranking", () => {
     }
     expect(limpos).toHaveProperty("adult", null)
     expect(limpos).toHaveProperty("synopsis_q", null)
+    // Os filtros por nível também: sem isto o "Limpar filtros" deixava o `nv_` cortando a lista.
+    for (const a of LEVEL_ATTRIBUTES) expect(limpos).toHaveProperty(`nv_${a.campo}`, null)
   })
 })
 
-describe("o painel cobre todo critério visível", () => {
-  it("critério novo no Supabase entra sozinho, e com URL própria", () => {
-    expect(READING_ATTRIBUTE_FIELDS.map((f) => f.key)).toEqual([...VISIBLE_CRITERION_SLUGS])
-    for (const f of READING_ATTRIBUTE_FIELDS) {
-      expect(f.minKey).toBe(`min_${f.key}`)
-      expect(f.maxKey).toBe(`max_${f.key}`)
+describe("o painel cobre todo atributo visível, em níveis", () => {
+  it("os limiares em pontos da v32 saíram; todo atributo visível tem filtro por nível com URL própria", () => {
+    expect(READING_ATTRIBUTE_FIELDS).toEqual([])
+    for (const a of LEVEL_ATTRIBUTES) {
+      const valor = a.tipo === "ordenado" && a.campo !== "opiniao_protagonista" ? "0-1" : "0"
+      const f = parseReadingFilters(new URLSearchParams(`nv_${a.campo}=${valor}`))
+      expect(f.levelFilters?.length, a.campo).toBe(isLevelSealed(a.campo) ? 0 : 1)
     }
   })
 
@@ -241,10 +266,16 @@ describe("cada chip sabe como se desfazer", () => {
   })
 
   it("tirar o último ♥ apaga o parâmetro, e o limiar leva as duas pontas", () => {
-    const f = filtros({ interest: new Set(["♥"]), ranges: { drama: { min: 4, max: 6 } } })
+    const f = filtros({ interest: new Set(["♥"]), ranges: { expected: { min: 7, max: 8 } } })
     const [heart, faixa] = readingFilterChips(f)
     expect(heart!.clear).toEqual({ synopsis_q: null })
-    expect(faixa!.label).toBe("Drama 4–6")
-    expect(faixa!.clear).toEqual({ min_drama: null, max_drama: null })
+    expect(faixa!.clear).toEqual({ min_expected: null, max_expected: null })
+  })
+
+  it("o chip do nível diz a faixa em palavras e apaga só o parâmetro dele", () => {
+    const f = filtros({ levelFilters: [{ attribute: "drama", kind: "range", from: 0, to: 1 }] })
+    const [chip] = readingFilterChips(f)
+    expect(chip!.label).toBe(`Drama: ${nivel("drama", 0)} a ${nivel("drama", 1)}`)
+    expect(chip!.clear).toEqual({ nv_drama: null })
   })
 })

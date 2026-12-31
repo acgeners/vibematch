@@ -1,7 +1,6 @@
 import Link from "next/link"
 import { titleToSlug } from "@/lib/utils"
 import { CoverImage } from "@/components/ui/cover-image"
-import { CRITERIA_INFO } from "@/lib/constants/criteria"
 import type { SpotlightWork } from "@/server/queries/public-showcase"
 
 /**
@@ -49,37 +48,36 @@ export function CriteriaXray({ work }: { work: SpotlightWork }) {
           )}
         </figcaption>
 
+        {/* Modo dos níveis (mig 233): a leitura em NÍVEIS — palavra e barra de degraus, nunca nota. */}
         <ul className="flex flex-col gap-[3px]">
-          {work.scores.map(({ slug, score }) => {
-            const info = CRITERIA_INFO[slug]
-            return (
-              <li
-                key={slug}
-                className="grid grid-cols-[1rem_minmax(0,1fr)_2rem] items-center gap-2 text-[11px] text-muted-foreground sm:grid-cols-[1rem_8.5rem_minmax(0,1fr)_2rem]"
-                title={info?.name ?? slug}
-              >
-                <span aria-hidden>{info?.emoji ?? "•"}</span>
-                <span className="hidden truncate sm:block">{info?.name ?? slug}</span>
+          {work.levels.map((l) => (
+            <li
+              key={l.attribute}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[11px] text-muted-foreground sm:grid-cols-[8.5rem_minmax(0,1fr)_auto]"
+              title={`${l.name}: ${l.level}`}
+            >
+              <span className="truncate">{l.name}</span>
+              {l.position != null && l.total != null ? (
                 <span
-                  className="h-[5px] overflow-hidden rounded-full bg-muted"
+                  className="hidden gap-0.5 sm:grid"
+                  style={{ gridTemplateColumns: `repeat(${l.total}, minmax(0, 1fr))` }}
                   role="img"
-                  aria-label={`${info?.name ?? slug}: ${score.toFixed(1)} de 10`}
+                  aria-label={`${l.name}: ${l.level}`}
                 >
-                  <span
-                    className="block h-full rounded-full bg-primary"
-                    style={{ width: `${Math.max(2, Math.min(100, score * 10))}%` }}
-                  />
+                  {Array.from({ length: l.total }, (_, k) => (
+                    <span key={k} className={k < l.position! ? "h-[5px] rounded-full bg-primary" : "h-[5px] rounded-full bg-muted"} />
+                  ))}
                 </span>
-                <span className="text-right font-mono tabular-nums text-foreground">
-                  {score.toFixed(1)}
-                </span>
-              </li>
-            )
-          })}
+              ) : (
+                <span className="hidden sm:block" />
+              )}
+              <span className="text-right font-medium text-foreground/85">{l.level}</span>
+            </li>
+          ))}
         </ul>
 
         <p className="mt-0.5 border-t border-border/60 pt-2 text-[11px] leading-relaxed text-muted-foreground">
-          Leitura da IA sobre sinopse, tags e reviews de várias fontes. Drama e tragédia contam
+          Leitura da IA sobre sinopse, tags e reviews de várias fontes, em níveis. Drama e angústia contam
           como <em>peso</em>, não como defeito — quem gosta procura, quem não gosta filtra.
         </p>
       </div>

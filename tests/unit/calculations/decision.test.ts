@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
-import { ALIGN_MAX_WEIGHT, computeDecisionScore, type VerdictScale } from "@/lib/calculations/decision"
+import { ALIGN_MAX_WEIGHT, computeDecisionScore as computeDecisionScoreBase, type VerdictScale } from "@/lib/calculations/decision"
+
+// A fórmula do ajuste pelo Veredito, testada LIGADA: o interruptor da transição (`VERDICT_ADJUSTS_PRIORITY`, D1)
+// está desligado, mas a fórmula volta quando ele for religado.
+const computeDecisionScore = (i: Parameters<typeof computeDecisionScoreBase>[0]) => computeDecisionScoreBase(i, { verdict: true })
 
 /**
  * ⚠️ Estes casos foram reescritos em 2026-08-16, quando o Veredito passou a entrar

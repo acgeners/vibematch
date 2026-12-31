@@ -13,7 +13,7 @@ vi.mock("server-only", () => ({}))
 import { decidirContratoCanonico } from "@/lib/canonical-contract"
 import type { ContratoCanonico } from "@/lib/canonical-contract"
 import { exigirContratoDeScoring, lerContratoCanonico } from "@/server/queries/canonical-contract"
-import { SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
+import { ACTIVE_SCORING_CONTRACT, SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
 
 const contrato = (o: Partial<ContratoCanonico> = {}): ContratoCanonico => ({
   evalPromptVersions: ["v32"],
@@ -105,9 +105,15 @@ describe("lerContratoCanonico", () => {
 })
 
 describe("exigirContratoDeScoring", () => {
-  it(`passa quando o banco permite ${SCORING_CONTRACT}`, async () => {
-    const { cliente } = clienteCom({ data: { eval_prompt_versions: ["v32"], scoring_contracts: [SCORING_CONTRACT], enforce: true }, error: null })
+  // Modo dos níveis (mig 233): o preflight confere o contrato que este código GRAVA (`n15-niveis-b1-v1`).
+  it(`passa quando o banco permite ${ACTIVE_SCORING_CONTRACT}`, async () => {
+    const { cliente } = clienteCom({ data: { eval_prompt_versions: ["v32"], scoring_contracts: [ACTIVE_SCORING_CONTRACT], enforce: true }, error: null })
     await expect(exigirContratoDeScoring(cliente)).resolves.toBeUndefined()
+  })
+
+  it(`recusa quando o banco só permite o da v32 (${SCORING_CONTRACT})`, async () => {
+    const { cliente } = clienteCom({ data: { eval_prompt_versions: ["v32"], scoring_contracts: [SCORING_CONTRACT], enforce: true }, error: null })
+    await expect(exigirContratoDeScoring(cliente)).rejects.toThrow(/INCOMPATÍVEL/)
   })
 
   it("recusa quando o banco impõe outro contrato", async () => {

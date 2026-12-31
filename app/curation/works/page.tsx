@@ -58,6 +58,7 @@ import {
 } from "@/lib/ai-evaluation/eval-signals"
 import { DECISION_QUEUES, decisionHint } from "@/lib/curation/decision-queues"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 
 export type EvaluationFilter = AttrEvalFilter
 const parseFilters = parseAttrEvalFilters
@@ -632,7 +633,20 @@ function IaAttributesTab({
           . Processe estas e recarregue.
         </p>
       )}
-      <AiEvaluationPanel pendingWorks={works} readIds={readIds} />
+      {/* Modo dos níveis (mig 233): a fila desta aba avaliava com a v32, que está aposentada. A avaliação
+          em níveis roda pelo avaliador B (fora desta fila); aqui fica só o aviso. */}
+      {isV32EvaluationBlocked() ? (
+        <div className="rounded-lg border border-border/70 bg-card/50 px-4 py-3 text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">A avaliação por notas (v32) foi aposentada.</p>
+          <p className="mt-1">
+            Os atributos agora são avaliados em níveis (configuração B). Esta fila não dispara mais avaliação —
+            nada aqui é cobrado. Obras sem a avaliação nova aparecem como &ldquo;avaliação pendente&rdquo; na ficha e
+            nas listas.
+          </p>
+        </div>
+      ) : (
+        <AiEvaluationPanel pendingWorks={works} readIds={readIds} />
+      )}
     </div>
   )
 }

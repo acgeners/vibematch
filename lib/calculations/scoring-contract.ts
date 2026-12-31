@@ -104,3 +104,24 @@ export function mensagemDeContratoQuebrado(c: ContratoDoCalculo): string {
  * fixa este nome ao que ele descreve e à migration.
  */
 export const SCORING_CONTRACT = "s9-fantasy-b-edicao-v2" as const
+
+/**
+ * O CONTRATO DOS NÍVEIS (migration 233) — o que este código GRAVA desde a troca dos atributos
+ * (decisão da curadora, 30/12/2026, alternativa B):
+ *   · as entradas de atributo da Nota Prevista são os 15 níveis da avaliação EM VIGOR
+ *     (`current_attribute_levels`, configuração B / `niveis-b1`), um indicador por nível
+ *     (`LEVEL_MODEL_FEATURES`, a forma "não linear" da etapa 5), sem a Nota da IA e sem o
+ *     Alinhamento de Critérios; as demais entradas (média externa, votos, capítulos, Interesse,
+ *     tags, status, origem, idade, duração) são as de sempre;
+ *   · obra SEM avaliação válida (ou com a estrutura de versões mudada desde a avaliação) fica sem
+ *     Nota Prevista e sem Chance, e fora do treino — nunca com a v32 no lugar;
+ *   · Chance = P(nota ≥ 8) = 1 − Φ((8 − Prevista) / σ), σ = raiz do erro quadrático da validação
+ *     cruzada honesta da própria Prevista (forma E, etapa 5);
+ *   · obra mixed: as duas edições, cada uma com o Conteúdo Adulto DELA (nível da versão normal ou da
+ *     adulta); o rótulo usa a versão lida (normal ⇒ nível da normal; senão, o da adulta).
+ * `SCORING_CONTRACT` (v32) fica para os testes do caminho antigo e para o plano de volta.
+ */
+export const LEVEL_SCORING_CONTRACT = "n15-niveis-b1-v1" as const
+
+/** O contrato que o recálculo de produção deste código grava (e que o preflight confere). */
+export const ACTIVE_SCORING_CONTRACT = LEVEL_SCORING_CONTRACT

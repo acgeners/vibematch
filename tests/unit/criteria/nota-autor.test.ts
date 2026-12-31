@@ -64,10 +64,10 @@ describe("os dois consumidores derivam do mesmo dono", () => {
   const PAGINA = readFileSync(resolve(__dirname, "../../../app/catalog/[id]/page.tsx"), "utf8")
   const AUDITORIA = readFileSync(resolve(__dirname, "../../../scripts/coherence-audit.ts"), "utf8")
 
-  it("a página escolhe o crédito por autorDaNota", () => {
-    expect(PAGINA).toContain("autorDaNota(")
-    expect(PAGINA).toMatch(/isUserEdited\s*=\s*autor === "curadoria"/)
-    expect(PAGINA).toMatch(/isBoundLimited\s*=\s*autor === "limite"/)
+  // Modo dos níveis (mig 233): a ficha não mostra mais as notas da v32 — sem nota da v32 na tela, não há
+  // crédito de autor dela a imprimir. A régua segue viva na auditoria (abaixo), sobre o banco.
+  it("a página não imprime mais nota nem crédito da v32", () => {
+    expect(PAGINA).not.toContain("autorDaNota(")
   })
 
   it("a auditoria da tela classifica pelo mesmo dono", () => {
@@ -78,10 +78,11 @@ describe("os dois consumidores derivam do mesmo dono", () => {
     expect(semComentarios).not.toMatch(/if \(it\.limiteExplica\)/)
   })
 
-  it("a página imprime os TRÊS créditos", () => {
-    expect(PAGINA).toContain("Ajustada por você")
-    expect(PAGINA).toContain("Ajustada pela auditoria")
-    expect(PAGINA).toContain("Definida pelo limite obrigatório")
+  it("nenhum dos TRÊS créditos da v32 sobra na página", () => {
+    const semComentarios = PAGINA.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
+    expect(semComentarios).not.toContain("Ajustada por você")
+    expect(semComentarios).not.toContain("Ajustada pela auditoria")
+    expect(semComentarios).not.toContain("Definida pelo limite obrigatório")
   })
 })
 

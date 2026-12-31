@@ -1,12 +1,12 @@
 import "server-only"
+import { loadCurrentLevels } from "@/server/queries/attribute-levels"
+import { LEVEL_ATTRIBUTES, levelStep, levelsUsable, sealedLevelAttributes } from "@/lib/attributes/levels"
+import { listLevelsFrom } from "@/lib/attributes/level-filters"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { coverCandidates } from "@/lib/work-derived"
 import { HIATUS_SELECT_COLUMNS, hiatusFieldsFromRow } from "@/lib/works/hiatus-display"
 import type { HiatusFields } from "@/lib/works/hiatus-display"
 import type { HiatusKind } from "@/lib/external/hiatus-kind"
-import { CRITERION_SLUGS } from "@/types/domain"
-import { adultContentFor, defaultMixedEdition, groupEditionRows, isMixedEditionState, scoresForEdition } from "@/lib/editions/mixed-edition"
-import { fetchEditionScoresFor, getMixedEditionSettings } from "@/server/queries/edition-scores"
 
 /**
  * As obras da vitrine PÚBLICA — para quem não tem sessão.
@@ -37,25 +37,22 @@ export interface PublicShowcaseWork extends HiatusFields {
 const MIN_VOTES = 300
 
 export interface SpotlightWork extends PublicShowcaseWork {
-  /** As notas por critério, na ordem de `CRITERION_SLUGS`. Só entra com os 9 completos. */
-  scores: Array<{ slug: string; score: number }>
+  /**
+   * Os atributos em NÍVEIS (mig 233) da avaliação em vigor, na ordem do sistema, sem os sob lacre.
+   * `position/total` só nos ordenados (barra de degraus); categoria só tem a palavra.
+   */
+  levels: Array<{ attribute: string; name: string; level: string; position: number | null; total: number | null }>
 }
 
 /**
  * A obra do hero público — a que demonstra o produto em vez de descrevê-lo.
  *
- * Exige os **9 critérios completos**: o argumento da página é "toda obra passa por uma leitura
- * de nove critérios", e ilustrá-lo com uma obra de seis notas desmentiria a própria frase.
+ * Modo dos níveis (alternativa B, 30/12/2026): só entra obra COM avaliação nova em vigor — a vitrine
+ * ilustra a leitura dos atributos, e uma obra pendente (ou a v32) desmentiria a própria frase.
+ * Escolha determinística (a melhor por `platform_avg` que satisfaz os requisitos), nunca aleatória.
  *
- * Escolha determinística (a melhor por `platform_avg` que satisfaz os requisitos), nunca
- * aleatória — sorteio aqui mudaria o hero a cada request, quebrando cache e tornando a página
- * impossível de conferir.
- *
- * 🔴 Obra `mixed` (fase 2): o `adult_content` de `category_scores` é a nota MISTURADA das duas
- * edições. A vitrine mostra a edição de quem olha (visitante ⇒ normal) — a nota DESSA edição, ou
- * nenhuma; e sem ela a obra não tem os critérios completos e não é escolhida. Nunca a da R18.
- * ⚠️ O baseline 5,0 (`provisional`) também não serve: a vitrine apresenta as notas como "leitura da
- * IA", e o baseline NÃO é avaliação — mostrá-lo aqui, sem procedência, o faria passar por uma.
+ * 🔴 Obra `mixed`: a vitrine mostra a versão NORMAL (visitante) — o Conteúdo Adulto do nível da normal,
+ * nunca o da adulta. Obra adulta não entra.
  */
 export async function getSpotlightWork(): Promise<SpotlightWork | null> {
   const supabase = createAdminClient()
@@ -66,8 +63,7 @@ export async function getSpotlightWork(): Promise<SpotlightWork | null> {
       `platform_avg, total_votes,
        works!inner(id, title, is_archived, is_adult, edition_state, publication_status_id, total_chapters,
                    ${HIATUS_SELECT_COLUMNS},
-                   work_covers(url, is_primary, position),
-                   category_scores(criterion_slug, score))`,
+                   work_covers(url, is_primary, position))`,
     )
     .not("platform_avg", "is", null)
     .gte("total_votes", MIN_VOTES)
@@ -91,32 +87,18 @@ export async function getSpotlightWork(): Promise<SpotlightWork | null> {
       hiatus_kind_confidence?: "high" | "low" | null
       publication_status_note?: string | null
       work_covers?: { url: string; is_primary: boolean; position: number }[] | null
-      category_scores?: Array<{ criterion_slug: string; score: number | null }> | null
     }
   }>
 
-  // Só consulta nota por edição se alguma candidata for mixed (2 linhas leves por obra).
-  const mixedIds = rows.filter((r) => !r.works.is_adult && isMixedEditionState(r.works.edition_state)).map((r) => r.works.id)
-  const [editionRows, settings] =
-    mixedIds.length > 0 ? await Promise.all([fetchEditionScoresFor(supabase, mixedIds), getMixedEditionSettings()]) : [[], null]
-  const editionByWork = groupEditionRows(editionRows)
-  const edition = defaultMixedEdition({ hideAdult: settings?.hideAdult ?? false, signedIn: settings?.signedIn ?? false })
-
+  const levels = await loadCurrentLevels(supabase, { workIds: rows.map((r) => r.works.id) })
+  const sealed = sealedLevelAttributes()
   for (const row of rows) {
     if (row.works.is_adult) continue
     const coverUrls = coverCandidates(row.works.work_covers)
     if (coverUrls.length === 0) continue
-
-    const legado: Record<string, number> = {}
-    for (const c of row.works.category_scores ?? []) if (c.score != null) legado[c.criterion_slug] = c.score
-    const isMixed = isMixedEditionState(row.works.edition_state)
-    const resolucao = adultContentFor({ isMixed, legacyScore: legado.adult_content, editionRows: editionByWork.get(row.works.id) }, edition)
-    // Nota provisória (baseline) não é leitura: a obra fica de fora como se não tivesse a nota.
-    if (resolucao.kind === "edition" && resolucao.row.status !== "rated") continue
-    const daEdicao = scoresForEdition(legado, resolucao)
-    const bySlug = new Map(Object.entries(daEdicao))
-    if (CRITERION_SLUGS.some((s) => !bySlug.has(s))) continue
-
+    const wl = levels.get(row.works.id)
+    if (!wl || !levelsUsable(wl, row.works.edition_state).ok) continue
+    const list = listLevelsFrom(wl, wl.twoVersions ? "normal" : null, sealed)
     return {
       id: row.works.id,
       title: row.works.title,
@@ -127,7 +109,10 @@ export async function getSpotlightWork(): Promise<SpotlightWork | null> {
       isAdult: false,
       totalChapters: row.works.total_chapters,
       ...hiatusFieldsFromRow(row.works),
-      scores: CRITERION_SLUGS.map((slug) => ({ slug, score: bySlug.get(slug) as number })),
+      levels: LEVEL_ATTRIBUTES.filter((a) => list[a.campo]).map((a) => {
+        const step = levelStep(a.campo, list[a.campo].level)
+        return { attribute: a.campo, name: a.nome, level: list[a.campo].level, position: step?.position ?? null, total: step?.total ?? null }
+      }),
     }
   }
   return null

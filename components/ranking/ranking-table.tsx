@@ -1,5 +1,8 @@
 "use client"
 
+import { differentiatorText, levelDegreeMap } from "@/lib/attributes/level-filters"
+import { LevelCell } from "@/components/ranking/level-cell"
+import { LEVEL_ATTRIBUTES_BY_FIELD } from "@/lib/attributes/levels"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
@@ -133,7 +136,12 @@ const COLUMN_TO_SORT_FIELD: Record<string, string> = {
 }
 
 function getSortFieldForColumn(key: string, basis: SortBasis = "expected"): string | null {
-  const field = key.startsWith("crit_") ? key : (COLUMN_TO_SORT_FIELD[key] ?? null)
+  // Coluna de NÍVEL ordena pela posição na tabela — só nos atributos ordenados (categoria não tem ordem).
+  const field = key.startsWith("crit_")
+    ? key
+    : key.startsWith("lv_")
+      ? (LEVEL_ATTRIBUTES_BY_FIELD.get(key.slice(3))?.tipo === "ordenado" ? key : null)
+      : (COLUMN_TO_SORT_FIELD[key] ?? null)
   // Sem modelo, clicar em "N. Prevista" ordenaria pelo Alinhamento: o cabeçalho não clica.
   return field && isSortFieldAvailable(field, basis) ? field : null
 }
@@ -441,18 +449,18 @@ function TitleCell({ entry }: { entry: RankingEntry }) {
             <div className="flex flex-wrap items-center gap-1">
               <WorkContentChip isAdult={entry.isAdult} isMixed={entry.isMixed} className="px-1.5 py-0 text-[10px]" />
               {entry.differentiators.map((d) => {
-                const info = CRITERIA_INFO[d.slug]
-                if (!info) return null
+                // Modo dos níveis: o nível em palavra, nunca a distância em degraus (leria como nota).
+                const t = differentiatorText(d.slug, entry.levels)
+                if (!t) return null
                 return (
                   <Tooltip key={d.slug}>
                     <TooltipTrigger asChild>
-                      <span className="inline-flex items-center gap-0.5 rounded bg-muted/60 px-1 py-0.5 text-[11px] font-mono text-muted-foreground">
-                        <span>{info.emoji}</span>
-                        <span>+{d.diff.toFixed(1)}</span>
+                      <span className="inline-flex items-center gap-0.5 rounded bg-muted/60 px-1 py-0.5 text-[11px] text-muted-foreground">
+                        {t.name}: {t.level}
                       </span>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {info.name}: destaca-se em +{d.diff.toFixed(1)} vs. obras vizinhas no ranking
+                      {t.name}: {t.level} — acima das obras vizinhas no ranking
                     </TooltipContent>
                   </Tooltip>
                 )
@@ -598,6 +606,7 @@ function renderCell(
     return <AlignmentCell value={entry.personalFit} percentile={entry.personalFitPercentile} showBar={false} />
   if (col.key === "alignment_score")
     return <AlignmentScoreCell score={entry.alignmentScore} justification={entry.alignmentJustification} workId={entry.workId} payload={entry.alignmentPayload} isPaid={isPaid} stale={entry.alignmentStale} />
+  if (col.key.startsWith("lv_")) return <LevelCell levels={entry.levels} attribute={col.key.slice(3)} />
   if (col.key.startsWith("crit_")) {
     const slug = col.key.slice(5)
     const score = entry.scores[slug]
@@ -628,7 +637,8 @@ function toMoodWork(e: RankingEntry): MoodWork {
   return {
     id: e.workId,
     decisionScore: e.decisionScore,
-    scores: e.scores as Partial<Record<CriterionSlug, number | null>>,
+    // Modo dos níveis: os atributos ORDENADOS em degraus (nunca a v32); pendente ⇒ dimensão neutra.
+    scores: levelDegreeMap(e.levels) as Partial<Record<CriterionSlug, number | null>>,
     totalChapters: e.totalChapters,
     personalFit: e.personalFit,
     totalVotes: e.totalVotes,
@@ -940,8 +950,9 @@ export function RankingTable({ entries, scoreThresholds = null, defaultSort = "e
    */
   const listMood = moodScope === "list" ? moodRefine : null
   const moodList = useMemo(
-    () => applyMoodToList(entries.map(toMoodWork), listMood, criterionPrefs),
-    [entries, listMood, criterionPrefs],
+    // Sem faixa ideal: a do perfil está na escala da v32 e não vale para os níveis.
+    () => applyMoodToList(entries.map(toMoodWork), listMood, undefined),
+    [entries, listMood],
   )
   const displayEntries = useMemo(() => {
     if (!moodList.active) return entries
@@ -1092,8 +1103,8 @@ export function RankingTable({ entries, scoreThresholds = null, defaultSort = "e
       const e = byId.get(id)
       return e ? [toMoodWork(e)] : []
     })
-    return sortByMoodAdjusted(moodWorks, moodRefine, criterionPrefs).map((w) => w.id)
-  }, [selectedIds, displayEntries, moodRefine, moodScope, entries, criterionPrefs])
+    return sortByMoodAdjusted(moodWorks, moodRefine, undefined).map((w) => w.id)
+  }, [selectedIds, displayEntries, moodRefine, moodScope, entries])
 
 
 
@@ -1302,7 +1313,7 @@ export function RankingTable({ entries, scoreThresholds = null, defaultSort = "e
                   key={col.key}
                   className={cn(
                     "group/header relative h-11 select-none text-xs font-semibold uppercase tracking-wide text-muted-foreground",
-                    col.key.startsWith("crit_") ? "px-1" : "px-3"
+                    col.key.startsWith("crit_") || col.key.startsWith("lv_") ? "px-1" : "px-3"
                   )}
                   style={{ textAlign: align }}
                 >
@@ -1363,7 +1374,7 @@ export function RankingTable({ entries, scoreThresholds = null, defaultSort = "e
                         // last:pr-3 = mesmo gap (12px) da 1ª coluna à esquerda: a
                         // última coluna costuma ser um critério (px-1=4px) e ficava colada na borda.
                         "h-14 py-3 align-middle overflow-hidden last:pr-3",
-                        col.key.startsWith("crit_") ? "px-1" : "px-3"
+                        col.key.startsWith("crit_") || col.key.startsWith("lv_") ? "px-1" : "px-3"
                       )}
                       style={{ textAlign: col.align ?? "left" }}
                     >
@@ -1506,7 +1517,7 @@ export function RankingTable({ entries, scoreThresholds = null, defaultSort = "e
 
       <MoodRefineDialog
         works={moodPreviewWorks}
-        ranges={criterionPrefs}
+        ranges={undefined}
         open={moodDialogOpen}
         onOpenChange={setMoodDialogOpen}
         workCount={moodClusterIds.length}
@@ -1517,7 +1528,8 @@ export function RankingTable({ entries, scoreThresholds = null, defaultSort = "e
         // não abre nada.
         onApply={(mood) => (moodScope === "list" ? applyListMood(mood) : openCompareWithMood(mood))}
         onSkip={() => (moodScope === "list" ? applyListMood(null) : openCompareWithMood(null))}
-        hasRanges={criterionPrefs != null && Object.keys(criterionPrefs).length > 0}
+        // Modo dos níveis: a faixa ideal do perfil (escala da v32) não entra no refino — nada a anunciar.
+        hasRanges={false}
       />
 
       <WorkCompareDrawer

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
+import { ACTIVE_SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
 
 /**
  * A inferência ESTRUTURAL por versão roda no RECÁLCULO global, e a posição é o que importa:
@@ -31,7 +31,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         const q = {
           select: () => q,
           eq: () => q,
-          maybeSingle: async () => ({ data: { eval_prompt_versions: ["v32"], scoring_contracts: [SCORING_CONTRACT], enforce: true }, error: null }),
+          maybeSingle: async () => ({ data: { eval_prompt_versions: ["v32"], scoring_contracts: [ACTIVE_SCORING_CONTRACT], enforce: true }, error: null }),
         }
         return q
       }

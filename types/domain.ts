@@ -1,3 +1,4 @@
+import type { ListLevels } from "@/lib/attributes/level-filters"
 // ============================================================
 // Enums e constantes de domínio
 // ============================================================
@@ -300,6 +301,11 @@ export interface WorkWithRelations extends Work {
   predicted_synopsis_quality?: SynopsisQuality | null
   predicted_synopsis_stale?: boolean
   predicted_synopsis_confidence?: number | null
+  /**
+   * Os níveis dos 15 atributos (mig 233), sem os sob lacre; `null` = avaliação pendente. Só as listas que
+   * passam por `getWorksByIds` o preenchem (ausente = não carregado).
+   */
+  attribute_levels?: ListLevels | null
 }
 
 export interface AiEvaluationScore {

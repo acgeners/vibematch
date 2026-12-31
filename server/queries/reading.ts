@@ -1,4 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin"
+import { getCurrentLevelsLite } from "@/server/queries/attribute-levels"
+import { levelsUsable } from "@/lib/attributes/levels"
+import { listLevelsFrom } from "@/lib/attributes/level-filters"
 import { getPersonalStatusIdByName } from "@/lib/constants/status-lookups"
 import { coverCandidates } from "@/lib/work-derived"
 import { getPersonalStateReader, resolvePersonalFilterIds } from "@/server/queries/user-work-state"
@@ -15,14 +18,11 @@ import {
   resolveMixedEdition,
 } from "@/lib/editions/mixed-edition"
 import type { MixedEdition } from "@/lib/editions/mixed-edition"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { fetchEditionScoresFor, getMixedEditionSettings } from "@/server/queries/edition-scores"
 import type { ReadingEditionValues, ReadingFilterFields } from "@/lib/reading/reading-filters"
 
 type CoverRow = { url: string; is_primary: boolean; position: number }
 type ExternalIdRow = { source: string; external_id: string | null; is_rejected: boolean }
-
-const VISIBLE_CRITERIA: ReadonlySet<string> = new Set(VISIBLE_CRITERION_SLUGS)
 
 export interface ReadingWork extends ReadingFilterFields {
   id: string
@@ -174,6 +174,7 @@ export async function getReadingWorks(
     for (const r of touchRows) if (r.updated_at) touched.set(r.work_id, r.updated_at)
   }
 
+  const levelsMap = await getCurrentLevelsLite()
   const works = rows.map((w) => {
     const comix = (w.work_external_ids ?? []).find(
       (e) => e.source === "comix" && !e.is_rejected && e.external_id,
@@ -181,10 +182,10 @@ export async function getReadingWorks(
     const state = personal.get(w.id)
     const calc = scoresReader.overlay(w.id, w.calculated_scores)
     const isMixed = isMixedEditionState(w.edition_state)
+    // 🔴 Modo dos níveis: nenhuma nota da v32 entra na /reading (o filtro por atributo é por nível).
     const criterionScores: Record<string, number> = {}
-    for (const row of w.category_scores ?? []) {
-      if (row.score != null && VISIBLE_CRITERIA.has(row.criterion_slug)) criterionScores[row.criterion_slug] = Number(row.score)
-    }
+    const wl = levelsMap.get(w.id)
+    const usaveis = wl && levelsUsable(wl, w.edition_state).ok ? wl : null
     // 🔴 Cada edição só com o que é DELA: sem linha, ausência — nunca a nota misturada nem a da outra.
     const editionValues = (edition: MixedEdition): ReadingEditionValues => {
       const adult = adultContentFor(
@@ -207,6 +208,13 @@ export async function getReadingWorks(
       isMixed,
       synopsisQuality: state.synopsisQuality,
       readEdition: state.readEdition,
+      levels: usaveis ? listLevelsFrom(usaveis, null) : null,
+      levelsByEdition:
+        isMixed && usaveis
+          ? { normal: listLevelsFrom(usaveis, "normal"), r18: listLevelsFrom(usaveis, "r18") }
+          : isMixed
+            ? { normal: null, r18: null }
+            : null,
       defaultEdition: isMixed
         ? resolveMixedEdition({
             hideAdult: editionSettings?.hideAdult ?? false,

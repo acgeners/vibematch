@@ -1,4 +1,5 @@
 import "server-only"
+import { versionForSeal } from "@/lib/attributes/levels-prompt"
 import type Anthropic from "@anthropic-ai/sdk"
 import { createLoggedMessage, getAnthropicClient } from "@/lib/ai/anthropic-client"
 import { MODEL } from "./service"
@@ -19,7 +20,7 @@ import type { UsageTokens } from "@/lib/ai/pricing"
 // v6 (Item C, Passe 2): digest estruturado (review_digest) tem precedência.
 // v7: o "sim=NN%" das obras similares saiu. A busca passou ao espaço centralizado (mig 225),
 // onde "33%" é uma vizinha forte mas leria como pouco parecida; a lista já vem em ordem.
-export const DEEP_DIVE_PROMPT_VERSION = "deep-dive-v8"
+export const DEEP_DIVE_PROMPT_VERSION = versionForSeal("deep-dive-v9")
 
 // Profundidade do raciocínio por tentativa. O Sonnet 5 (e os outros modelos novos) só aceitam
 // raciocínio ADAPTATIVO — o modelo decide quanto pensar — e a profundidade sai de

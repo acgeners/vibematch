@@ -64,10 +64,17 @@ const base = {
   totalChapters: 12,
 } satisfies Partial<ReadingWork>
 
+// Modo dos níveis (mig 233): níveis SINTÉTICOS. A R19 está com a avaliação PENDENTE — as notas da v32
+// que ela ainda tem no banco (`criterionScores`) não podem fazê-la passar num filtro por nível.
+const DRAMA = ["Nenhum", "Raso", "Moderado", "Profundo em parte", "Profundo"]
+const nv = (drama: number, romance: number) => ({
+  drama: { level: DRAMA[drama], index: drama, ordered: true, lowConfidence: false },
+  romance: { level: ["Ausente", "Pouco", "Moderado", "Forte", "Central"][romance], index: romance, ordered: true, lowConfidence: false },
+})
 const WORKS: ReadingWork[] = [
-  { ...base, id: "leve", title: "Obra Leve", synopsisQuality: "♥♥♥♥", criterionScores: { tragedy: 2, romance: 8 } },
-  { ...base, id: "pesada", title: "Obra Pesada", synopsisQuality: "♥♥", criterionScores: { tragedy: 8, romance: 7 } },
-  { ...base, id: "adulta", title: "Obra Adulta", isAdult: true, criterionScores: { tragedy: 3, romance: 8 } },
+  { ...base, id: "leve", title: "Obra Leve", synopsisQuality: "♥♥♥♥", criterionScores: {}, levels: nv(1, 3), levelsByEdition: null },
+  { ...base, id: "pesada", title: "Obra Pesada", synopsisQuality: "♥♥", criterionScores: {}, levels: nv(4, 2), levelsByEdition: null },
+  { ...base, id: "adulta", title: "Obra Adulta", isAdult: true, criterionScores: {}, levels: nv(0, 3), levelsByEdition: null },
   {
     ...base,
     id: "r19",
@@ -77,6 +84,8 @@ const WORKS: ReadingWork[] = [
     defaultEdition: "r18",
     synopsisQuality: "♥♥♥♥",
     criterionScores: { adult_content: 9, romance: 8 },
+    levels: null,
+    levelsByEdition: { normal: null, r18: null },
     byEdition: { normal: { expectedScore: 8, adultContent: 6 }, r18: { expectedScore: 8, adultContent: 9 } },
   },
 ]
@@ -151,29 +160,33 @@ describe("filtrar", () => {
     expect(screen.queryByRole("button", { name: "Como as obras R19 entram neste filtro" })).toBeNull()
   })
 
-  it("a cobertura da nota só aparece depois de expandir o atributo", () => {
+  it("os atributos são por NÍVEL, e o sob lacre não aparece", () => {
     renderizar()
     abrir()
-    const pilula = screen.getByRole("button", { name: /Angústia/ })
-    expect(pilula.textContent).not.toMatch(/\d/)
-    expect(screen.queryByText(/das 4 obras têm nota/)).toBeNull()
-    fireEvent.click(pilula)
-    expect(screen.getByText("Só 0 das 4 obras têm nota de Angústia por enquanto.")).toBeTruthy()
+    expect(screen.getByText("Drama")).toBeTruthy()
+    expect(screen.getAllByText("Qualquer").length).toBeGreaterThan(0)
+    expect(screen.queryByText("Tragédia")).toBeNull()
+    expect(screen.queryByText("Protagonista Marcante")).toBeNull()
   })
 
-  it("o limiar grava em pontos, pelo atalho do editor", () => {
+  it("o filtro por nível grava nv_ na URL, corta, e diz quantas pendentes saíram", () => {
     renderizar()
     abrir()
-    fireEvent.click(screen.getByRole("button", { name: /Tragédia/ }))
-    fireEvent.click(screen.getByRole("button", { name: /^≤ 3/ }))
-    expect(window.location.search).toBe("?max_tragedy=3")
-    // A obra R19 não tem nota de Tragédia: sai, e a tela diz isso.
+    fireEvent.click(screen.getByRole("button", { name: "Convivência e relações" }))
+    expect(window.location.search).toBe("?nv_dinamismo=0")
+    // Nenhuma das sintéticas tem Dinamismo: as três avaliadas saem por não terem o nível, e a R19, pendente,
+    // é contada à parte.
+    expect(titulos()).toEqual([])
+    expect(screen.getByText(/1 obra\(s\) com avaliação pendente ficaram de fora/)).toBeTruthy()
+  })
+
+  it("pela URL, a faixa de níveis corta e a pendente sai", () => {
+    renderizar("nv_drama=0-1")
     expect(titulos()).toEqual(["Obra Leve", "Obra Adulta"])
-    expect(screen.getByText(/1 obra sem nota de Tragédia sai da lista/)).toBeTruthy()
   })
 
   it("zero resultado oferece a saída", () => {
-    renderizar("min_tragedy=9&max_tragedy=9.5&adult=only")
+    renderizar("nv_drama=3-4&adult=only")
     expect(screen.getByText("Nenhuma obra com esse filtro.")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }))
     expect(titulos()).toHaveLength(4)
@@ -183,17 +196,17 @@ describe("filtrar", () => {
 
 describe("o filtro fica visível e sobrevive", () => {
   it("com o painel fechado, o chip e o contador continuam dizendo o que corta", () => {
-    renderizar("adult=hide&max_tragedy=3")
+    renderizar("adult=hide&nv_drama=0-1")
     expect(screen.getByText("Filtrando")).toBeTruthy()
     expect(screen.getByText("18+: ocultar")).toBeTruthy()
-    expect(screen.getByText("Tragédia ≤ 3")).toBeTruthy()
+    expect(screen.getByText("Drama: Nenhum a Raso")).toBeTruthy()
     expect(screen.getByRole("button", { name: /^Filtros/ }).textContent).toContain("2")
     expect(titulos()).toEqual(["Obra Leve"])
   })
 
   it("o chip desfaz só o que é dele", () => {
-    renderizar("adult=hide&max_tragedy=3")
-    fireEvent.click(screen.getByRole("button", { name: "Remover Tragédia ≤ 3" }))
+    renderizar("adult=hide&nv_drama=0-1")
+    fireEvent.click(screen.getByRole("button", { name: "Remover Drama: Nenhum a Raso" }))
     expect(window.location.search).toBe("?adult=hide")
     expect(titulos()).toEqual(["Obra Leve", "Obra Pesada"])
   })
@@ -238,13 +251,13 @@ describe("o que continua olhando a lista inteira, e o que não", () => {
 describe("o eco no card", () => {
   it("só aparece com filtro, e só com o que foi filtrado", () => {
     const { unmount } = renderizar()
-    expect(screen.queryByText(/Tragédia 2/)).toBeNull()
+    expect(screen.queryByText("Drama: Raso")).toBeNull()
     unmount()
-    renderizar("max_tragedy=3&synopsis_q=%E2%99%A5%E2%99%A5%E2%99%A5%E2%99%A5,none")
-    expect(screen.getByText(/Tragédia 2/)).toBeTruthy()
-    expect(screen.getByText(/Tragédia 3/)).toBeTruthy()
+    renderizar("nv_drama=0-1&synopsis_q=%E2%99%A5%E2%99%A5%E2%99%A5%E2%99%A5,none")
+    expect(screen.getByText("Drama: Raso")).toBeTruthy()
+    expect(screen.getByText("Drama: Nenhum")).toBeTruthy()
     expect(screen.getAllByText("♥♥♥♥").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Sem interesse marcado").length).toBeGreaterThan(0)
-    expect(screen.queryByText(/Romance 8/)).toBeNull()
+    expect(screen.queryByText(/Romance: /)).toBeNull()
   })
 })

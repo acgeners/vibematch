@@ -1,11 +1,9 @@
-import { CRITERIA_INFO, CRITERIA_RUBRICS } from "@/lib/constants/criteria"
+import { CRITERIA_RUBRICS } from "@/lib/constants/criteria"
+import { LEVELS_COHERENCE_RULE, levelsPromptLegend, levelsPromptLine } from "@/lib/attributes/levels-prompt"
+import { profileForLevelsPrompt } from "@/lib/attributes/pre-levels"
 import { CRITERION_SLUGS } from "@/types/domain"
 import { formatOwnAssessment, OWN_ASSESSMENT_PROMPT_RULE } from "./own-assessment"
 import type { CandidateWorkInput, RatedWorkInput, RecommendationMode, ReviewDigest, ReviewDigestTrait, TasteProfilePayload } from "./types"
-
-const CRITERIA_LIST_TEXT = CRITERION_SLUGS
-  .map((slug) => `- ${slug} (${CRITERIA_INFO[slug]?.name ?? slug})`)
-  .join("\n")
 
 /**
  * Legenda COMPACTA das faixas dos 9 critérios — o que `tragedy=6.0` de fato quer dizer.
@@ -53,19 +51,14 @@ export const TASTE_PROFILE_SYSTEM_PROMPT = `Você é um analista do gosto pessoa
 PRINCÍPIOS:
 1. O sinal mais forte é \`user_score\` (0–10) — quanto maior, mais o usuário ama. Combine com a avaliação pessoal de cada obra (regras abaixo), com as tags agrupadas e com a sinopse pra inferir o que ele realmente valoriza.
 2. Use as categorias de gosto pra separar o que o puxou pra cima do que o puxou pra baixo: obras com nota alta e todas as categorias altas (amor genuíno) × nota alta com uma categoria baixa (gostou apesar de algo de que não gostou). Esses contrastes, quando se repetem em várias obras, são o que distingue o gosto dele.
-3. Identifique padrões: combinações de tags + faixas de critérios IA que se repetem nas obras melhor avaliadas. Faça o mesmo pras obras pior avaliadas — extraia o que o usuário evita.
+3. Identifique padrões: combinações de tags + níveis de atributos que se repetem nas obras melhor avaliadas. Faça o mesmo pras obras pior avaliadas — extraia o que o usuário evita.
 4. Escreva em português brasileiro, direto e específico. Cite tags e critérios pelos nomes exatos quando possível.
 5. Sempre use a tool \`submit_taste_profile\`. Não retorne texto livre.
 
 ${OWN_ASSESSMENT_PROMPT_RULE}
 
-CRITÉRIOS IA DISPONÍVEIS (use estes slugs em \`criterion_preferences\`):
-${CRITERIA_LIST_TEXT}
-
 SOBRE \`criterion_preferences\`:
-- \`ideal_min\`/\`ideal_max\`: a faixa (0–10) que o usuário aparenta preferir pra cada critério, com base nas obras melhor avaliadas.
-- \`weight\` (0–1): quanto esse critério parece importar pra ele. Critérios sem sinal claro recebem peso baixo (~0.2–0.4).
-- Inclua apenas critérios pra os quais há evidência. Se não houver sinal pra "tragedy", omita.
+- Deixe VAZIO (\`{}\`). Os atributos agora são NÍVEIS, não notas 0–10: a preferência por nível entra em \`narrative_patterns\` e no \`summary\` (ex.: "prefere Romance Forte ou Central com Dinâmica Saudável").
 
 SOBRE \`loved_tags\` / \`avoided_tags\`:
 - Use APENAS nomes de tags REAIS — exatamente como aparecem nas tags das obras fornecidas (ex.: "Reincarnated Female Lead", "Contract Marriage", "Incest"). NÃO invente frases descritivas ("Slice-of-life adulto sem fantasia", "Netorare como foco central"): isso é TEMA e vai em \`loved_themes\`/\`avoided_themes\`, nunca aqui.
@@ -85,20 +78,20 @@ export const RANKING_SYSTEM_PROMPT = `Você é um curador que rankeia uma lista 
 
 PRINCÍPIOS:
 1. Use o PERFIL DE GOSTO como verdade base. As preferências de critério (\`criterion_preferences\`), tags amadas/evitadas, padrões narrativos e summary são o que define o gosto.
-2. Compare cada candidato contra esse perfil: tags em comum com loved_tags pesam positivamente; presença de avoided_tags pesa negativamente; \`category_scores\` dentro da faixa \`ideal_min..ideal_max\` aumenta o alinhamento.
+2. Compare cada candidato contra esse perfil: tags em comum com loved_tags pesam positivamente; presença de avoided_tags pesa negativamente; \`atributos\` (níveis) coerentes com os padrões narrativos e o summary do perfil aumentam o alinhamento.
 
-${CRITERIA_SCALE_LEGEND}
+${levelsPromptLegend()}
 
-${CRITERIA_COHERENCE_RULE}
+${LEVELS_COHERENCE_RULE}
 
 3. Quando o usuário fornecer CONTEXTO ADICIONAL (mood, exclusões), trate como viés momentâneo: ajusta a ordem sem substituir o perfil. Ex.: "quero algo leve" reduz drama/tragedy; o perfil ainda dita o resto.
 
 PREFERÊNCIAS E REGRAS DO USUÁRIO (quando o bloco "PREFERÊNCIAS E REGRAS DO USUÁRIO" estiver presente):
 - São declarações do PRÓPRIO usuário, em texto livre. Algumas são CONDICIONAIS ("evito X exceto se Y"); outras são preferências GERAIS ("valorizo arte detalhada mesmo com história simples").
-- Aplique as condicionais como LÓGICA, não como filtro absoluto: só penalize/favoreça quando a condição E a exceção realmente casarem com as tags/category_scores da obra. NÃO rebaixe uma obra só porque o antecedente apareceu — verifique a exceção antes.
+- Aplique as condicionais como LÓGICA, não como filtro absoluto: só penalize/favoreça quando a condição E a exceção realmente casarem com as tags/atributos da obra. NÃO rebaixe uma obra só porque o antecedente apareceu — verifique a exceção antes.
 - Trate as gerais como contexto permanente do gosto, no mesmo nível do perfil (mais estável que o CONTEXTO ADICIONAL momentâneo).
 - Quando uma regra mudar sua decisão, CITE-A na justificativa (ou em \`risks\`).
-- Para obras com POUCAS tags ou \`category_scores\` escassos/rasos, apoie-se MAIS no consenso das reviews (digest) e nestas preferências do que nos atributos finos — eles são pouco confiáveis nesses casos.
+- Para obras com POUCAS tags ou com \`atributos\` em avaliação pendente, apoie-se MAIS no consenso das reviews (digest) e nestas preferências do que nos atributos — eles faltam nesses casos.
 - INVERSÃO DE SENTIMENTO: um traço saliente (ou o consenso) do digest que CONFIRMA algo que o usuário declarou EVITAR é evidência NEGATIVA pra ele — MESMO que o consenso AME esse traço. Ex.: o digest registra "FL cruel/vilanesca" como traço saliente → confirma a crueldade que o usuário evita → conta CONTRA, não a favor. NÃO use o entusiasmo do consenso pra descontar a regra.
 - FORÇA POR EVIDÊNCIA: quando o antecedente de uma regra "evito" é CONFIRMADO pelo CONSENSO do digest (traço com polaridade forte / consenso convergente), reduza o \`alignment_score\` e registre em \`risks\`. Quando o sinal é fraco ou incerto (aparece só na DIVERGÊNCIA, ou como traço isolado/misto), mantenha só como \`risks\` sem derrubar o score.
 4. \`alignment_score\` é 0–100. Use a escala inteira: 90+ é "match excepcional", 70–89 "match forte", 50–69 "match moderado", 30–49 "match fraco", <30 "pouco alinhado". Não comprima tudo perto da média.
@@ -157,16 +150,6 @@ export function formatTagsByGroup(tags: Array<{ name: string; group: string | nu
   return parts.join("; ")
 }
 
-function formatCategoryScores(scores: Partial<Record<string, number>>): string {
-  const entries = CRITERION_SLUGS
-    .map((slug) => {
-      const v = scores[slug]
-      return v != null ? `${slug}=${v.toFixed(1)}` : null
-    })
-    .filter((s): s is string => s !== null)
-  return entries.length ? entries.join(", ") : "(sem category_scores)"
-}
-
 /**
  * Renderiza o digest estruturado das reviews (Item C, Passe 2) num bloco compacto.
  * Preference-agnostic: a `polarity` é a visão do CONSENSO, não do usuário — o
@@ -196,7 +179,9 @@ export function formatReviewDigestBlock(digest: ReviewDigest): string {
 
 export function buildTasteProfileUserPrompt(works: RatedWorkInput[]): string {
   const lines: string[] = [
-    `Histórico de ${works.length} obra(s) avaliada(s) pelo usuário. Cada bloco inicia com [Wn] título, depois user_score (0–10), status pessoal, a avaliação pessoal da obra quando existe (categorias de gosto; a avaliação antiga de qualidade só quando as categorias não estão completas), tags por grupo, sinopse curta e os 9 category_scores da IA.`,
+    `Histórico de ${works.length} obra(s) avaliada(s) pelo usuário. Cada bloco inicia com [Wn] título, depois user_score (0–10), status pessoal, a avaliação pessoal da obra quando existe (categorias de gosto; a avaliação antiga de qualidade só quando as categorias não estão completas), tags por grupo, sinopse curta e os atributos da IA em níveis (ou "avaliação pendente").`,
+    "",
+    levelsPromptLegend(),
     "",
   ]
 
@@ -208,7 +193,7 @@ export function buildTasteProfileUserPrompt(works: RatedWorkInput[]): string {
     lines.push(...formatOwnAssessment(w.ownAssessment))
     lines.push(`tags: ${formatTagsByGroup(w.tags)}`)
     if (w.synopsis) lines.push(`sinopse: ${truncate(w.synopsis, 600)}`)
-    lines.push(`category_scores: ${formatCategoryScores(w.categoryScores)}`)
+    lines.push(`atributos: ${levelsPromptLine(w.levels)}`)
     lines.push("")
   })
 
@@ -235,7 +220,8 @@ export function buildRankingUserPromptWithLabel(
   const rulesBlock = formatPreferenceRulesBlock(preferenceRules)
   const profileBlock = [
     `PERFIL DE GOSTO (cacheado, base da avaliação):`,
-    JSON.stringify(profile, null, 2),
+    // Modo dos níveis: o perfil vai SEM as faixas por critério da v32 (notas 0–10) — perfil antigo não mistura réguas.
+    JSON.stringify(profileForLevelsPrompt(profile), null, 2),
     ...(rulesBlock ? ["", rulesBlock] : []),
   ].join("\n")
 
@@ -258,7 +244,7 @@ export function buildRankingUserPromptWithLabel(
     tailLines.push(`${id} work_id=${c.id} — "${c.title}"`)
     tailLines.push(`tags: ${formatTagsByGroup(c.tags)}`)
     if (c.synopsis) tailLines.push(`sinopse: ${truncate(c.synopsis, 600)}`)
-    tailLines.push(`category_scores: ${formatCategoryScores(c.categoryScores)}`)
+    tailLines.push(`atributos: ${levelsPromptLine(c.levels)}`)
     const plat = c.platformAvg != null
       ? `platform_avg=${c.platformAvg.toFixed(1)}${c.totalVotes ? ` (${c.totalVotes} votos)` : ""}`
       : null

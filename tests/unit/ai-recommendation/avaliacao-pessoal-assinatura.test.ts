@@ -77,9 +77,10 @@ describe("assinatura do perfil", () => {
 })
 
 describe("versão do texto do perfil", () => {
-  it("é própria (v8) e não arrasta a do ranking", () => {
-    expect(TASTE_PROFILE_PROMPT_VERSION).toBe("v8")
-    expect(PROMPT_VERSION).toBe("v7")
+  it("é própria (v9) e não arrasta a do ranking", () => {
+    // v9 (perfil) e v8 (ranking): os atributos passaram a ir em NÍVEIS (mig 233).
+    expect(TASTE_PROFILE_PROMPT_VERSION).toBe("v9")
+    expect(PROMPT_VERSION).toBe("v8")
   })
 
   it("a chave de deduplicação da geração usa a versão do perfil", () => {

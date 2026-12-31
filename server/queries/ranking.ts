@@ -1,5 +1,4 @@
 import { createAdminClient } from "@/lib/supabase/admin"
-import { CRITERION_SLUGS } from "@/types/domain"
 import { unstable_cache } from "next/cache"
 import {
   getPublicationStatusIdByName,
@@ -15,8 +14,8 @@ import { getAllActiveSynopsisPredictions } from "@/server/queries/synopsis-quali
 import { getPersonalStateReader, resolvePersonalFilterIds } from "@/server/queries/user-work-state"
 import { getScoresReader } from "@/server/queries/user-scores"
 import { getHideAdultContent } from "@/server/queries/current-user"
-import { fetchEditionScoresFor, getMixedEditionSettings } from "@/server/queries/edition-scores"
-import { adultContentFor, groupEditionRows, isMixedEditionState, predictionForEdition, resolveMixedEdition, scoresForEdition } from "@/lib/editions/mixed-edition"
+import { getMixedEditionSettings } from "@/server/queries/edition-scores"
+import { isMixedEditionState, predictionForEdition, resolveMixedEdition } from "@/lib/editions/mixed-edition"
 import { selectByIdsInChunks, fetchAllRows } from "@/lib/supabase/paginate"
 import { titleTokens, workMatchesQuery } from "@/lib/title-match"
 import { displaySortValue } from "@/lib/ranking/display-sort"
@@ -26,6 +25,10 @@ import { artBandFromPercentile, type ArtBand } from "@/lib/art/model"
 import { artFilterMatches } from "@/lib/art/url"
 import { INTEREST_NONE, matchesManualInterest, matchesPredictedInterest } from "@/lib/interest-sentinels"
 import { isTerminalPersonalStatus } from "@/lib/constants/status-lookups"
+import { getCurrentLevelsLite } from "@/server/queries/attribute-levels"
+import { levelsUsable } from "@/lib/attributes/levels"
+import { applyLevelFilters, levelDegree, listLevelsFrom, DIFFERENTIATOR_ATTRIBUTES } from "@/lib/attributes/level-filters"
+import type { LevelFilter, ListLevels } from "@/lib/attributes/level-filters"
 import { personalStatusNameOrDefault } from "@/lib/constants/status-lookups"
 
 export interface RankingDifferentiator {
@@ -143,7 +146,13 @@ export interface RankingEntry {
   updatedAt: string | null
   lastReadAt: string | null
   genres: string[]
+  /**
+   * 🔴 Modo dos níveis: SEMPRE vazio. Era o mapa das notas da v32 (`category_scores`); mostrá-lo, filtrar
+   * ou ordenar por ele ao lado dos níveis seria misturar as réguas. Quem precisa de atributo lê `levels`.
+   */
   scores: Record<string, number>
+  /** Os níveis da avaliação em vigor (sem os atributos sob lacre); `null` = avaliação pendente. */
+  levels: ListLevels | null
   tags: Array<{ id: string; name: string; slug: string; tag_group_id: string | null }>
 }
 
@@ -174,6 +183,8 @@ export type RankingSortBy =
   /** Recorrência nos grupos de favoritos — exige `groupCountByWorkId` nos filtros. */
   | "groups"
   | `crit_${string}`
+  /** Nível de um atributo ORDENADO (mig 233), pela posição na tabela. Pendente vai para o fim. */
+  | `lv_${string}`
 
 export interface SortLevel {
   field: RankingSortBy
@@ -210,6 +221,13 @@ export interface RankingFilters {
    */
   criterionMin?: Partial<Record<string, number>>
   criterionMax?: Partial<Record<string, number>>
+  /**
+   * Filtros por NÍVEL dos 15 atributos (mig 233; `lib/attributes/level-filters.ts`). Obra pendente não
+   * passa — e quantas ficaram de fora vai em `RankingOptions.meta`.
+   * 🔴 No modo dos níveis os `criterionMin/Max` (pontos da v32) são IGNORADOS: filtrar pela v32 seria
+   * misturar as réguas. Filtro salvo antigo com `min_<slug>` simplesmente não filtra.
+   */
+  levelFilters?: LevelFilter[]
   publicationStatus?: string[]
   personalStatus?: string[]
   /**
@@ -323,6 +341,25 @@ export interface RankingFilters {
  */
 export interface RankingOptions {
   mode?: "full" | "ordering-only"
+  /** Preenchido por `getRanking`: o que a tela precisa dizer sobre o que ficou de fora. */
+  meta?: RankingMeta
+}
+
+export interface RankingMeta {
+  /**
+   * Pedido da página: separar as obras PENDENTES numa seção própria em vez de deixá-las cair nos
+   * filtros que dependem da Nota Prevista/Chance (elas não têm nenhuma das duas). Ver `pendingEntries`.
+   */
+  collectPending?: boolean
+  /**
+   * As PENDENTES que passaram em todos os filtros que não dependem da previsão — fora da lista ordenada
+   * pela Prevista (nada misturado), na ordem do Alinhamento e da média externa. Só com `collectPending`.
+   */
+  pendingEntries?: RankingEntry[]
+  /** Obras PENDENTES (sem avaliação nova) que um filtro por nível tirou da lista. */
+  pendingExcludedByLevel?: number
+  /** Quantas da lista final estão pendentes (sem Prevista nem Chance). */
+  pendingInList?: number
 }
 
 /** O que o modo `"ordering-only"` garante preencher. O resto da entry não é carregado. */
@@ -334,7 +371,6 @@ const RANKING_WORKS_SELECT = `
   total_chapters, is_archived, is_adult, edition_state,
   canonical_synopsis, year, updated_at,
   calculated_scores(expected_score, expected_baseline, expected_quality_adj, expected_is_stub, expected_edition, expected_by_edition, scoring_contract, chance_score, platform_avg, total_votes, personal_fit, personal_fit_percentile, tag_overlap_net, art_percentile, alignment_score, alignment_justification, alignment_payload, alignment_at, alignment_stale),
-  category_scores(criterion_slug, score),
   work_covers(url, is_primary, position)
 `
 
@@ -347,8 +383,7 @@ const RANKING_WORKS_SELECT = `
 const RANKING_WORKS_SELECT_ORDERING_ONLY = `
   id, title, publication_status_id, ai_eval_status,
   total_chapters, is_archived, is_adult, edition_state, year, updated_at,
-  calculated_scores(expected_score, expected_baseline, expected_quality_adj, expected_is_stub, expected_edition, expected_by_edition, scoring_contract, chance_score, platform_avg, total_votes, personal_fit, personal_fit_percentile, tag_overlap_net, art_percentile, alignment_score, alignment_confidence:alignment_payload->confidence, alignment_stale),
-  category_scores(criterion_slug, score)
+  calculated_scores(expected_score, expected_baseline, expected_quality_adj, expected_is_stub, expected_edition, expected_by_edition, scoring_contract, chance_score, platform_avg, total_votes, personal_fit, personal_fit_percentile, tag_overlap_net, art_percentile, alignment_score, alignment_confidence:alignment_payload->confidence, alignment_stale)
 `
 
 const getRankingStatusRows = unstable_cache(
@@ -374,14 +409,17 @@ const getRankingStatusRows = unstable_cache(
 export async function getRanking(filters?: RankingFilters): Promise<RankingEntry[]>
 export async function getRanking(
   filters: RankingFilters,
-  opts: { mode: "ordering-only" },
+  opts: { mode: "ordering-only"; meta?: RankingMeta },
 ): Promise<RankingOrderEntry[]>
+export async function getRanking(filters: RankingFilters, opts: { meta: RankingMeta }): Promise<RankingEntry[]>
 export async function getRanking(
   filters: RankingFilters = {},
   opts: RankingOptions = {},
 ): Promise<RankingEntry[]> {
   const orderingOnly = opts.mode === "ordering-only"
   const supabase = createAdminClient()
+  // Os níveis da avaliação em vigor (mig 233), uma vez por requisição e sem texto. Em paralelo com o resto.
+  const levelsPromise = getCurrentLevelsLite()
   // Previsões de Interesse Sinopse (tabela pequena) — carregadas em paralelo com
   // o resto. Consumidas ao montar as entries; a previsão é independente dos
   // filtros de works, então não precisa esperar a query principal.
@@ -789,11 +827,9 @@ export async function getRanking(
   // leves por obra, sem `evidence`).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mixedIds = (data ?? []).filter((w: any) => isMixedEditionState(w.edition_state)).map((w: any) => w.id as string)
-  const [editionRows, editionSettings] =
-    mixedIds.length > 0
-      ? await Promise.all([fetchEditionScoresFor(supabase, mixedIds), getMixedEditionSettings()])
-      : [[], null]
-  const editionByWork = groupEditionRows(editionRows)
+  // Modo dos níveis: as notas por edição da v32 (`work_edition_scores`) não entram mais na lista — o
+  // Conteúdo Adulto de cada versão vem do nível. Só a edição de contexto é resolvida aqui.
+  const editionSettings = mixedIds.length > 0 ? await getMixedEditionSettings() : null
   // A mesma para toda obra mixed da lista: depende só da conta e do filtro (`resolveMixedEdition`).
   const contextEdition = resolveMixedEdition({
     hideAdult,
@@ -811,6 +847,7 @@ export async function getRanking(
     ])
   )
 
+  const levelsMap = await levelsPromise
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let entries: RankingEntry[] = (data ?? []).map((w: any) => {
     const publicationStatusId =
@@ -822,20 +859,14 @@ export async function getRanking(
     // dono). Pro dono, `get()` devolve exatamente essas colunas; pros demais, as linhas dela.
     const state = personal.get(w.id)
     const personalStatusId = state.personalStatusId
-    let scores: Record<string, number> = {}
-    for (const cs of w.category_scores ?? []) {
-      scores[cs.criterion_slug] = cs.score
-    }
+    // 🔴 Modo dos níveis: nenhuma nota da v32 entra na lista (nem para mostrar, nem para filtrar ou ordenar).
+    const scores: Record<string, number> = {}
     // 🔴 Obra mixed: o adult_content da EDIÇÃO de contexto, ou nenhum ("não avaliado para esta
     // edição") — nunca a nota misturada de category_scores nem a da outra edição. Os filtros
     // min/max e a ordenação por critério, logo abaixo, leem este mapa.
     const isMixed = isMixedEditionState(w.edition_state)
-    if (isMixed) {
-      scores = scoresForEdition(
-        scores,
-        adultContentFor({ isMixed, legacyScore: scores.adult_content, editionRows: editionByWork.get(w.id) }, contextEdition),
-      )
-    }
+    const wl = levelsMap.get(w.id)
+    const levels = wl && levelsUsable(wl, w.edition_state).ok ? listLevelsFrom(wl, isMixed ? contextEdition : null) : null
     const synopsisPred = synopsisPredictions.get(w.id) ?? null
 
     // "ordering-only" trouxe só a `confidence` do payload. Recompõe-o ANTES do overlay, com o
@@ -929,12 +960,14 @@ export async function getRanking(
       // SQL e nenhum consumidor lê estes campos no client.
       genres: [],
       scores,
+      levels,
       tags: [],
     }
   })
 
-  // Filtros por critério (min e max para todos os 9)
-  for (const slug of CRITERION_SLUGS) {
+  // Filtros por critério (min e max para todos os 9) — 🔴 v32: desligados no modo dos níveis (`scores` é
+  // sempre vazio, então este laço não pode filtrar nada; os filtros por nível vêm no fim da cadeia).
+  for (const slug of [] as string[]) {
     const min = filters.criterionMin?.[slug]
     const max = filters.criterionMax?.[slug]
     if (min != null) entries = entries.filter((e) => (e.scores[slug] ?? 0) >= min)
@@ -1036,14 +1069,17 @@ export async function getRanking(
         ? e.personalFit * 100
         : null
 
+  // Modo dos níveis: obra PENDENTE não tem Prevista nem Chance; com `collectPending` ela não cai nos
+  // filtros dessas duas (seria reprovar por um número que não existe) e segue para a seção própria.
+  const pendenteSegue = (e: RankingEntry) => opts.meta?.collectPending === true && e.levels == null
   if (scoresReader.hasModel) {
     if (filters.minExpectedScore != null) {
       const min = filters.minExpectedScore
-      entries = entries.filter((e) => e.expectedScore != null && e.expectedScore >= min)
+      entries = entries.filter((e) => pendenteSegue(e) || (e.expectedScore != null && e.expectedScore >= min))
     }
     if (filters.maxExpectedScore != null) {
       const max = filters.maxExpectedScore
-      entries = entries.filter((e) => e.expectedScore != null && e.expectedScore <= max)
+      entries = entries.filter((e) => pendenteSegue(e) || (e.expectedScore != null && e.expectedScore <= max))
     }
     if (filters.minPersonalFitPct != null) {
       const min = filters.minPersonalFitPct
@@ -1065,14 +1101,14 @@ export async function getRanking(
       const min = filters.minChance
       entries = entries.filter((e) => {
         const c = displayChance(e.chanceScore)
-        return c != null && c >= min
+        return pendenteSegue(e) || (c != null && c >= min)
       })
     }
     if (filters.maxChance != null) {
       const max = filters.maxChance
       entries = entries.filter((e) => {
         const c = displayChance(e.chanceScore)
-        return c != null && c <= max
+        return pendenteSegue(e) || (c != null && c <= max)
       })
     }
   }
@@ -1117,6 +1153,14 @@ export async function getRanking(
   if (filters.onlyWithoutFinalScore) {
     entries = entries.filter((e) => e.expectedScore == null)
   }
+  // Filtros por NÍVEL — por ÚLTIMO, para contar só as pendentes que passaram em todo o resto e caíram
+  // apenas por não terem nível. A tela diz esse número; sumir calada seria o "não sei vira não serve".
+  if (filters.levelFilters?.length) {
+    const r = applyLevelFilters(entries, (e) => e.levels, filters.levelFilters)
+    entries = r.kept
+    if (opts.meta) opts.meta.pendingExcludedByLevel = r.pendingExcluded
+  }
+  if (opts.meta) opts.meta.pendingInList = entries.filter((e) => !e.levels).length
 
   // Ordenação
   const levels: SortLevel[] = filters.sortLevels?.length
@@ -1229,6 +1273,18 @@ export async function getRanking(
       const slug = field.slice(5)
       return m * ((a.scores[slug] ?? -Infinity) - (b.scores[slug] ?? -Infinity))
     }
+    if (field.startsWith("lv_")) {
+      // Só os ORDENADOS têm "mais" e "menos"; pendente (ou atributo sem ordem) vai para o fim.
+      const campo = field.slice(3)
+      const va = a.levels?.[campo]
+      const vb = b.levels?.[campo]
+      const ia = va?.ordered ? va.index : null
+      const ib = vb?.ordered ? vb.index : null
+      if (ia == null && ib == null) return 0
+      if (ia == null) return 1
+      if (ib == null) return -1
+      return m * (ia - ib)
+    }
     return 0
   }
 
@@ -1281,13 +1337,15 @@ export async function getRanking(
     }
     if (neighbors.length === 0) continue
     const diffs: RankingDifferentiator[] = []
-    for (const slug of CRITERION_SLUGS) {
-      const own = entries[i].scores[slug]
+    // Modo dos níveis: o atributo ORDENADO em degraus iguais (0–10, dono `levelDegree`), a mesma régua
+    // de "1 ponto" de antes. Obra pendente não tem diferencial.
+    for (const slug of DIFFERENTIATOR_ATTRIBUTES) {
+      const own = levelDegree(entries[i].levels?.[slug], slug)
       if (own == null) continue
       let sum = 0
       let count = 0
       for (const n of neighbors) {
-        const v = n.scores[slug]
+        const v = levelDegree(n.levels?.[slug], slug)
         if (v == null) continue
         sum += v
         count++
@@ -1299,6 +1357,20 @@ export async function getRanking(
     }
     diffs.sort((a, b) => b.diff - a.diff)
     entries[i].differentiators = diffs.slice(0, MAX_DIFFS)
+  }
+
+  // A seção das PENDENTES sai da lista ordenada (nada misturado): ordem pelo Alinhamento e, no empate,
+  // pela média externa — a mesma régua de quem ainda não tem Nota Prevista (`sort-basis.ts`).
+  if (opts.meta?.collectPending) {
+    const pend = entries.filter((e) => e.levels == null)
+    entries = entries.filter((e) => e.levels != null)
+    pend.sort(
+      (a, b) =>
+        (b.personalFit ?? -Infinity) - (a.personalFit ?? -Infinity) ||
+        (b.platformAvg ?? -Infinity) - (a.platformAvg ?? -Infinity) ||
+        a.title.localeCompare(b.title),
+    )
+    opts.meta.pendingEntries = pend
   }
 
   if (filters.topN != null && filters.topN > 0) {

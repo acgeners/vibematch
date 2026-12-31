@@ -8,6 +8,7 @@ import {
   RANKING_SYSTEM_PROMPT,
 } from "@/lib/ai-recommendation/prompts"
 import { DEEP_DIVE_SYSTEM_PROMPT } from "@/lib/ai-recommendation/deep-dive-prompts"
+import { LEVELS_COHERENCE_RULE, levelsPromptLegend } from "@/lib/attributes/levels-prompt"
 
 /**
  * Ranking e Deep Dive recebem `category_scores: tragedy=6.0, couple_dynamics=8.0, …` como
@@ -70,14 +71,18 @@ describe("CRITERIA_COHERENCE_RULE", () => {
   })
 })
 
-describe("os dois consumidores de category_scores carregam legenda e coerência", () => {
-  // Deep Dive tem uma cópia PRÓPRIA de `formatCategoryScores` e por isso é fácil corrigir só o
+describe("os dois consumidores carregam a legenda e a coerência dos NÍVEIS (mig 233)", () => {
+  // Deep Dive tem uma cópia PRÓPRIA da formatação dos atributos e por isso é fácil corrigir só o
   // ranking e achar que acabou. São dois prompts, dois lugares, uma constante só.
+  // Modo dos níveis: a régua 0–10 da v32 sai dos dois — mandar as duas legendas ensinaria a ler um
+  // nível como nota, e a v32 não é substituta da avaliação pendente.
   it.each([
     ["RANKING_SYSTEM_PROMPT", RANKING_SYSTEM_PROMPT],
     ["DEEP_DIVE_SYSTEM_PROMPT", DEEP_DIVE_SYSTEM_PROMPT],
   ])("%s", (_nome, prompt) => {
-    expect(prompt).toContain(CRITERIA_SCALE_LEGEND)
-    expect(prompt).toContain(CRITERIA_COHERENCE_RULE)
+    expect(prompt).toContain(levelsPromptLegend())
+    expect(prompt).toContain(LEVELS_COHERENCE_RULE)
+    expect(prompt).not.toContain(CRITERIA_SCALE_LEGEND)
+    expect(prompt).not.toContain(CRITERIA_COHERENCE_RULE)
   })
 })

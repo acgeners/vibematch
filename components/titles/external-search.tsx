@@ -1,5 +1,6 @@
 "use client"
 
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { useRef, useState, type Ref } from "react"
 import Image from "next/image"
 import { toast } from "sonner"
@@ -689,7 +690,9 @@ export function ExternalSearch({
 
   const finalizeSelection = async (data: ExternalWorkData, updateTarget = duplicateUpdateTarget) => {
     const merged: ExternalWorkData = { ...data }
-    if (evaluateAi) {
+    // Modo dos níveis: a avaliação v32 do cadastro está aposentada — a obra nasce pendente da avaliação
+    // em níveis, sem notas.
+    if (evaluateAi && !isV32EvaluationBlocked()) {
       setPhase("evaluating")
       try {
         const baseInput = {

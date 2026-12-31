@@ -5,7 +5,6 @@ import { fetchAllRows, selectByIdsInChunks } from "@/lib/supabase/paginate"
 import { pickPrimaryCover } from "@/lib/covers"
 import { coverCandidates } from "@/lib/work-derived"
 import type { WorkCoverRow } from "@/lib/work-derived"
-import { CRITERION_SLUGS, type CriterionSlug } from "@/types/domain"
 import type { FavoritesSummary } from "@/server/queries/favorites"
 import { getPersonalStateReader, resolvePersonalFilterIds } from "@/server/queries/user-work-state"
 import { getHideAdultContent, getSessionUserId } from "@/server/queries/current-user"
@@ -71,7 +70,6 @@ type WorkRow = {
   title?: string
   is_favorite?: boolean
   calculated_scores: { expected_score: number | null } | null
-  category_scores: Array<{ criterion_slug: string; score: number | null }> | null
   work_covers: Array<{ url: string; is_primary: boolean; position: number }> | null
 }
 
@@ -82,7 +80,6 @@ export interface ListComment {
   created_at: string
 }
 
-const VALID_SLUGS = new Set<string>(CRITERION_SLUGS)
 
 /**
  * Itens (obra↔grupo) dos grupos informados, PAGINADO.
@@ -115,8 +112,6 @@ async function fetchListItems(
 function summarizeWorks(rows: WorkRow[], scores: ScoresReader): FavoritesSummary {
   let expectedSum = 0
   let expectedCount = 0
-  const critSum = new Map<string, number>()
-  const critCount = new Map<string, number>()
 
   for (const w of rows) {
     const f = scores.overlay(w.id, w.calculated_scores)?.expected_score
@@ -124,26 +119,15 @@ function summarizeWorks(rows: WorkRow[], scores: ScoresReader): FavoritesSummary
       expectedSum += Number(f)
       expectedCount += 1
     }
-    for (const cs of w.category_scores ?? []) {
-      if (cs.score == null || !VALID_SLUGS.has(cs.criterion_slug)) continue
-      critSum.set(cs.criterion_slug, (critSum.get(cs.criterion_slug) ?? 0) + Number(cs.score))
-      critCount.set(cs.criterion_slug, (critCount.get(cs.criterion_slug) ?? 0) + 1)
-    }
   }
-
-  const topCriteria: Array<{ slug: CriterionSlug; avg: number; n: number }> = []
-  for (const [slug, sum] of critSum) {
-    const n = critCount.get(slug) ?? 0
-    if (n === 0) continue
-    topCriteria.push({ slug: slug as CriterionSlug, avg: sum / n, n })
-  }
-  topCriteria.sort((a, b) => b.avg - a.avg)
 
   return {
     total: rows.length,
     withExpectedScore: expectedCount,
     avgExpectedScore: expectedCount > 0 ? expectedSum / expectedCount : null,
-    topCriteria: topCriteria.slice(0, 3),
+    // Modo dos níveis (mig 233): a média das notas da v32 por critério saiu — ela poria a régua antiga
+    // ao lado dos níveis (e somava os atributos sob lacre). Nível não tem média entre obras.
+    topCriteria: [],
   }
 }
 
@@ -182,7 +166,7 @@ function pickMosaicCovers(
 }
 
 const WORK_SUMMARY_SELECT =
-  "id, is_archived, calculated_scores(expected_score), category_scores(criterion_slug, score), work_covers(url, is_primary, position)"
+  "id, is_archived, calculated_scores(expected_score), work_covers(url, is_primary, position)"
 
 /**
  * Carrega as linhas de resumo de um conjunto de obras, em blocos (o `.in("id")` com muitos

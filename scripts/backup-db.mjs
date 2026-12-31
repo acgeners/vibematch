@@ -69,7 +69,7 @@ const sb = createClient(URL_, KEY, { auth: { persistSession: false } })
 // lista view junto com tabela, então a lista é escrita aqui — e um teste a confere contra as views
 // criadas nas migrations (tests/unit/orchestration/backup-pula-views.test.ts), senão a próxima view
 // entra no backup sem ninguém decidir. `works_owner` (migration 152) duplicava `works` inteira.
-const VIEWS = new Set(["latest_ai_evaluation_per_work", "works_owner"])
+const VIEWS = new Set(["latest_ai_evaluation_per_work", "works_owner", "current_attribute_levels"])
 
 const PAGE = 1000
 

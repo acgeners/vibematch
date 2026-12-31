@@ -156,6 +156,10 @@ describe("opções agrupadas", () => {
       .map((o) => o.textContent?.trim())
     expect(optionNames).toContain("Recomendado")
     expect(optionNames).toContain("Veredito")
-    expect(optionNames).toContain("Tragédia")
+    // Modo dos níveis (mig 233): o grupo Atributos ordena pelos NÍVEIS ordenados — e o atributo sob
+    // lacre não é oferecido (ordenar por ele revelaria o nível escondido).
+    expect(optionNames).toContain("Romance")
+    expect(optionNames).not.toContain("Tragédia")
+    expect(optionNames).not.toContain("Protagonista Marcante")
   })
 })

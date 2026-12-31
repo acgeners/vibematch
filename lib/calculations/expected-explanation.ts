@@ -1,3 +1,4 @@
+import { isLevelSealed, parseLevelFeature } from "@/lib/attributes/levels"
 import { CRITERIA_INFO } from "@/lib/constants/criteria"
 import { resolveFeatureLabel } from "@/lib/calculations/ridge-feature-labels"
 import type { ExpectedExplanation } from "@/lib/calculations/expected"
@@ -54,7 +55,16 @@ export function toExplanationPayload(
   score: number,
 ): ExpectedExplanationPayload {
   const contributions: Record<string, number> = {}
+  // Modo dos níveis: os indicadores de um atributo (`x_romance_1`…) somam numa parcela só por atributo
+  // (`nivel:romance`) — a MESMA conta, agrupada antes de arredondar. Uma linha por nível mostraria
+  // "Romance: Central" numa obra que é "Forte" (o indicador apagado também contribui, com o sinal oposto).
+  const somadas = new Map<string, number>()
   for (const [name, c] of Object.entries(explanation.contributions)) {
+    const nivel = parseLevelFeature(name)
+    const key = nivel ? `nivel:${nivel.attribute}` : name
+    somadas.set(key, (somadas.get(key) ?? 0) + c)
+  }
+  for (const [name, c] of somadas) {
     if (Math.abs(c) >= 0.0005) contributions[name] = round3(c)
   }
   return {
@@ -80,6 +90,7 @@ export const EXPLANATION_GROUP_LABELS: Record<ExplanationGroupKey, string> = {
 /** Grupo de cada entrada do modelo. Entrada nova cai em "outros" — nunca some da conta. */
 export function groupOfFeature(name: string): ExplanationGroupKey {
   if (name in CRITERIA_INFO || name === "IA(n)" || name === "ArtEstimate") return "atributos"
+  if (name.startsWith("nivel:") || parseLevelFeature(name)) return "atributos"
   if (["SinopseScore", "LovedTagOverlap", "AvoidedTagOverlap", "CriterionFitScore"].includes(name)) return "gosto"
   if (name === "Nota.M" || name === "LogVotos") return "externa"
   if (["Cps.N", "ReleaseAge", "RunLength"].includes(name) || name.startsWith("Status_") || name.startsWith("Origin_"))
@@ -128,7 +139,10 @@ export function describeExplanation(payload: ExpectedExplanationPayload): Explan
   const groups: ExplanationGroup[] = [...byGroup.entries()]
     .map(([key, items]) => {
       const delta = items.reduce((s, i) => s + i.delta, 0)
+      // 🔴 Atributo sob LACRE nunca aparece por nome (nem com o valor): a parcela dele fica só dentro do
+      // total do grupo, misturada às dos atributos que não entram no top.
       const top = [...items]
+        .filter((i) => !(i.name.startsWith("nivel:") && isLevelSealed(i.name.slice("nivel:".length))))
         .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
         .slice(0, 3)
         .filter((i) => Math.abs(i.delta) >= 0.05)

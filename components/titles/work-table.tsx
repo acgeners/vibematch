@@ -1,5 +1,8 @@
 "use client"
 
+import { levelDegreeMap } from "@/lib/attributes/level-filters"
+import { LevelCell } from "@/components/ranking/level-cell"
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -48,7 +51,6 @@ import { coverCandidates } from "@/lib/work-derived"
 import { CoverImage } from "@/components/ui/cover-image"
 import { ScoreBadge, criterionCellClass, type ColumnThresholds, type ScoreColorThresholds, type CriterionRange, type AttrColorMode } from "@/components/ui/score-badge"
 import { readAttrColorMode, subscribeAttrColorMode } from "@/lib/ui/attr-color-mode"
-import { AttrColorModeToggle } from "@/components/titles/attr-color-mode-toggle"
 import {
   AiStatusBadge,
   PersonalStatusBadge,
@@ -216,9 +218,8 @@ function workToMoodWork(w: WorkWithRelations, verdictScale: VerdictScale | null)
       stale: Boolean((cs as { alignment_stale?: boolean | null } | null)?.alignment_stale),
       verdictScale,
     }),
-    scores: Object.fromEntries(
-      CRITERION_SLUGS.map((slug) => [slug, scoreFor(w, slug)]),
-    ) as Partial<Record<CriterionSlug, number | null>>,
+    // Modo dos níveis: os atributos ORDENADOS em degraus (nunca a v32); pendente ⇒ dimensão neutra.
+    scores: levelDegreeMap(w.attribute_levels) as Partial<Record<CriterionSlug, number | null>>,
     totalChapters: w.total_chapters ?? null,
     personalFit: cs?.personal_fit ?? null,
     totalVotes: cs?.total_votes ?? 0,
@@ -336,8 +337,6 @@ export function WorkTable({
   )
   const viewMode: ViewMode = !enableHeatmap && storedViewMode === "heatmap" ? "list" : storedViewMode
   const setViewModePersisted = (mode: ViewMode) => writeViewMode(resolvedViewNamespace, mode)
-  // Só oferece o toggle "Minha faixa" quando há perfil com faixas ideais.
-  const hasCriterionPrefs = criterionPrefs != null && Object.keys(criterionPrefs).length > 0
 
   // Selection lives in client state to avoid a full Next.js server re-render
   // (which re-runs getRanking + getWorksByIds + …) on every checkbox click.
@@ -374,8 +373,9 @@ export function WorkTable({
    */
   const listMood = moodScope === "list" ? moodRefine : null
   const moodList = useMemo(
-    () => applyMoodToList(works.map((w) => workToMoodWork(w, verdictScale)), listMood, criterionPrefs),
-    [works, listMood, criterionPrefs, verdictScale],
+    // Sem faixa ideal: a do perfil está na escala da v32 e não vale para os níveis.
+    () => applyMoodToList(works.map((w) => workToMoodWork(w, verdictScale)), listMood, undefined),
+    [works, listMood, verdictScale],
   )
   const displayWorks = useMemo(() => {
     if (!moodList.active) return works
@@ -461,8 +461,8 @@ export function WorkTable({
       const w = byId.get(id)
       return w ? [workToMoodWork(w, verdictScale)] : []
     })
-    return sortByMoodAdjusted(moodWorks, moodRefine, criterionPrefs).map((w) => w.id)
-  }, [compareIds, works, displayWorks, moodRefine, moodScope, criterionPrefs, verdictScale])
+    return sortByMoodAdjusted(moodWorks, moodRefine, undefined).map((w) => w.id)
+  }, [compareIds, works, displayWorks, moodRefine, moodScope, verdictScale])
 
   const allVisibleIds = useMemo(() => works.map((w) => w.id), [works])
   const allSelected =
@@ -598,9 +598,8 @@ export function WorkTable({
             disabled={works.length === 0}
             disabledTitle="Nada para refinar nesta lista."
           />
-          {(viewMode === "list" || viewMode === "heatmap") && hasCriterionPrefs && (
-            <AttrColorModeToggle />
-          )}
+          {/* Modo dos níveis (mig 233): o alternador de cor "Catálogo / Minha faixa" pintava as notas da
+              v32; as colunas de nível não têm cor por faixa, então ele saiu. */}
           {(viewMode === "list" || viewMode === "heatmap") && (
             <WorkColumnPicker namespace={namespace} />
           )}
@@ -747,7 +746,7 @@ export function WorkTable({
           responde às duas perguntas — o `scope` só troca os textos. */}
       <MoodRefineDialog
         works={moodPreviewWorks}
-        ranges={criterionPrefs}
+        ranges={undefined}
         open={moodDialogOpen}
         onOpenChange={setMoodDialogOpen}
         workCount={moodScope === "list" ? works.length : compareIds.length}
@@ -769,7 +768,8 @@ export function WorkTable({
           setMoodDialogOpen(false)
           if (moodScope !== "list") setDrawerOpen(true)
         }}
-        hasRanges={hasCriterionPrefs}
+        // Modo dos níveis: a faixa ideal do perfil (escala da v32) não entra no refino — nada a anunciar.
+        hasRanges={false}
       />
     </div>
   )
@@ -1152,6 +1152,10 @@ function WorkListView({
         },
       ])
     ),
+    // Níveis (mig 233): só os ORDENADOS ordenam — categoria não tem "mais" nem "menos".
+    ...Object.fromEntries(
+      LEVEL_ATTRIBUTES.filter((a) => a.tipo === "ordenado").map((a) => [`lv_${a.campo}`, { field: `lv_${a.campo}`, label: a.nome }]),
+    ),
   }
 
   const updateSort = (field: string) => {
@@ -1474,7 +1478,11 @@ function WorkListView({
   }
 
   const columns: ColumnDef<WorkWithRelations>[] = configuredColumns.map((col) => {
-    const renderer = columnRenderers[col.key] ?? makeCriterionRenderer(col.key, scoreThresholds?.criteria, colorMode, criterionPrefs)
+    const renderer =
+      columnRenderers[col.key] ??
+      (col.key.startsWith("lv_")
+        ? (work: WorkWithRelations) => <LevelCell levels={work.attribute_levels ?? null} attribute={col.key.slice(3)} />
+        : makeCriterionRenderer(col.key, scoreThresholds?.criteria, colorMode, criterionPrefs))
     const defaultSize = DEFAULT_COLUMN_WIDTHS[col.key] ?? (col.key.startsWith("crit_") ? 48 : 100)
     return {
       id: col.key,
@@ -1630,7 +1638,8 @@ function WorkListView({
     key === "updated_at" ||
     key === "last_read_at" ||
     key === "actions" ||
-    key.startsWith("crit_")
+    key.startsWith("crit_") ||
+    key.startsWith("lv_")
 
   return (
     <TooltipProvider delayDuration={150}>

@@ -4,8 +4,13 @@ import {
   buildDecisionBreakdown,
   RIDGE_FEATURE_BY_SIGNAL,
 } from "@/lib/calculations/decision-breakdown"
-import { computeDecisionScore, decisionAlignWeight, ALIGN_MAX_WEIGHT } from "@/lib/calculations/decision"
+import { computeDecisionScore as computeDecisionScoreBase, decisionAlignWeight, ALIGN_MAX_WEIGHT } from "@/lib/calculations/decision"
+
+// A fórmula do ajuste pelo Veredito, testada LIGADA: o interruptor da transição (`VERDICT_ADJUSTS_PRIORITY`, D1)
+// está desligado, mas a fórmula volta quando ele for religado.
+const computeDecisionScore = (i: Parameters<typeof computeDecisionScoreBase>[0]) => computeDecisionScoreBase(i, { verdict: true })
 import { EXPECTED_BASELINE_FEATURES } from "@/lib/calculations/expected"
+import { LEVEL_MODEL_FEATURES } from "@/lib/attributes/levels"
 
 const BASE = {
   expected: 8.5,
@@ -13,12 +18,10 @@ const BASE = {
   alignmentConfidence: null,
   personalFitPercentile: 72,
   interestManual: "♥♥♥",
-  interestPredicted: "♥♥",
   platformAvg: 7.9063,
   totalVotes: 1036,
-  attributesScored: 9,
-  attributesTotal: 9,
-  weightsAuto: true,
+  levelsEvaluated: true,
+  verdictInPriority: true,
   // A régua do catálogo (migration 193). Sem ela o veredito não ajusta nada, e os
   // casos abaixo deixariam de exercitar o peso — que é o que eles medem.
   verdictScale: { mean: 54.2, sd: 17.8, expectedSd: 0.9 },
@@ -92,45 +95,32 @@ describe("os cinco sinais 'já dentro da Prevista'", () => {
   it("lista os cinco, com o valor da obra na unidade de cada um", () => {
     const b = buildDecisionBreakdown(BASE)
     expect(b.insideExpected.map((s) => [s.key, s.value])).toEqual([
-      ["attributes", "9 de 9"],
+      ["attributes", "15 avaliados"],
       ["alignment", "72%"],
-      ["interest", "♥♥♥ (seu)"],
+      ["interest", "♥♥♥"],
       ["platform", "7,9"],
       ["votes", "1.036"],
     ])
   })
 
   /**
-   * A régua do "interesse efetivo" do recalc: o manual manda, a previsão só preenche
-   * a ausência. Invertida, a tela diria que a IA opinou onde a pessoa já tinha opinado.
+   * Só o Interesse GRAVADO (`synopsis_quality`: o marcado ou a previsão aplicada) entra na Nota Prevista — é a feature
+   * `SinopseScore` do teste aprovado da etapa 5. A previsão não aplicada não entra; dizer "(previsto)" afirmava o contrário.
    */
-  it("o Interesse MANUAL vence o previsto, e a origem é dita", () => {
-    const interesse = (b: ReturnType<typeof buildDecisionBreakdown>) =>
-      b.insideExpected.find((s) => s.key === "interest")!.value
-    expect(interesse(buildDecisionBreakdown(BASE))).toBe("♥♥♥ (seu)")
-    expect(interesse(buildDecisionBreakdown({ ...BASE, interestManual: null }))).toBe("♥♥ (previsto)")
+  it("o Interesse é o gravado; sem ele, a linha diz que a previsão não aplicada não entra", () => {
+    const linha = (b: ReturnType<typeof buildDecisionBreakdown>) => b.insideExpected.find((s) => s.key === "interest")!
+    expect(linha(buildDecisionBreakdown(BASE)).value).toBe("♥♥♥")
+    const sem = linha(buildDecisionBreakdown({ ...BASE, interestManual: null }))
+    expect(sem.value).toBeNull()
+    expect(sem.emptyHint).toMatch(/previsão não aplicada não entra/)
   })
 
-  /**
-   * 🔴 A ênfase dos 9 atributos tem DOIS donos possíveis, e a tela precisa dizer qual
-   * está valendo. Medido em 2026-08-15: com `score_weights_auto` LIGADO (o estado de
-   * hoje) os pesos declarados em `/preferences` são só fallback, e os dois divergem
-   * em 7 dos 9 — `tragedy` declarado −15 contra +11,4 inferido, sinal INVERTIDO.
-   * Omitir isso deixa quem declarou um peso achando que ele está em vigor.
-   */
-  it("diz QUAL ênfase dos atributos está em vigor, e nomeia o dono", () => {
-    const auto = buildDecisionBreakdown({ ...BASE, weightsAuto: true }).weightsNote
-    const manual = buildDecisionBreakdown({ ...BASE, weightsAuto: false }).weightsNote
-    expect(auto).toMatch(/autom/i)
-    // Não basta dizer "automática": tem que dizer que a SUA declaração não está valendo.
-    expect(auto).toMatch(/não a de \/preferences/i)
-    expect(manual).toMatch(/a sua/i)
-    expect(manual).toMatch(/preferences/i)
-    // E a ênfase NÃO polui o valor por-obra da linha de atributos.
-    const valor = (a: boolean) =>
-      buildDecisionBreakdown({ ...BASE, weightsAuto: a }).insideExpected.find((s) => s.key === "attributes")!.value
-    expect(valor(true)).toBe("9 de 9")
-    expect(valor(false)).toBe("9 de 9")
+  it("atributos: os 15 em níveis; pendente fica sem valor e diz por quê", () => {
+    const attr = (b: ReturnType<typeof buildDecisionBreakdown>) => b.insideExpected.find((s) => s.key === "attributes")!
+    expect(attr(buildDecisionBreakdown(BASE)).value).toBe("15 avaliados")
+    const pend = attr(buildDecisionBreakdown({ ...BASE, levelsEvaluated: false }))
+    expect(pend.value).toBeNull()
+    expect(pend.emptyHint).toMatch(/pendente/)
   })
 
   it("ausência vira uma DICA do que falta, nunca zero", () => {
@@ -138,10 +128,9 @@ describe("os cinco sinais 'já dentro da Prevista'", () => {
       ...BASE,
       personalFitPercentile: null,
       interestManual: null,
-      interestPredicted: null,
       platformAvg: null,
       totalVotes: 0,
-      attributesScored: 0,
+      levelsEvaluated: false,
     })
     for (const s of b.insideExpected) {
       expect(s.value).toBeNull()
@@ -162,9 +151,12 @@ describe("os cinco sinais 'já dentro da Prevista'", () => {
  * pro navegador (mesmo motivo de `lib/art/bands.ts` existir).
  */
 describe("guarda: os sinais citados existem MESMO no Ridge", () => {
-  it("cada feature afirmada está em EXPECTED_BASELINE_FEATURES", () => {
+  it("cada feature afirmada está em EXPECTED_BASELINE_FEATURES (os atributos, nos indicadores de nível)", () => {
     const reais = new Set<string>(EXPECTED_BASELINE_FEATURES as readonly string[])
+    expect(RIDGE_FEATURE_BY_SIGNAL.attributes).toBe("níveis")
+    expect(LEVEL_MODEL_FEATURES.length).toBeGreaterThan(0)
     const ausentes = Object.entries(RIDGE_FEATURE_BY_SIGNAL)
+      .filter(([sinal]) => sinal !== "attributes")
       .filter(([, feature]) => !reais.has(feature))
       .map(([sinal, feature]) => `${sinal} → ${feature}`)
     expect(ausentes, "o painel afirma que um sinal entra na Prevista, e ele não entra mais").toEqual([])

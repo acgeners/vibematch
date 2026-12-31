@@ -37,7 +37,7 @@ import {
   describeRankingFilters,
   parseFiltersFromSearchParams,
 } from "@/lib/ranking-filters-from-params"
-import { MOOD_PRESETS } from "@/lib/constants/mood-presets"
+import { MOOD_PRESETS_VISIVEIS } from "@/lib/constants/mood-presets"
 import type { RecommendationMode } from "@/lib/ai-recommendation/types"
 
 /**
@@ -293,7 +293,7 @@ export function RecommendDialog({
               Contexto (opcional)
             </Label>
             <div className="flex flex-wrap gap-1.5">
-              {MOOD_PRESETS.filter((p) => p.userContextSnippet).map((preset) => (
+              {MOOD_PRESETS_VISIVEIS.filter((p) => p.userContextSnippet).map((preset) => (
                 <button
                   key={preset.id}
                   type="button"

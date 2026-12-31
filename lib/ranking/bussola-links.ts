@@ -5,7 +5,8 @@
  *
  *   - Parecidas: as 8 da aba Recomendações da obra (`find_similar_works`, embedding de sinopse,
  *     tags, notas e reviews). Mediana de 1 no mapa.
- *   - Mesmo perfil: as 9 notas de atributo do cálculo a até `PROFILE_DISTANCE_CUT` de distância.
+ *   - Mesmo perfil: os níveis ORDENADOS dos atributos (em degraus de 0 a 10, sem os sob lacre) a até
+ *     `PROFILE_DISTANCE_CUT` de distância. Até a mig 233 eram as 9 notas da v32.
  *     Quase não coincide com as Parecidas (0,22 em comum de 8, em média). Mediana de 2 no mapa.
  *   - Mesmo grupo: dividem um grupo de favoritos de QUEM OLHA. Mediana de 0 no mapa.
  *   - Vizinhas no mapa: as 4 mais próximas no par de eixos atual. Calculadas no cliente.
@@ -15,12 +16,17 @@
  */
 
 /**
- * Distância euclidiana máxima nas 9 notas para contar como "mesmo perfil". Medido no catálogo
- * (16/11/2026): 2,0 → mediana de 2 obras e 27% sem nenhuma; 2,5 → mediana de 10 e 9% sem nenhuma;
- * 3,0 → mediana de 26. Dividida por 3 (= √9), é a diferença típica por atributo: ~0,8 ponto,
- * dentro do ruído de reavaliação, por isso a ORDEM entre elas não é afirmada na tela.
+ * Distância euclidiana máxima nos níveis ordenados (10 atributos visíveis, cada um em degraus de 0 a
+ * 10) para contar como "mesmo perfil".
+ *
+ * 🔴 Modo dos níveis (mig 233): o corte antigo (2,5, medido nas 9 notas da v32 em 16/11/2026 — mediana de
+ * 10 obras e 9% sem nenhuma) não serve na régua nova: medido no banco local em 30/12/2026, nas 342 obras
+ * com níveis, 2,5 deixa 72% sem nenhuma. Pelo MESMO critério de antes (mediana ~10, poucas sem nenhuma):
+ * 5 → mediana 4 e 15% sem nenhuma; **6 → mediana 10 e 6% sem nenhuma**; 7 → mediana 22.
+ * ⚠️ PROVISÓRIO: o universo vai crescer (só ~30% do catálogo tem níveis hoje), e com ele a mediana —
+ * remedir quando o resto for avaliado. A ORDEM entre as vizinhas não é afirmada na tela.
  */
-export const PROFILE_DISTANCE_CUT = 2.5
+export const PROFILE_DISTANCE_CUT = 6
 /** Quantas obras de mesmo perfil vão ao cliente (o resto vira "+N"). */
 export const PROFILE_LIST_MAX = 40
 export const SIMILAR_LIMIT = 8
@@ -34,7 +40,7 @@ export interface BussolaLinkedWork {
 
 export interface BussolaLinks {
   similar: Array<BussolaLinkedWork & { similarity: number }>
-  /** `null` = a obra não tem as 9 notas de atributo, então não há perfil para comparar. */
+  /** `null` = a obra não tem os níveis dos atributos (avaliação pendente), então não há perfil para comparar. */
   profile: Array<BussolaLinkedWork & { distance: number }> | null
   /** Quantas obras de mesmo perfil existem no total (a lista vem cortada em `PROFILE_LIST_MAX`). */
   profileTotal: number

@@ -1,5 +1,6 @@
 "use server"
 
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { revalidatePath } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { ensureComixReady, resolveComixDataResilient } from "@/server/comix/resolver"
@@ -214,7 +215,12 @@ export async function generateAllWorkData(
     },
     {
       action: "run_ai_evaluation",
-      run: () => runAiEvaluationStep(workId, proceedWithoutReviews),
+      // Modo dos níveis: a avaliação v32 está aposentada — o passo é PULADO (não falha a cascata), e a
+      // obra segue pendente da avaliação em níveis. Os demais passos não dependem dele.
+      run: () =>
+        isV32EvaluationBlocked()
+          ? Promise.resolve({ fatal: false, note: "atributos: v32 aposentada — a obra aguarda a avaliação em níveis" })
+          : runAiEvaluationStep(workId, proceedWithoutReviews),
     },
     {
       action: "recalculate_scores",

@@ -164,7 +164,7 @@ apagada (`.incompleto`/`.sem-schema` são a família `backup-parcial`, nunca pod
 exige `BACKUP_PODAR=1` — e só ligue isso quando a cópia externa estiver conferida: o iCloud guarda
 só as 5 mais recentes, então a cópia local mais antiga pode ser a única. Custo de não podar: ~50 MB/semana.
 
-⚠️ **São 22 hoje**, e esta linha já disse **7**, **11**, **17** e **21** — a lista de envs acima cobre 6 delas.
+⚠️ **São 23 hoje**, e esta linha já disse **7**, **11**, **17**, **21** e **22** — a lista de envs acima cobre 6 delas.
 Contagem em prosa não acusa a própria defasagem: **não a repita aqui, leia o `FAMILIAS`.**
 
 🔴 **E essa frase não bastou: a linha defasou de 11 para 14 com o aviso escrito nela mesma.** É a
@@ -2867,7 +2867,7 @@ dois "0,3" que diferem 100×. **Coluna ordenável é o pior caso**: a mistura in
 é maior. A 3ª esqueceu a **quebra que SOMA um total** — o badge de custo por obra imprimia `$0,13`
 sobre `5,37¢ · 3,98¢ · 1,53¢ · 1,14¢ · 0,50¢`, e a conta parava de fechar de olho.
 
-**Hoje são 16 réguas**, e este número é **CONFERIDO PELA SUÍTE** desde 2026-08-21 — não por quem
+**Hoje são 17 réguas**, e este número é **CONFERIDO PELA SUÍTE** desde 2026-08-21 — não por quem
 editar esta seção. Ele já disse "12" quando eram 13 (a coluna "Custo USD" de **Por modelo** nunca
 entrou na conta) e **"15" quando eram 16**: o modal de saldo negativo entrou em 14/08 com régua
 própria e ficou 7 dias fora da tabela, na seção que diz "conferido, não contado de cabeça". O grep
@@ -2876,7 +2876,7 @@ que a suíte roda é este, e ele continua servindo para achar QUEM é a cópia n
 ```bash
 grep -rn 'makeUsdScale(' --include='*.ts' --include='*.tsx' . \
   --exclude-dir=node_modules --exclude-dir=.next \
-  | grep -v 'lib/format/money.ts' | grep -v '^\.\?/\?tests/'   # → 16 em 2026-08-21
+  | grep -v 'lib/format/money.ts' | grep -v '^\.\?/\?tests/'   # → 17 em 2026-12-30
 ```
 
 Contagem que fecha com ele:
@@ -2891,6 +2891,7 @@ Contagem que fecha com ele:
 | 1 | o toast do backfill de Interesse |
 | 3 | mensagens de bloqueio por teto (`synopsis-quality`, `interest-ui`, `interest-backfill`) |
 | 1 | o badge dev de custo por obra |
+| 1 | a pergunta de custo da avaliação em níveis pelo app (esperado e teto) |
 | **2** | o saldo — o card de `/curation/ai-usage` **e o modal de saldo negativo**, que dividem os mesmos três termos (informado − gasto = restante) |
 
 ⚠️ **Elemento recorrente cuja distribuição senta EM CIMA do corte precisa de régua própria** — senão

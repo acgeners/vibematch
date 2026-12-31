@@ -1,4 +1,5 @@
 import "server-only"
+import { exigirAvaliacaoV32Ativa } from "@/lib/attributes/v32-retired"
 import { createHash, randomUUID } from "node:crypto"
 import type Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
@@ -1897,6 +1898,9 @@ async function runEvaluationProvider(
 export async function requestAiEvaluation(
   reqEntrada: AiEvaluationRequest
 ): Promise<AiEvaluationResponse> {
+  // 🔴 Modo dos níveis (mig 233): a v32 está aposentada. Barreira FINAL, antes do cache e do provider —
+  // cada porta do app já recusa antes, inclusive dos passos pagos anteriores (`lib/attributes/v32-retired.ts`).
+  exigirAvaliacaoV32Ativa()
   // O apêndice de Arte sai do pool UMA vez, aqui, e o mesmo `req` alimenta chave, prompt e validação.
   const req = comApendiceDeArte(reqEntrada)
   // 🔴 ANTES de qualquer gasto — e antes do cache, que devolveria os MESMOS slugs e bateria na

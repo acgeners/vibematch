@@ -35,10 +35,25 @@ export interface BuiltEmbeddingInput {
   hash: string
 }
 
+// 🔴 Modo dos níveis (mig 233) — solução TEMPORÁRIA, de propósito: o bloco "Critérios" continua lendo as
+// notas da v32 (`category_scores`, que seguem no banco). Assim os vetores já gravados ficam todos na MESMA
+// representação e nada é re-embedado (zero chamada paga). Obra nova, sem notas da v32, sai com
+// "Critérios: (nenhum)". A saída definitiva — tirar os critérios do texto ou pô-los em níveis — troca o
+// `HASH_VERSION` e re-embeda o catálogo inteiro de uma vez (~US$0,02), depois da decisão da curadora.
 // v2: passou a incluir o bloco "Reviews" (digest/resumo) no texto embedado.
 // v3: o título saiu do texto (ver `EmbeddingInputData`). Trocar a versão marca o catálogo
 // inteiro como desatualizado: o "Atualizar embeddings" re-embeda tudo (~US$0,02).
-const HASH_VERSION = "v3"
+//
+// 🔴 `EMBEDDING_SEM_CRITERIOS` — LIGADO por decisão da curadora (D3, 30/12/2026), a saída da transição para os níveis.
+// O bloco "Critérios" (notas da v32) sai do texto e a versão vira `v4`, o que marca o catálogo INTEIRO como
+// desatualizado; o "Atualizar embeddings" (curadoria, /curation/settings) re-embeda tudo de uma vez (~US$0,03,
+// text-embedding-3-small; teto rígido de US$0,10 por execução em `server/embeddings/refresh.ts`). Até ele rodar, a
+// busca de parecidas segue nos vetores v3 gravados. Corrige a incompatibilidade das representações; a qualidade de
+// "Obras parecidas" é outra investigação (BACKLOG-ATUAL.md). Motivo medido em 30/12:
+// as 13 obras embedadas sem notas da v32 ("Critérios: (nenhum)") têm similaridade centrada +0,177 entre si e −0,007
+// com as demais, e 29 das 104 "Obras parecidas" delas são outras obras sem notas (~25× o acaso): o bloco vazio vira
+// sinal de semelhança. Os níveis NÃO entram no texto: pôr os atributos de volta é decisão própria, e medida.
+export const EMBEDDING_SEM_CRITERIOS: boolean = true
 
 function normalizeText(s: string): string {
   return s.replace(/\s+/g, " ").trim()
@@ -60,17 +75,25 @@ export function buildEmbeddingInput(data: EmbeddingInputData): BuiltEmbeddingInp
   const synopsis = data.synopsis ? normalizeText(data.synopsis) : "(sem sinopse)"
   const reviews = data.reviewContext ? normalizeText(data.reviewContext) : null
 
+  return montarTexto({ synopsis, tagsSorted, criteria, reviews }, EMBEDDING_SEM_CRITERIOS)
+}
+
+/** O texto e o hash, com o bloco de critérios ou sem ele. Exportada para o teste exercitar as duas posições. */
+export function montarTexto(
+  p: { synopsis: string; tagsSorted: string[]; criteria: string[]; reviews: string | null },
+  semCriterios: boolean,
+): BuiltEmbeddingInput {
   const text = [
-    `Sinopse: ${synopsis}`,
-    tagsSorted.length > 0 ? `Tags: ${tagsSorted.join(", ")}` : "Tags: (nenhuma)",
-    criteria.length > 0 ? `Critérios: ${criteria.join(", ")}` : "Critérios: (nenhum)",
-    reviews ? `Reviews: ${reviews}` : "Reviews: (nenhuma)",
+    `Sinopse: ${p.synopsis}`,
+    p.tagsSorted.length > 0 ? `Tags: ${p.tagsSorted.join(", ")}` : "Tags: (nenhuma)",
+    ...(semCriterios ? [] : [p.criteria.length > 0 ? `Critérios: ${p.criteria.join(", ")}` : "Critérios: (nenhum)"]),
+    p.reviews ? `Reviews: ${p.reviews}` : "Reviews: (nenhuma)",
   ].join("\n")
 
   // Hash inclui versão pra forçar reembed se a fórmula mudar (ex: futura
   // adição de gêneros, sinônimos, etc.).
   const hash = createHash("sha256")
-    .update(`${HASH_VERSION}\n${text}`)
+    .update(`${semCriterios ? "v4" : "v3"}\n${text}`)
     .digest("hex")
 
   return { text, hash }

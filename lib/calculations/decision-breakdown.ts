@@ -1,4 +1,4 @@
-import { computeDecisionScore, decisionAlignWeight } from "@/lib/calculations/decision"
+import { VERDICT_ADJUSTS_PRIORITY, computeDecisionScore, decisionAlignWeight } from "@/lib/calculations/decision"
 import type { VerdictScale } from "@/lib/calculations/decision"
 
 /**
@@ -57,14 +57,10 @@ export interface DecisionBreakdown {
   alignment: number | null
   /** Peso EFETIVO do veredito nesta obra (0–1). 0 quando não há veredito. */
   alignWeight: number
+  /** O Veredito está FORA da Prioridade (interruptor da transição, `VERDICT_ADJUSTS_PRIORITY`). */
+  verdictOff: boolean
   /** Sinais que já entram na Prevista com peso aprendido — não somados de novo. */
   insideExpected: DecisionSignal[]
-  /**
-   * Qual ênfase dos 9 atributos está EM VIGOR. Frase própria, e não sufixo da linha
-   * de Atributos, porque é a mesma para todas as obras da comparação — pendurá-la no
-   * valor gastaria a coluna por-obra repetindo o mesmo texto.
-   */
-  weightsNote: string
 }
 
 export interface DecisionBreakdownInput {
@@ -76,28 +72,21 @@ export interface DecisionBreakdownInput {
   /** Régua do catálogo. Sem ela o veredito não ajusta — e o painel diz isso. */
   verdictScale?: VerdictScale | null
   personalFitPercentile: number | null
-  /** Interesse que a pessoa DEU (♥..♥♥♥♥). */
+  /**
+   * O Interesse GRAVADO na obra (`synopsis_quality`): o que a pessoa marcou ou a previsão que ela APLICOU. É o único
+   * que entra na Nota Prevista (feature `SinopseScore`, a mesma do teste aprovado da etapa 5). Uma previsão de
+   * Interesse não aplicada NÃO entra no modelo — por isso este painel não a recebe.
+   */
   interestManual: string | null
-  /** Interesse que a IA PREVIU — usado só quando não há o manual. */
-  interestPredicted: string | null
   platformAvg: number | null
   totalVotes: number | null
-  /** Quantos dos 9 atributos de IA a obra tem nota. Eles são as features nº 1 do Ridge. */
-  attributesScored: number
   /**
-   * `formula_config.score_weights_auto`. Decide QUAL ênfase dos 9 atributos está em
-   * vigor: os pesos INFERIDOS do histórico de notas (true) ou os que a pessoa
-   * declarou em `/preferences` (false).
-   *
-   * 🔴 Está aqui porque a omissão gerou a pergunta certa — "vocês consideram a
-   * ênfase que eu escolhi?". Medido em 2026-08-15: com o auto LIGADO os pesos
-   * declarados são só FALLBACK (treino < 20), e os dois divergem em 7 dos 9 —
-   * `tragedy` declarado −15 contra +11,4 inferido, sinal INVERTIDO. A tela não pode
-   * deixar isso implícito: quem declarou um peso acredita que ele está valendo.
+   * A obra tem avaliação dos 15 atributos em níveis em vigor. Sem ela (pendente) não há Nota Prevista: o modelo dos
+   * níveis não usa as 9 notas da v32 nem a ênfase delas (`score_weights`), que por isso saíram deste painel.
    */
-  weightsAuto: boolean
-  /** Quantos atributos existem ao todo (os 9 de hoje) — nunca escrito à mão na tela. */
-  attributesTotal: number
+  levelsEvaluated: boolean
+  /** Padrão: `VERDICT_ADJUSTS_PRIORITY`. Só os testes passam outro valor. */
+  verdictInPriority?: boolean
 }
 
 /**
@@ -113,7 +102,9 @@ export interface DecisionBreakdownInput {
  * cortes de arte saíram de `lib/art/model.ts` para `lib/art/bands.ts`.
  */
 export const RIDGE_FEATURE_BY_SIGNAL = {
-  attributes: "IA(n)",
+  // Os 15 atributos entram como indicadores de nível (`LEVEL_MODEL_FEATURES`, não importado aqui: este arquivo vai
+  // para o navegador). A Nota da IA, `IA(n)`, é constante no modelo dos níveis e não conta como sinal.
+  attributes: "níveis",
   alignment: "LovedTagOverlap",
   interest: "SinopseScore",
   platform: "Nota.M",
@@ -123,22 +114,15 @@ export const RIDGE_FEATURE_BY_SIGNAL = {
 const fmt1 = (v: number) => v.toFixed(1).replace(".", ",")
 
 export function buildDecisionBreakdown(input: DecisionBreakdownInput): DecisionBreakdown {
+  const verdictOn = input.verdictInPriority ?? VERDICT_ADJUSTS_PRIORITY
   const total = computeDecisionScore({
     expected: input.expected,
     alignment: input.alignment,
     confidence: input.alignmentConfidence,
     stale: input.alignmentStale,
     verdictScale: input.verdictScale,
-  })
+  }, { verdict: verdictOn })
 
-  // Interesse: o manual manda; a previsão só preenche a ausência. É a mesma régua do
-  // "interesse efetivo" do recalc (server/actions/calculations.ts) — inverter a ordem
-  // faria a tela dizer que a IA opinou onde a pessoa já tinha opinado.
-  const interesse = input.interestManual
-    ? { texto: input.interestManual, origem: " (seu)" }
-    : input.interestPredicted
-      ? { texto: input.interestPredicted, origem: " (previsto)" }
-      : null
 
   return {
     total,
@@ -148,26 +132,18 @@ export function buildDecisionBreakdown(input: DecisionBreakdownInput): DecisionB
     // afirmaria um ajuste que não houve.
     // Peso ZERO quando não há veredito OU não há régua — nos dois casos o ajuste
     // não aconteceu, e o painel não pode afirmar um que não houve.
+    verdictOff: !verdictOn,
     alignWeight:
-      input.alignment == null || input.verdictScale == null
+      !verdictOn || input.alignment == null || input.verdictScale == null
         ? 0
         : decisionAlignWeight(input.alignmentConfidence, input.alignmentStale),
-    // 🔴 Nomeia o DONO da ênfase, não só o estado do toggle: "automática" sozinho não
-    // diz que a sua declaração está fora de uso, que é justamente o que surpreende.
-    weightsNote: input.weightsAuto
-      ? "Ênfase dos atributos: automática — aprendida do seu histórico, não a de /preferences."
-      : "Ênfase dos atributos: a sua, declarada em /preferences.",
     insideExpected: [
       {
-        // Primeiro da lista porque é o insumo mais pesado: as 9 notas entram como
-        // features diretas E somadas em `IA(n)` (a Nota.IA, ponderada pela ênfase).
-        // ⚠️ A ênfase NÃO vem pendurada aqui: ela é a mesma para todas as obras da
-        // comparação, então repeti-la em cada linha gasta a coluna do valor (que é
-        // por obra) para dizer sempre a mesma coisa. Sai em `weightsNote`.
+        // Primeiro da lista porque é o insumo mais pesado: os 15 atributos entram como indicadores de nível.
         key: "attributes",
-        label: "Atributos de IA",
-        value: input.attributesScored > 0 ? `${input.attributesScored} de ${input.attributesTotal}` : null,
-        emptyHint: "obra ainda não avaliada pela IA",
+        label: "Atributos (níveis)",
+        value: input.levelsEvaluated ? "15 avaliados" : null,
+        emptyHint: "avaliação dos atributos pendente",
       },
       {
         key: "alignment",
@@ -178,8 +154,8 @@ export function buildDecisionBreakdown(input: DecisionBreakdownInput): DecisionB
       {
         key: "interest",
         label: "Interesse",
-        value: interesse ? `${interesse.texto}${interesse.origem}` : null,
-        emptyHint: "você ainda não avaliou a sinopse",
+        value: input.interestManual,
+        emptyHint: "sem Interesse marcado (previsão não aplicada não entra)",
       },
       {
         key: "platform",

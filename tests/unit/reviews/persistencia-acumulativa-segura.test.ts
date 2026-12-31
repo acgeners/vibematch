@@ -378,10 +378,18 @@ describe("a avaliação IA grava em modo acumulativo", () => {
   // `triggerAiEvaluation` não tem harness executável (o projeto confere a action pelo
   // source, ver arte-canonica.test.ts). O fato conferido: TODA chamada a `saveWorkReviews`
   // dentro da action leva `accumulate: true` e nenhuma pede `replace`.
-  const src = readFileSync("server/actions/ai.ts", "utf8")
-  const ini = src.indexOf("export async function triggerAiEvaluation")
-  const corpo = src.slice(ini, src.indexOf("\nexport async function", ini + 10))
+  // A montagem da evidência saiu da action para um dono só (`server/evaluation/work-evidence.ts`), que a
+  // v32 e o avaliador de níveis usam — é lá que a gravação mora agora.
+  const action = readFileSync("server/actions/ai.ts", "utf8")
+  const src = readFileSync("server/evaluation/work-evidence.ts", "utf8")
+  const ini = src.indexOf("export async function assembleWorkEvaluationEvidence")
+  const corpo = src.slice(ini)
   const chamadas = [...corpo.matchAll(/saveWorkReviews\(([^)]*)\)/g)].map((m) => m[1])
+
+  it("a action usa o dono da evidência", () => {
+    const t = action.indexOf("export async function triggerAiEvaluation")
+    expect(action.slice(t)).toMatch(/assembleWorkEvaluationEvidence\(supabase, work\)/)
+  })
 
   it("há pelo menos uma chamada (senão o teste não está olhando nada)", () => {
     expect(chamadas.length).toBeGreaterThan(0)

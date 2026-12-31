@@ -20,7 +20,7 @@ import type { DecisionBreakdown } from "@/lib/calculations/decision-breakdown"
  * devolve a cor base, e ignorar o canal alfa dava 18:1 para o mesmo `/50`.
  */
 export function DecisionBreakdownPanel({ breakdown }: { breakdown: DecisionBreakdown }) {
-  const { total, expected, alignment, alignWeight, insideExpected, weightsNote } = breakdown
+  const { total, expected, alignment, alignWeight, verdictOff, insideExpected } = breakdown
   const num = (v: number, casas = 1) => v.toFixed(casas).replace(".", ",")
 
   if (total == null) {
@@ -47,7 +47,12 @@ export function DecisionBreakdownPanel({ breakdown }: { breakdown: DecisionBreak
         {/* Sem veredito, a Prioridade É a Prevista — e dizer isso evita a leitura de
             que "faltou alguma coisa". Com veredito, o peso vem de `decisionAlignWeight`,
             o mesmo que o cálculo aplicou; nunca reescrito aqui. */}
-        {alignment == null ? (
+        {verdictOff ? (
+          <p className="text-background/60">
+            Durante a troca para os atributos em níveis o Veredito IA fica fora da Prioridade: aqui ela é igual à
+            Nota Prevista.
+          </p>
+        ) : alignment == null ? (
           <p className="text-background/60">
             Sem Veredito IA — aqui a Prioridade é igual à Nota Prevista.
           </p>
@@ -81,9 +86,6 @@ export function DecisionBreakdownPanel({ breakdown }: { breakdown: DecisionBreak
             ⚠️ Ela diz "não melhora", e NÃO "piora": o Δrho de somar os 7 por cima é
             −0,017 com IC95% [−0,050, +0,015] — cruza zero. Afirmar piora aqui seria
             a tela indo além do que a medição sustenta (ver o docstring do módulo). */}
-        {/* Frase própria, não sufixo da linha de Atributos: a ênfase é a mesma pra
-            todas as obras da comparação. */}
-        <p className="text-background/60">{weightsNote}</p>
         <p className="text-background/60">
           Não são somados de novo por cima: re-aplicá-los não melhora a ordem — foi medido.
         </p>

@@ -69,6 +69,11 @@ const INVENTARIO: Record<string, boolean> = {
   // recálculo.
   generateAllWorkData: true,
 
+  // ── Entrou em 2026-12-30 com a avaliação em níveis pelo app (preparada, DESLIGADA) ──
+  // Uma avaliação nova em vigor troca os 15 níveis — entrada do cálculo (contrato n15). Não declara
+  // materialidade: a lista de entradas (`recalc-inputs.ts`) ainda não tem os níveis, e "não sei" marca.
+  evaluateWorkLevels: false,
+
   // ── Entraram em 2026-09-25 com a 2ª metade do fix do E2 ────────────────────
   // Os três forçavam `recalculateScoresNow()` no resolver do Comix. O do meio era o
   // pior caso do projeto: dentro de um `for` sobre o LOTE, ou seja até N recálculos

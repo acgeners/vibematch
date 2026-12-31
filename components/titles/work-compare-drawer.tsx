@@ -1,5 +1,6 @@
 "use client"
 
+import { LEVEL_ATTRIBUTES_BY_FIELD, visibleLevelAttributes } from "@/lib/attributes/levels"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -21,7 +22,6 @@ import {
   Minus,
   Plus,
   Rows3,
-  Sparkles,
   Trophy,
   X,
 } from "lucide-react"
@@ -41,7 +41,7 @@ import {
   SheetContent,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { ScoreBadge, getCriterionColorClass, criterionCellClass, type ColumnThresholds, type ScoreColorThresholds, type CriterionRange, type AttrColorMode } from "@/components/ui/score-badge"
+import { ScoreBadge, getCriterionColorClass, type ColumnThresholds, type ScoreColorThresholds, type CriterionRange, type AttrColorMode } from "@/components/ui/score-badge"
 import { readAttrColorMode, subscribeAttrColorMode } from "@/lib/ui/attr-color-mode"
 import { LABELS } from "@/lib/constants/ui-labels"
 import {
@@ -57,8 +57,7 @@ import {
 import { DecisionBreakdownPanel } from "@/components/titles/decision-breakdown-panel"
 import { buildDecisionBreakdown } from "@/lib/calculations/decision-breakdown"
 import { moodDimensionLabel } from "@/lib/ui/mood-dimensions"
-import { CRITERIA_INFO, PERSONAL_STATUSES_BY_ID, PUBLICATION_STATUSES_BY_ID } from "@/lib/constants/criteria"
-import { CRITERION_SLUGS } from "@/types/domain"
+import { PERSONAL_STATUSES_BY_ID, PUBLICATION_STATUSES_BY_ID } from "@/lib/constants/criteria"
 import type { CriterionSlug } from "@/types/domain"
 import { computeMoodAdjusted, isMoodActive, type MoodPracticalDimension, type MoodRefine, type MoodWork } from "@/lib/calculations/mood-refine"
 import { TagDensityCell } from "@/components/titles/tag-density-cell"
@@ -82,7 +81,6 @@ import {
   type ColumnPickerConfig,
 } from "@/components/ui/column-picker"
 import { CompareToolbar } from "@/components/titles/compare-toolbar"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 import { R19EditionChip } from "@/components/ui/work-content-chip"
 import { workContentBadge } from "@/lib/editions/mixed-edition"
 
@@ -102,7 +100,8 @@ const HIDDEN_ROWS_STORAGE_KEY = "compare_hidden_rows_v1"
 // FIM da ordem salva — depois da nuvem de chips que ela resume.
 // v8 → v9: entra "score:art" (Arte) no grupo Notas, pedido de 16/11/2026. Sem o bump ela
 // cairia no fim da ordem salva, depois dos critérios e das tags.
-const ROWS_CONFIG_STORAGE_KEY = "compare_rows_config_v9"
+// v10 (mig 233): as linhas de critério da v32 (`crit:*`) viraram as de nível (`nv:*`).
+const ROWS_CONFIG_STORAGE_KEY = "compare_rows_config_v10"
 // Tabela (grid) ⇄ Bússola (plano 2D das 3 forças). Persistido entre aberturas.
 const COMPARE_VIEW_STORAGE_KEY = "compare_view_v1"
 type CompareView = "table" | "bussola"
@@ -156,11 +155,8 @@ const COMPARE_ROW_GROUPS: CompareRowGroup[] = [
   },
   {
     id: "criterios",
-    label: "Critérios",
-    rows: VISIBLE_CRITERION_SLUGS.map((slug) => ({
-      key: `crit:${slug}`,
-      label: `${CRITERIA_INFO[slug]?.emoji ?? ""} ${CRITERIA_INFO[slug]?.name ?? slug}`.trim(),
-    })),
+    label: "Atributos",
+    rows: visibleLevelAttributes().map((a) => ({ key: `nv:${a.campo}`, label: a.nome })),
   },
   {
     id: "outros",
@@ -988,13 +984,6 @@ function sortWorksBy(
 
 const NEGATIVE_CRITERIA = new Set<string>(["drama", "tragedy"])
 
-/** Distância de uma nota até a faixa ideal (0 = dentro; >0 = fora). */
-function distanceToRange(score: number, range: CriterionRange): number {
-  if (score < range.ideal_min) return range.ideal_min - score
-  if (score > range.ideal_max) return score - range.ideal_max
-  return 0
-}
-
 /** Reordena `items` pra refletir a posição da sua key em `order`. Items
  *  cuja key não está em `order` vão pro fim mantendo ordem canônica. */
 function sortByOrder<T>(items: T[], getKey: (item: T) => string, order: string[]): T[] {
@@ -1017,8 +1006,6 @@ function CompareGrid({
   rowOrder,
   moodRefine = null,
   inheritedMoodAdjusted = null,
-  colorMode,
-  criterionPrefs,
 }: CompareGridProps) {
   const n = works.length
 
@@ -1058,8 +1045,8 @@ function CompareGrid({
       year: w.year,
       personalStatusId: w.personalStatusId,
     }))
-    return computeMoodAdjusted(moodWorks, moodRefine, criterionPrefs)
-  }, [works, moodActive, moodRefine, criterionPrefs, inheritedMoodAdjusted])
+    return computeMoodAdjusted(moodWorks, moodRefine, undefined)
+  }, [works, moodActive, moodRefine, inheritedMoodAdjusted])
   const [collapsed, setCollapsed] = useState<Set<SectionKey>>(new Set())
   const [draggedOverIndex, setDraggedOverIndex] = useState<number | null>(null)
   const [sort, setSort] = useState<ColumnSort | null>(null)
@@ -1072,8 +1059,6 @@ function CompareGrid({
       return next
     })
   const isCollapsed = (key: SectionKey) => collapsed.has(key)
-
-
 
   const allEqualScore = (getter: (w: CompareWork) => number | null): boolean => {
     if (works.length < 2) return false
@@ -1162,12 +1147,9 @@ function CompareGrid({
                 verdictScale: w.verdictScale,
                 personalFitPercentile: w.personalFitPercentile,
                 interestManual: w.synopsisQuality,
-                interestPredicted: w.predictedSynopsisQuality,
                 platformAvg: w.platformAvg,
                 totalVotes: w.totalVotes,
-                attributesScored: w.criteria.filter((c) => c.score != null).length,
-                attributesTotal: CRITERION_SLUGS.length,
-                weightsAuto: w.weightsAuto,
+                levelsEvaluated: !w.levelsPending,
               })}
             />
           </TooltipContent>
@@ -1266,11 +1248,10 @@ function CompareGrid({
     ...(moodRow ? [moodRow] : []),
     ...orderedNotasRows.filter((r) => isRowVisible(r.key, () => allEqualScore(r.get))),
   ]
-  const orderedCritSlugs = sortByOrder([...CRITERION_SLUGS], (slug) => `crit:${slug}`, rowOrder)
+  // Modo dos níveis: as linhas são os atributos em nível; "só diferenças" compara o NÍVEL impresso.
+  const orderedCritSlugs = sortByOrder(visibleLevelAttributes().map((a) => a.campo), (slug) => `nv:${slug}`, rowOrder)
   const visibleCritSlugs = orderedCritSlugs.filter((slug) =>
-    isRowVisible(`crit:${slug}`, () =>
-      allEqualScore((w) => w.criteria.find((c) => c.slug === slug)?.score ?? null)
-    )
+    isRowVisible(`nv:${slug}`, () => allEqual((w) => w.criteria.find((c) => c.slug === slug)?.level ?? "—")),
   )
   // "Só diferenças" compara o que a célula IMPRIME — os dois percentuais já
   // arredondados —, nunca o decimal cru: duas obras exibindo "38%" e "38%"
@@ -1307,11 +1288,14 @@ function CompareGrid({
     { key: "tags-density", label: "Tags no seu gosto", get: (w: CompareWork) => tagsOf(w).density.lovedPct },
     ...(moodRow ? [moodRow] : []),
     ...orderedNotasRows,
-    ...CRITERION_SLUGS.map((slug) => ({
-      key: `crit:${slug}`,
-      label: CRITERIA_INFO[slug]?.name ?? slug,
-      get: (w: CompareWork) => w.criteria.find((c) => c.slug === slug)?.score ?? null,
-    })),
+    // Só os atributos ORDENADOS ordenam (pela posição do nível); categoria não tem "mais" nem "menos".
+    ...visibleLevelAttributes()
+      .filter((a) => a.tipo === "ordenado")
+      .map((a) => ({
+        key: `nv:${a.campo}`,
+        label: a.nome,
+        get: (w: CompareWork) => w.criteria.find((c) => c.slug === a.campo)?.score ?? null,
+      })),
   ].map((r) => ({ key: r.key, label: r.label, get: r.get }))
 
   // Sort só vale enquanto a linha existir (o mood some → a "Prioridade
@@ -1549,47 +1533,23 @@ function CompareGrid({
         {/* Critérios */}
         {showCriteriosSection && (
           <SectionTitle
-            label="Critérios"
+            label="Atributos"
             collapsed={isCollapsed("criterios")}
             onToggle={() => toggleSection("criterios")}
           />
         )}
+        {/* Modo dos níveis (mig 233): palavra + barra de degraus; sem "melhor/pior" (não há nível melhor em
+            si, e a faixa ideal do perfil ainda está na escala da v32). Obra pendente mostra "pendente". */}
         {showCriteriosSection && !isCollapsed("criterios") &&
-          visibleCritSlugs.map((slug) => {
-            const info = CRITERIA_INFO[slug]
-            const isNegative = slug === "drama" || slug === "tragedy"
-            // Faixa ideal ativa pra este critério (peso ≥ ínfimo) → melhor = mais
-            // perto da faixa (métrica = -distância, maior = melhor; sem inversão).
-            const range =
-              colorMode === "range" ? criterionPrefs?.[slug] ?? null : null
-            const useRange = range != null && range.weight >= 0.05
-            const { bestIndex, worstIndex } = highlightBestWorst
-              ? getUniqueBestWorst(
-                  displayed,
-                  (w) => {
-                    const s = w.criteria.find((c) => c.slug === slug)?.score ?? null
-                    if (s == null) return null
-                    return useRange ? -distanceToRange(s, range!) : s
-                  },
-                  useRange ? false : isNegative
-                )
-              : { bestIndex: null, worstIndex: null }
-            return (
-              <CriterionRow
-                key={slug}
-                slug={slug}
-                label={info.name}
-                emoji={info.emoji}
-                works={displayed}
-                sort={sortControl(`crit:${slug}`)}
-                bestIndex={bestIndex}
-                worstIndex={worstIndex}
-                thresholds={scoreThresholds?.criteria?.[slug] ?? null}
-                colorMode={colorMode}
-                range={range}
-              />
-            )
-          })}
+          visibleCritSlugs.map((slug) => (
+            <LevelCompareRow
+              key={slug}
+              slug={slug}
+              label={LEVEL_ATTRIBUTES_BY_FIELD.get(slug)?.nome ?? slug}
+              works={displayed}
+              sort={sortControl(`nv:${slug}`)}
+            />
+          ))}
 
         {/* Gêneros · Tags — duas linhas: o resumo em % e a nuvem que ele resume */}
         {showTagsSection && (
@@ -1635,28 +1595,22 @@ function DifferentialsSummary({ works }: { works: CompareWork[] }) {
   return (
     <div className="rounded-lg border border-amber-300/40 bg-amber-50/40 p-3 dark:bg-amber-500/5">
       <p className="mb-2 text-[11px] text-muted-foreground">
-        Critérios com pelo menos 1.5 ponto de diferença entre a maior e a menor nota destas obras.
+        Atributos em que estas obras mais se afastam (do nível mais baixo ao mais alto entre elas).
       </p>
       <div className="flex flex-wrap gap-2">
         {diffs.map((d) => {
-          const info = CRITERIA_INFO[d.slug]
+          const a = LEVEL_ATTRIBUTES_BY_FIELD.get(d.slug)
+          const nivelDe = (deg: number) => (a ? a.niveis[Math.round((deg / 10) * (a.niveis.length - 1))] : String(deg))
           return (
             <div
               key={d.slug}
               className="flex flex-col gap-0.5 rounded-md border border-amber-300/40 bg-background/60 px-2.5 py-1.5 text-xs"
-              title={info?.description ?? undefined}
             >
-              <div className="flex items-center gap-1.5">
-                <span>{info?.emoji}</span>
-                <span className="font-medium">{info?.name ?? d.slug}</span>
-                <span className="ml-1 rounded-sm bg-amber-200/60 px-1 font-mono text-[11px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-                  diferença {d.amplitude.toFixed(1)}
-                </span>
-              </div>
-              <div className="font-mono text-[11px] text-muted-foreground">
-                menor {d.min.toFixed(1)}
+              <span className="font-medium">{a?.nome ?? d.slug}</span>
+              <div className="text-[11px] text-muted-foreground">
+                {nivelDe(d.min)}
                 <span className="mx-1.5 opacity-60">→</span>
-                maior {d.max.toFixed(1)}
+                {nivelDe(d.max)}
               </div>
             </div>
           )
@@ -2235,73 +2189,37 @@ function ScoreRow({
   )
 }
 
-interface CriterionRowProps {
-  slug: string
-  label: string
-  emoji: string
-  works: CompareWork[]
-  bestIndex: number | null
-  worstIndex: number | null
-  thresholds: ScoreColorThresholds | null
-  colorMode: AttrColorMode
-  range: CriterionRange | null
-  /** Ordenação das colunas por este critério (clique no rótulo). */
-  sort?: RowSortControl
-}
-
-function CriterionRow({ slug, label, emoji, works, bestIndex, worstIndex, thresholds, colorMode, range, sort }: CriterionRowProps) {
+/** Uma linha de atributo em NÍVEL no comparador (mig 233). */
+function LevelCompareRow({ slug, label, works, sort }: { slug: string; label: string; works: CompareWork[]; sort?: RowSortControl }) {
   return (
     <>
-      <SectionLabel label={label} emoji={emoji} sort={sort} textClassName="truncate" />
-      {works.map((w, index) => {
-        const entry = w.criteria.find((c) => c.slug === slug)
-        const score = entry?.score ?? null
-        const justification = entry?.aiJustification ?? null
-        const variant =
-          index === bestIndex ? "best" : index === worstIndex ? "worst" : undefined
+      <SectionLabel label={label} sort={sort} textClassName="truncate" />
+      {works.map((w) => {
+        const e = w.criteria.find((c) => c.slug === slug)
         return (
-          <CompareCell key={w.id} highlightVariant={variant} horizontalAlign="center">
-            <div className="flex items-center gap-2">
-              {score == null ? (
-                <span className="font-mono text-sm text-muted-foreground">—</span>
-              ) : (
-                <span
-                  className={cn(
-                    "grid h-7 w-12 place-items-center rounded-md font-mono text-sm font-bold",
-                    criterionCellClass({ score, slug, mode: colorMode, thresholds, range })
-                  )}
-                >
-                  {score.toFixed(1)}
-                </span>
-              )}
-              {justification && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="Ver justificativa da IA"
-                      className="inline-flex items-center justify-center h-6 w-6 rounded-md text-muted-foreground/60 transition-colors hover:bg-accent hover:text-accent-foreground"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="top"
-                    className="max-w-xs text-xs leading-relaxed"
-                  >
-                    {justification}
-                  </TooltipContent>
-                </Tooltip>
-              )}
-            </div>
+          <CompareCell key={w.id} horizontalAlign="center">
+            {w.levelsPending ? (
+              <span className="text-xs text-muted-foreground" title="Avaliação dos atributos pendente">pendente</span>
+            ) : !e?.level ? (
+              <span className="font-mono text-sm text-muted-foreground">—</span>
+            ) : (
+              <span className="flex flex-col items-center gap-1" title={`${label}: ${e.level}`}>
+                <span className="text-xs font-medium text-foreground/90">{e.level}</span>
+                {e.position != null && e.total != null && (
+                  <span className="grid w-16 gap-px" style={{ gridTemplateColumns: `repeat(${e.total}, minmax(0, 1fr))` }}>
+                    {Array.from({ length: e.total }, (_, k) => (
+                      <span key={k} className={cn("h-1 rounded-[1px]", k === e.position! - 1 ? "bg-foreground/70" : k < e.position! - 1 ? "bg-foreground/25" : "bg-foreground/10")} />
+                    ))}
+                  </span>
+                )}
+              </span>
+            )}
           </CompareCell>
         )
       })}
     </>
   )
 }
-
-
 
 function formatVotes(count: number): string {
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`
@@ -2313,10 +2231,9 @@ function formatVotes(count: number): string {
 function MoodSummaryBanner({ mood }: { mood: MoodRefine }) {
   const prioritize: string[] = []
   const avoid: string[] = []
-  for (const [slug, w] of Object.entries(mood.attributes) as Array<[CriterionSlug, number]>) {
-    const info = CRITERIA_INFO[slug]
+  for (const [slug, w] of Object.entries(mood.attributes) as Array<[string, number]>) {
     const strong = Math.abs(w) >= 2 ? "++" : ""
-    const chip = `${info.emoji} ${info.name}${strong}`
+    const chip = `${LEVEL_ATTRIBUTES_BY_FIELD.get(slug)?.nome ?? slug}${strong}`
     if (w > 0) prioritize.push(chip)
     else avoid.push(chip)
   }
