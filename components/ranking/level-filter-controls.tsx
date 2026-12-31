@@ -7,9 +7,13 @@ import {
   LEVEL_FILTER_GROUPS,
   LEVEL_FILTER_KIND,
   LEVEL_FILTER_PARAM_PREFIX,
+  LEVELS_STATUS_PARAM,
+  LEVELS_STATUS_VALUES,
   levelFilterParam,
   parseLevelFilters,
+  parseLevelsStatus,
 } from "@/lib/attributes/level-filters"
+import { filterSegmentClass, filterSegmentRole } from "@/lib/ui/filter-segment-tone"
 import type { LevelFilter } from "@/lib/attributes/level-filters"
 
 /**
@@ -31,12 +35,45 @@ export function LevelFilterControls({
   const ativos = new Map(parseLevelFilters((k) => searchParams.get(k), sealed).map((f) => [f.attribute, f]))
   const gravar = (campo: string, f: LevelFilter | null) =>
     updateParams({ [`${LEVEL_FILTER_PARAM_PREFIX}${campo}`]: f ? levelFilterParam(f) : null })
+  // "Avaliação dos atributos" (a coluna "Atrib."): Todas · Avaliadas · Pendentes. Com "Pendentes" os filtros
+  // por nível ficam desligados — pendente não tem nível — e o servidor também os ignora.
+  const status = parseLevelsStatus((k) => searchParams.get(k))
+  const soPendentes = status === "pending"
+  const opcoes: Array<[string | null, string, string]> = [
+    [null, "Todas", "Todas as obras, com e sem a avaliação nova dos atributos."],
+    [LEVELS_STATUS_VALUES.evaluated, "Avaliadas", "Só as obras que já têm a avaliação dos atributos em níveis."],
+    [LEVELS_STATUS_VALUES.pending, "Pendentes", "Só as obras que ainda não têm a avaliação nova dos atributos."],
+  ]
+  const ativa = (v: string | null) => (v == null ? status == null : status != null && LEVELS_STATUS_VALUES[status] === v)
 
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
         Obras com a avaliação dos atributos pendente ficam de fora de qualquer filtro por atributo — a lista diz quantas.
       </p>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/80">Avaliação dos atributos</p>
+        <div className="inline-flex rounded-md border border-border/70 bg-background/60 p-0.5" role="group" aria-label="Avaliação dos atributos">
+          {opcoes.map(([v, rotulo, dica]) => (
+            <button
+              key={rotulo}
+              type="button"
+              aria-pressed={ativa(v)}
+              title={dica}
+              className={filterSegmentClass(ativa(v), filterSegmentRole(v))}
+              onClick={() => updateParams({ [LEVELS_STATUS_PARAM]: v })}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+      </div>
+      {soPendentes && (
+        <p className="text-xs text-sky-600 dark:text-sky-300">
+          Obras pendentes não têm níveis: os filtros por atributo abaixo ficam desligados enquanto “Pendentes” estiver marcado.
+        </p>
+      )}
+      <div className={cn("space-y-4", soPendentes && "pointer-events-none opacity-45")} aria-disabled={soPendentes || undefined}>
       {LEVEL_FILTER_GROUPS.map((g) => {
         const attrs = g.attributes.filter((c) => !isLevelSealed(c, sealed) && LEVEL_ATTRIBUTES_BY_FIELD.has(c))
         if (!attrs.length) return null
@@ -58,6 +95,7 @@ export function LevelFilterControls({
           </div>
         )
       })}
+      </div>
     </div>
   )
 }

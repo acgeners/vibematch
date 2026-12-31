@@ -290,6 +290,7 @@ export function DecisionCell({
   fitPercentile,
   alignment,
   moodAdjusted = null,
+  levelsPending = false,
 }: {
   score: number | null
   /**
@@ -310,6 +311,8 @@ export function DecisionCell({
    * base continua no tooltip, que é onde ele responde "de quanto o refino moveu".
    */
   moodAdjusted?: number | null
+  /** Obra sem a avaliação dos atributos em níveis: a Prioridade fica vazia, e o tooltip diz o motivo certo. */
+  levelsPending?: boolean
 }) {
   const base = score
   const refinada = moodAdjusted != null && base != null
@@ -326,7 +329,9 @@ export function DecisionCell({
             <span className="font-mono text-sm text-muted-foreground cursor-help">—</span>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-[260px]">
-            Sem Prioridade — depende da Nota Prevista, que ainda não foi calculada pra esta obra.
+            {levelsPending
+              ? "Sem Prioridade: esta obra ainda não tem a avaliação nova dos atributos."
+              : "Sem Prioridade — depende da Nota Prevista, que ainda não foi calculada pra esta obra."}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>

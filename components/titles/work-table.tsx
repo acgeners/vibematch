@@ -52,7 +52,6 @@ import { CoverImage } from "@/components/ui/cover-image"
 import { ScoreBadge, criterionCellClass, type ColumnThresholds, type ScoreColorThresholds, type CriterionRange, type AttrColorMode } from "@/components/ui/score-badge"
 import { readAttrColorMode, subscribeAttrColorMode } from "@/lib/ui/attr-color-mode"
 import {
-  AiStatusBadge,
   PersonalStatusBadge,
   PublicationStatusBadge,
 } from "@/components/ui/status-badge"
@@ -113,6 +112,7 @@ import {
   type WorkColumnNamespace,
 } from "@/components/titles/work-table-config"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
+import { LevelsStatusCell } from "@/components/ranking/levels-status-cell"
 
 type ViewMode = "list" | "cards" | "heatmap"
 
@@ -1140,7 +1140,7 @@ function WorkListView({
     platform_avg: { field: "platform_avg", label: "Nota.M" },
     total_votes: { field: "total_votes", label: "Votos" },
     alignment_score: { field: "alignment_score", label: LABELS.alignment_score.full },
-    ai_status: { field: "ai_eval_status", label: "Status IA" },
+    levels_status: { field: "levels_status", label: "Avaliação dos atributos" },
     updated_at: { field: "updated_at", label: "Atualizado" },
     last_read_at: { field: "last_read_at", label: "Última leitura" },
     ...Object.fromEntries(
@@ -1323,7 +1323,7 @@ function WorkListView({
       )
     },
     alignment_score: (work) => <WorkAlignmentScoreCell work={work} action={{ isPaid }} />,
-    ai_status: (work) => <AiStatusBadge status={work.ai_eval_status} />,
+    levels_status: (work) => <LevelsStatusCell evaluatedAt={work.levels_evaluated_at} />,
     updated_at: (work) => {
       if (!work.updated_at) return <span className="text-muted-foreground">—</span>
       const d = new Date(work.updated_at)
@@ -1634,7 +1634,7 @@ function WorkListView({
     key === "platform_avg" ||
     key === "total_votes" ||
     key === "alignment_score" ||
-    key === "ai_status" ||
+    key === "levels_status" ||
     key === "updated_at" ||
     key === "last_read_at" ||
     key === "actions" ||
@@ -1801,7 +1801,15 @@ function WorkListView({
               <div className="flex flex-wrap gap-1">
                 <PublicationStatusBadge statusId={work.publication_status_id} hiatusKind={work.hiatus_kind ?? null} hiatusKindConfidence={work.hiatus_kind_confidence ?? null} publicationStatusNote={work.publication_status_note ?? null} />
                 <PersonalStatusBadge statusId={work.personal_status_id} />
-                <AiStatusBadge status={work.ai_eval_status} />
+                {/* O selo da avaliação: o MESMO dado da coluna "Atrib." (a avaliação em níveis). Pendente: nada. */}
+                {work.levels_evaluated_at && (
+                  <span
+                    className="inline-flex w-fit shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground"
+                    title="Atributos avaliados em níveis"
+                  >
+                    Atributos ✓
+                  </span>
+                )}
               </div>
               {(work.chapters_read != null || work.total_chapters != null) && (
                 <p className="text-xs text-muted-foreground font-mono">

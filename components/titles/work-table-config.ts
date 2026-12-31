@@ -90,7 +90,7 @@ export const DEFAULT_WORK_COLUMN_NAMESPACE: WorkColumnNamespace = "titles"
 // Bump em TODOS ao adicionar a coluna "O que a separa" (separator), visível por
 // padrão só em /ranking. Sem o bump ela sairia VISÍVEL para quem já tem config
 // salvo em qualquer namespace: `normalizeWorkColumnConfig` acrescenta coluna nova
-// ao fim do `order`, e o `hidden` gravado obviamente não a menciona — mesmo modo
+// ao `order` (no fim, até 31/12/2026; hoje na posição canônica), e o `hidden` gravado não a menciona — mesmo modo
 // de falha que a `synopsis_pred` teve, e nas outras telas ela ficaria só vazia.
 // Bump em favorites/ranking/recommendations ao adicionar a coluna "Minha nota (Real)"
 // (user_score), que nasce OCULTA nos três. `titles` NÃO é bumpado de propósito: lá ela é
@@ -103,11 +103,15 @@ export const DEFAULT_WORK_COLUMN_NAMESPACE: WorkColumnNamespace = "titles"
 // `groupsByWorkId`. `favorites` NÃO é bumpado de propósito, pelo mesmo motivo que o
 // `user_score` não bumpou `titles`: lá ela nasce VISÍVEL, então config salvo já a mostra, e
 // bumpar só jogaria fora a ordem e as larguras que a pessoa ajustou.
+// Bump só em recommendations ao trocar a coluna "IA" (ai_status) pela "Atrib." (levels_status): lá ela
+// nasce OCULTA, e config salvo não a menciona no `hidden`. Nos outros três ela nasce VISÍVEL e entra na
+// posição canônica sozinha (ver `normalizeWorkColumnConfig`), então bumpar só jogaria fora a ordem e as
+// larguras ajustadas.
 const NAMESPACE_STORAGE_VERSION: Record<WorkColumnNamespace, string> = {
   titles: "v10",
   favorites: "v12",
   ranking: "v12",
-  recommendations: "v9",
+  recommendations: "v10",
 }
 
 function storageKeyFor(namespace: WorkColumnNamespace): string {
@@ -158,6 +162,21 @@ export const WORK_TABLE_COLUMNS: WorkColumnDef[] = [
   // Prioridade exibida, com 97,5% de cobertura. Vivia só na página da obra — ou seja,
   // exatamente onde não ajuda a ESCOLHER entre várias.
   { key: "art", label: "Arte", configLabel: "Arte (percentil)", description: "Posição da estimativa de arte no catálogo (0–100). É estimativa: a escala é comprimida e a precisão no topo é ~55%, então serve pra comparar obras entre si, não como nota. Vazia quando não há estimativa.", align: "center", group: "notas" },
+  // "Atrib." — a obra já tem a avaliação dos atributos em NÍVEIS? ✓ quando tem (a data no tooltip), vazia
+  // quando não (decisão da curadora, 31/12/2026: coluna temporária, enquanto o catálogo é avaliado). Substitui
+  // a coluna "IA" (`ai_status`, o estágio da avaliação v32), que dizia "Avaliado" para obras pendentes.
+  // Fica antes da N. Prevista: é ela que explica por que a Prevista está vazia (ou é a anterior, no Ranking).
+  {
+    key: "levels_status",
+    label: "Atrib.",
+    // Formas do cabeçalho (o mesmo medidor das outras colunas escolhe a que cabe; na largura de hoje, "Atrib.").
+    headerForms: { full: "Avaliação dos atributos", short: "Atributos", abbrev: "Atrib." },
+    configLabel: "Avaliação dos atributos",
+    description:
+      "A obra já tem a avaliação dos atributos em níveis? ✓ quando tem (passe o mouse para ver a data); vazia quando ainda não tem. Ordenar junta as pendentes.",
+    align: "center",
+    group: "basico",
+  },
   // Novo (Fase 1.5): expected_score é o L1 que substitui o trio N.IA/N.Pr/N.Final
   { key: "expected_score", label: LABELS.expected_score.short, configLabel: LABELS.expected_score.full, description: LABELS.expected_score.tooltip_full, align: "center", group: "notas" },
   // Sua nota (user_score), vinda do espelho de QUEM OLHA (`user_work_state`, via
@@ -181,7 +200,7 @@ export const WORK_TABLE_COLUMNS: WorkColumnDef[] = [
   // Chance de gostar (0–100%) — a probabilidade de você dar 8+, ao lado da Prevista (o par
   // de decisão do card). Imprime o inteiro de `displayChance`, o mesmo que filtra e ordena.
   // Visível por padrão em TODOS os namespaces, e é isso que dispensa bump de versão: config
-  // salvo não a menciona no `hidden`, então ela já apareceria (ao fim da ordem salva).
+  // salvo não a menciona no `hidden`, então ela já apareceria (hoje na posição canônica; até 31/12/2026, no fim).
   // Sem linha em `ui_labels`: as formas vêm de `CHANCE_LABELS`.
   {
     key: "chance_score",
@@ -212,7 +231,6 @@ export const WORK_TABLE_COLUMNS: WorkColumnDef[] = [
       "A força que mais distancia esta obra das outras do mesmo tier, em desvios-padrão. Fica em branco quando nada passa de 1σ. Só aparece com o Agrupar ligado.",
     group: "notas",
   },
-  { key: "ai_status", label: LABELS.ai_status.abbrev, configLabel: LABELS.ai_status.full, description: LABELS.ai_status.tooltip_full, align: "center", group: "basico" },
   { key: "updated_at", label: LABELS.updated_at.abbrev, configLabel: LABELS.updated_at.full, description: LABELS.updated_at.tooltip_full, align: "center", group: "basico" },
   { key: "last_read_at", label: LABELS.last_read_at.abbrev, configLabel: LABELS.last_read_at.full, description: LABELS.last_read_at.tooltip_full, align: "center", group: "basico" },
   // 🔴 Modo dos níveis (mig 233): as colunas de ATRIBUTO são os níveis da avaliação em vigor — a v32
@@ -256,7 +274,6 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "chapters_read",
     "personal_fit",
     "synopsis_pred",
-    "ai_status",
     "updated_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
@@ -276,7 +293,6 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "chapters_read",
     "chapters_progress",
     "synopsis_pred",
-    "ai_status",
     "updated_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
@@ -294,7 +310,6 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "chapters_read",
     "chapters_progress",
     "synopsis_pred",
-    "ai_status",
     "updated_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
@@ -312,7 +327,8 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "synopsis_q",
     "synopsis_pred",
     "year",
-    "ai_status",
+    // Recomendação é sobre obras a ler; a coluna "Atrib." (temporária) não ajuda a escolher entre elas.
+    "levels_status",
     "chapters_read",
     "chapters_progress",
     "total_votes",
@@ -350,8 +366,22 @@ export function normalizeWorkColumnConfig(
     (key) => knownKeys.has(key) && !LOCKED_KEYS.has(key)
   )
   const canonicalNonLocked = DEFAULT_COLUMN_KEYS.filter((key) => !LOCKED_KEYS.has(key))
-  const remainingNonLocked = canonicalNonLocked.filter((key) => !userNonLocked.includes(key))
-  const orderedNonLocked = [...userNonLocked, ...remainingNonLocked]
+  // Coluna que o config salvo não conhece (nova) entra na posição CANÔNICA — logo depois da vizinha
+  // canônica anterior que o config tem — e não no fim. Sem isto a "Atrib.", que existe para explicar a
+  // N. Prevista ao lado dela, nasceria na última coluna para quem já tinha ajustado a tabela.
+  const orderedNonLocked = [...userNonLocked]
+  for (const key of canonicalNonLocked) {
+    if (orderedNonLocked.includes(key)) continue
+    let insertAt = 0
+    for (let j = canonicalNonLocked.indexOf(key) - 1; j >= 0; j--) {
+      const pos = orderedNonLocked.indexOf(canonicalNonLocked[j])
+      if (pos >= 0) {
+        insertAt = pos + 1
+        break
+      }
+    }
+    orderedNonLocked.splice(insertAt, 0, key)
+  }
   const order: string[] = []
   let nonLockedIdx = 0
   for (const key of DEFAULT_COLUMN_KEYS) {
@@ -430,7 +460,9 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   // medido). O valor aqui é a rede para o dia em que ela for usada fora do modo — sem a linha,
   // ela cairia no `?? 100` invisível que é o assunto do `coluna-declara-largura.test.ts`.
   separator: 355,
-  ai_status: 80,
+  // "Atrib.": o rótulo "ATRIB." pede 38,5px + 4 do botão + 24 de respiro ⇒ 67 na tela; com o fator ~0,89
+  // do Catálogo a 1500px, 76 de largura natural é o que entrega isso (medido no mockup de 31/12/2026).
+  levels_status: 76,
   updated_at: 110,
   last_read_at: 110,
   actions: 60,
@@ -517,6 +549,9 @@ export const TIER_MODE_COLUMN_KEYS = [
   // a decisão: o eixo do tier, e o que separa quem empatou nele
   "decision",
   "separator",
+  // a obra já tem a avaliação em níveis? (temporária) — explica a N. Prevista ao lado, que nas pendentes
+  // é a ANTERIOR
+  "levels_status",
   // as notas que sustentam a escolha
   "expected_score",
   // a força "chance", ao lado da Prevista (o par de decisão do card)
@@ -603,7 +638,12 @@ export const TIER_MODE_COLUMN_WIDTHS: Record<string, number> = {
   year: 58,
   art: 50,
   decision: 62,
-  separator: 294,
+  // 226 e não 294: os 68px da "Atrib." saíram daqui (31/12/2026). O separador desce o degrau que o
+  // componente já prevê — a frase ("a mais alta") sai, ficam a barra, o valor e o σ (≥ 200 de conteúdo).
+  // Tirar do título o deixaria com 137px, e quase todo nome seria cortado.
+  separator: 226,
+  // "Atrib.": o rótulo "ATRIB." (38,5) + botão (4) + respiro (24), arredondado para cima.
+  levels_status: 68,
   expected_score: 58,
   // "62%": três glifos monoespaçados em text-sm, como a Média externa ("8,1"), medida em 50.
   chance_score: 50,

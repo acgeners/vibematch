@@ -2,7 +2,7 @@
 
 import { LevelFilterControls } from "@/components/ranking/level-filter-controls"
 import { visibleLevelAttributes } from "@/lib/attributes/levels"
-import { LEVEL_FILTER_PARAM_PREFIX, describeLevelFilter, parseLevelFilters } from "@/lib/attributes/level-filters"
+import { LEVEL_FILTER_PARAM_PREFIX, LEVELS_STATUS_PARAM, describeLevelFilter, parseLevelFilters, parseLevelsStatus } from "@/lib/attributes/level-filters"
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Filter, RotateCcw, Search, Trash2, X } from "lucide-react"
@@ -984,7 +984,7 @@ export function TitleFilters({
   void criterionRangeCount
   const levelFilters = parseLevelFilters((k) => searchParams.get(k))
   const levelFilterCount = levelFilters.length
-  const attributesTabCount = levelFilterCount
+  const attributesTabCount = levelFilterCount + (parseLevelsStatus((k) => searchParams.get(k)) ? 1 : 0)
 
   // Active filter chips
   const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = []
@@ -1013,6 +1013,16 @@ export function TitleFilters({
   pushRange("platform", LABELS.platform_avg.full, "min_platform_avg", "max_platform_avg")
   pushRange("votes", LABELS.total_votes.full, "min_votes", "max_votes")
   // Idem: o CHIP de filtro ativo cobre o legado, senão um preset antigo filtra em silêncio.
+  // "Avaliação dos atributos" (coluna "Atrib."): só as avaliadas ou só as pendentes.
+  {
+    const st = parseLevelsStatus((k) => searchParams.get(k))
+    if (st)
+      activeChips.push({
+        key: "atrib",
+        label: st === "pending" ? "Atributos: só as pendentes" : "Atributos: só as avaliadas",
+        onRemove: () => updateParams({ [LEVELS_STATUS_PARAM]: null }),
+      })
+  }
   // Níveis (mig 233): um chip por atributo filtrado.
   for (const f of levelFilters) {
     activeChips.push({

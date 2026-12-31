@@ -52,6 +52,7 @@ const CHAVES_UNICAS: Record<string, string[][]> = {
   tag_subgroup: [["id"], ["tag_group_id", "slug"]],
   tags: [["id"], ["slug"]],
   user_calculated_scores: [["user_id", "work_id"]],
+  pre_levels_expected: [["user_id", "work_id"]], // PK (migration 235)
   user_work_state: [["user_id", "work_id"]],
   user_attribute_assessment: [["id"], ["user_id", "work_id", "attribute_slug"]], // PK + UNIQUE (verificados no banco)
   work_edition_scores: [["work_id", "edition", "criterion_slug"]], // PK (migration 213)

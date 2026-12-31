@@ -1286,9 +1286,10 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                 externalIds={externalIdMap}
                 pending={{
                   verdictStale: Boolean(work.calculated_scores?.alignment_stale),
-                  // A avaliação nova pendente já é dita pelo cartão "Atributos"; como chip, acenderia na
-                  // maioria das obras enquanto o lote não termina (o alarme que sempre toca).
                   neverEvaluated: false,
+                  // Avaliação nova pendente (ou que deixou de valer): chip azul, temporário — decisão da curadora
+                  // de 31/12/2026, enquanto o catálogo é avaliado. Mesma régua do cartão "Atributos".
+                  levelsPending: !workLevels || !levelsUsable(workLevels, (work.edition_state as string | null) ?? null).ok,
                   noDigest: reviewsSnapshot.digest == null,
                 }}
               />

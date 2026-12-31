@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2 } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Clock } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { LinkedSources } from "@/components/titles/linked-sources"
 import { formatProvenanceWhen } from "@/components/ui/ai-provenance"
@@ -75,6 +75,12 @@ export interface WorkStatePanelProps {
   pending: {
     verdictStale: boolean
     neverEvaluated: boolean
+    /**
+     * Sem a avaliação nova dos atributos (em níveis). Decisão da curadora (31/12/2026): é TEMPORÁRIO —
+     * enquanto o catálogo é avaliado —, então o aviso fica no painel do topo, no tom de "falta fazer"
+     * (azul), e some sozinho quando a obra for avaliada.
+     */
+    levelsPending?: boolean
     noDigest: boolean
   }
 }
@@ -112,6 +118,7 @@ export function WorkStatePanel({
   if (pending.verdictStale) chips.push("Veredito desatualizado")
   if (pending.neverEvaluated) chips.push("Nunca avaliada")
   if (pending.noDigest) chips.push("Sem síntese das reviews")
+  const levelsPending = Boolean(pending.levelsPending)
 
   return (
     <Card className="gap-0 border-border/70 bg-card/50 px-4 py-3">
@@ -151,6 +158,15 @@ export function WorkStatePanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {levelsPending && (
+            <span
+              className={cn(STATUS_CHIP_BASE, STATUS_TONE.pending.chip)}
+              title="Esta obra ainda não tem a avaliação nova dos atributos. A Nota Prevista e a Chance aparecem quando ela for avaliada."
+            >
+              <Clock className="size-3 shrink-0" aria-hidden />
+              Atributos: avaliação pendente
+            </span>
+          )}
           {chips.length > 0 ? (
             chips.map((chip) => (
               <span key={chip} className={cn(STATUS_CHIP_BASE, STATUS_TONE.stale.chip)}>
@@ -158,7 +174,7 @@ export function WorkStatePanel({
                 {chip}
               </span>
             ))
-          ) : (
+          ) : levelsPending ? null : (
             <span className={cn(STATUS_CHIP_BASE, STATUS_TONE.ok.chip)}>
               <CheckCircle2 className="size-3 shrink-0" aria-hidden />
               Nada pendente

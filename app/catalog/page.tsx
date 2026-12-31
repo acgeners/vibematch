@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { PendingLevelsNote } from "@/components/ranking/pending-levels-note"
 import type { RankingMeta } from "@/server/queries/ranking"
-import { parseLevelFilters } from "@/lib/attributes/level-filters"
+import { parseLevelFilters, parseLevelsStatus } from "@/lib/attributes/level-filters"
 import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
 import { Plus } from "lucide-react"
 import { getRanking, type RankingFilters, type RankingSortBy, type SortLevel } from "@/server/queries/ranking"
@@ -71,6 +71,8 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
     "updated_at", "last_read_at",
+    // Coluna "Atrib." (avaliação dos atributos em níveis)
+    "levels_status",
     // Critérios IA (v32: o getRanking ignora — `scores` é vazio no modo dos níveis)
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
     // Níveis dos atributos ORDENADOS (mig 233)
@@ -119,6 +121,7 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     criterionMax: Object.keys(criterionMax).length ? criterionMax : undefined,
     // Filtros por NÍVEL dos atributos (mig 233); os de pontos da v32 o getRanking ignora.
     levelFilters: parseLevelFilters((k) => str(k)),
+    levelsStatus: parseLevelsStatus((k) => str(k)),
     publicationStatus,
     personalStatus,
     aiEvalStatus: aiStatuses,
