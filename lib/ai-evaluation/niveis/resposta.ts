@@ -9,21 +9,33 @@
 //
 // A interpretação é a do extrator dos testes (`teste-medium/extrair-niveis-medium.py`):
 //   · Opinião e Arte saem das LISTAS de ids (`elogio`, `critica`), pelas regras n_op/n_arte; quando a lista falta, vale o
-//     nível escrito pela IA (a "convenção da Arte" de dezembro). O nível escrito pela IA fica guardado ao lado.
+//     nível escrito pela IA. O nível escrito pela IA fica guardado ao lado.
 //   · Conteúdo Adulto com duas versões: `nivel` é o da versão adulta e `versao_normal` o da normal.
 // Nada é completado: atributo ausente ou fora da lista torna a resposta inválida, e a obra fica sem Níveis.
+//
+// 🔴 Convenção das listas (decisão da curadora, 31/12/2026): os campos EXTRAS de um atributo (as listas de reviews e, na
+// Protagonista Marcante, o nome) podem faltar sem recusar a resposta — vale o nível escrito pela IA. Era só da Arte (a
+// "convenção da Arte" de dezembro); passou a valer para Protagonista Marcante e Opinião sobre a protagonista porque a
+// omissão é o padrão da IA quando quase não há evidência sobre a protagonista ("Divide a condução", baixa confiança): 22
+// das 26 recusas da 1ª passada nas 378 obras pagas foram isso, e recusar deixava a obra fora do ranking sem nada a
+// corrigir. Nenhum campo é completado: o que falta fica faltando nos extras. O nome gravado da situação continua
+// `valida_convencao_arte` (o CHECK da migration 233 só aceita essa palavra); quais listas faltaram está em `problemas`.
 
 import { NIVEIS_ATRIBUTOS, niveisAtributo } from "@/lib/ai-evaluation/niveis/atributos"
 import type { NiveisAtributo } from "@/lib/ai-evaluation/niveis/atributos"
 import { NIVEIS_FERRAMENTA, NIVEIS_FERRAMENTA_NOME } from "@/lib/ai-evaluation/niveis/config"
 
-/** Problemas que a convenção da Arte aceita (lista ausente ⇒ vale o nível da IA). Os mesmos de `CONV_OK` do extrator. */
-export const NIVEIS_PROBLEMAS_DA_CONVENCAO_DA_ARTE: ReadonlySet<string> = new Set([
-  "arte: faltou elogio",
-  "arte: faltou critica",
-  "arte.elogio: não é lista",
-  "arte.critica: não é lista",
-])
+/**
+ * Problemas que a convenção das listas aceita: um campo extra faltando, ou uma lista extra que não é lista. DERIVADOS
+ * dos extras de cada atributo (os da ferramenta congelada: Protagonista Marcante, Opinião sobre a protagonista e Arte),
+ * nunca escritos à mão. Os da Arte são os mesmos de `CONV_OK` do extrator dos testes.
+ */
+export const NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS: ReadonlySet<string> = new Set(
+  NIVEIS_ATRIBUTOS.flatMap((a) => {
+    const props = NIVEIS_FERRAMENTA.input_schema.properties[a.campo]?.properties ?? {}
+    return a.extras.flatMap((e) => [`${a.campo}: faltou ${e}`, ...(props[e]?.type === "array" ? [`${a.campo}.${e}: não é lista`] : [])])
+  }),
+)
 
 type Json = Record<string, unknown>
 const ehObjeto = (x: unknown): x is Json => !!x && typeof x === "object" && !Array.isArray(x)
@@ -92,7 +104,7 @@ export type ResultadoDoPedido =
 export interface ConferenciaDaResposta {
   /** Todos os problemas, com as mensagens do executor dos testes. */
   problemas: string[]
-  /** `valida` = sem problema; `valida_convencao_arte` = só listas da Arte faltando (vale o nível da IA). */
+  /** `valida` = sem problema; `valida_convencao_arte` = só listas extras faltando (Protagonista, Opinião ou Arte; vale o nível da IA). */
   situacao: "valida" | "valida_convencao_arte" | "invalida"
   /** O `input` do tool_use (nunca alterado), ou null. */
   entrada: Json | null
@@ -119,7 +131,7 @@ export function conferirResultado(resultado: ResultadoDoPedido, opts: { duasVers
 
 export function situacaoDe(problemas: readonly string[]): ConferenciaDaResposta["situacao"] {
   if (!problemas.length) return "valida"
-  return problemas.every((p) => NIVEIS_PROBLEMAS_DA_CONVENCAO_DA_ARTE.has(p)) ? "valida_convencao_arte" : "invalida"
+  return problemas.every((p) => NIVEIS_PROBLEMAS_DA_CONVENCAO_DAS_LISTAS.has(p)) ? "valida_convencao_arte" : "invalida"
 }
 
 // ── Interpretação ──────────────────────────────────────────────────────────────────────────────────────────
