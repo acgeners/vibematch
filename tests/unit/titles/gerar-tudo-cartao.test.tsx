@@ -100,3 +100,21 @@ describe("Gerar tudo — cartão", () => {
     expect(screen.queryByText("mínimo 4")).toBeNull()
   })
 })
+
+describe("Gerar tudo — cartão no modo dos níveis", () => {
+  it("🔴 não promete notas: diz que os atributos ficam de fora e qual botão os avalia", () => {
+    render(<GenerateAllCard view={describeGenerateAll(state({ scores: false }, { levelsMode: true, scoredBefore: true }))} />)
+    expect(screen.queryByText(/As notas entram sem revisão/)).toBeNull()
+    expect(screen.getByText(/Os atributos ficam de fora/)).toBeTruthy()
+    // na lista das etapas e na do que falta
+    expect(screen.getAllByText("Atributos (níveis)")).toHaveLength(2)
+    expect(screen.getByText(/“Avaliar com IA” no cartão Atributos/)).toBeTruthy()
+  })
+  it("obra completa: “Reavaliar com IA” refaz os atributos em níveis, sem “desfazer”", () => {
+    render(<GenerateAllCard view={describeGenerateAll(state({}, { levelsMode: true, scoredBefore: true }))} />)
+    expect(screen.getByText(/refaz os atributos em níveis/)).toBeTruthy()
+    expect(screen.queryByText(/dá para desfazer/)).toBeNull()
+    expect(screen.getByText(/^fora do Gerar tudo$/)).toBeTruthy()
+  })
+})
+

@@ -96,3 +96,33 @@ describe("Gerar tudo — o que a obra já tem", () => {
     expect(v.advice).toEqual({ kind: "generate", fewReviews: null })
   })
 })
+
+/**
+ * Modo dos níveis (v32 aposentada): a cascata PULA os atributos. A peça passa a ser a avaliação em níveis em vigor,
+ * e o que resolve a falta dela é o botão próprio, pago e confirmado ("Avaliar com IA"), nunca o Gerar tudo.
+ */
+describe("Gerar tudo — modo dos níveis", () => {
+  it("🔴 obra sem os níveis aponta “Avaliar com IA” no cartão Atributos, pelo MESMO rótulo do botão", () => {
+    const v = describeGenerateAll(state({ scores: false }, { levelsMode: true, scoredBefore: true }))
+    expect(v.mode).toBe("redo")
+    expect(v.advice.kind).toBe("missing")
+    if (v.advice.kind !== "missing") return
+    const a = v.advice.missing.find((m) => m.key === "scores")
+    expect(a?.action).toBe(WORK_ACTION_LABELS.evaluate)
+    expect(a?.label).toBe("Atributos (níveis)")
+  })
+  it("obra que já teve notas antigas não vira o caso da cascata só por não ter os níveis", () => {
+    expect(describeGenerateAll(state({ scores: false }, { levelsMode: true, scoredBefore: true })).mode).toBe("redo")
+  })
+  it("obra que nunca teve atributos continua o caso do Gerar tudo", () => {
+    const v = describeGenerateAll(state({ scores: false, interest: false }, { levelsMode: true, scoredBefore: false }))
+    expect(v.mode).toBe("generate")
+    expect(v.advice.kind).toBe("generate")
+  })
+  it("fora do modo dos níveis, nada muda (a peça das notas não vira botão)", () => {
+    const v = describeGenerateAll(state({ scores: false }))
+    expect(v.levelsMode).toBe(false)
+    expect(v.mode).toBe("generate")
+  })
+})
+

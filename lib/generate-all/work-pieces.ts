@@ -37,6 +37,13 @@ export interface GenerateAllWorkState {
   usefulReviews: number | null
   /** `estimateCascadeUsd()` — o mesmo número da confirmação da cascata. */
   estimatedUsd: number
+  /**
+   * Modo dos níveis (v32 aposentada): a cascata PULA os atributos, que têm o próprio botão pago
+   * ("Avaliar com IA", no cartão Atributos). Aqui `pieces.scores` = a obra tem os níveis em vigor.
+   */
+  levelsMode?: boolean
+  /** Só no modo dos níveis: a obra já teve atributos (notas antigas OU níveis). Decide "Gerar" × "Refazer". */
+  scoredBefore?: boolean
 }
 
 /** As 8 etapas, na ordem em que a cascata as roda. */
@@ -70,6 +77,8 @@ export type GenerateAllAdvice =
   | { kind: "complete" }
 
 export interface GenerateAllView {
+  /** Modo dos níveis: os atributos ficam fora da cascata (ver `GenerateAllWorkState.levelsMode`). */
+  levelsMode: boolean
   /** `generate` = botão cheio; `redo` = discreto, rótulo "Refazer tudo". */
   mode: "generate" | "redo"
   label: string
@@ -84,7 +93,11 @@ export interface GenerateAllView {
   estimatedUsd: number
 }
 
-function actionFor(key: GenerateAllPieceKey, pieces: GenerateAllPieces): { action: string; where: string } | null {
+function actionFor(
+  key: GenerateAllPieceKey,
+  pieces: GenerateAllPieces,
+  levelsMode: boolean,
+): { action: string; where: string } | null {
   switch (key) {
     case "synopsis":
       return { action: WORK_ACTION_LABELS.regenerateSynopsis, where: "no card Sinopses" }
@@ -100,13 +113,19 @@ function actionFor(key: GenerateAllPieceKey, pieces: GenerateAllPieces): { actio
     case "embedding":
       return { action: WORK_ACTION_LABELS.updateEmbeddings, where: "nas Configurações da curadoria" }
     case "scores":
-      return null
+      // Modo dos níveis: os atributos não saem da cascata, só do botão próprio (com o custo antes).
+      return levelsMode ? { action: WORK_ACTION_LABELS.evaluate, where: "no cartão Atributos, aba Análise da IA" } : null
   }
 }
 
 export function describeGenerateAll(state: GenerateAllWorkState): GenerateAllView {
   const { pieces } = state
-  const rows = GENERATE_ALL_STEPS.map((s) => ({ key: s.key, label: s.label, has: pieces[s.key] }))
+  const levelsMode = state.levelsMode === true
+  const rows = GENERATE_ALL_STEPS.map((s) => ({
+    key: s.key,
+    label: levelsMode && s.key === "scores" ? "Atributos (níveis)" : s.label,
+    has: pieces[s.key],
+  }))
   const ready = rows.filter((r) => r.has).length
   const useful = state.usefulReviews
   const fewReviews = useful != null && !hasEnoughReviewsForEval(useful)
@@ -115,9 +134,9 @@ export function describeGenerateAll(state: GenerateAllWorkState): GenerateAllVie
   // linha só, senão o cartão mandaria clicar duas vezes no mesmo lugar.
   const missing: MissingPiece[] = []
   for (const r of rows) {
-    if (r.has || r.key === "scores") continue
+    if (r.has || (r.key === "scores" && !levelsMode)) continue
     if (r.key === "digest" && !pieces.summary) continue
-    const a = actionFor(r.key, pieces)
+    const a = actionFor(r.key, pieces, levelsMode)
     if (!a) continue
     const label = r.key === "summary" && !pieces.digest ? "Resumo e síntese das reviews" : r.label
     // A síntese tem piso próprio (`MIN_USEFUL_REVIEWS_FOR_DIGEST`): abaixo dele o botão do card
@@ -129,8 +148,11 @@ export function describeGenerateAll(state: GenerateAllWorkState): GenerateAllVie
     missing.push({ key: r.key, label, ...a, blocked })
   }
 
+  // Fora do modo dos níveis, "sem nota" é o caso da cascata. No modo dos níveis a cascata não avalia os
+  // atributos, então o caso dela é a obra que NUNCA teve atributos (nem as notas antigas, nem os níveis).
+  const cascadeCase = levelsMode ? !(state.scoredBefore ?? pieces.scores) : !pieces.scores
   let advice: GenerateAllAdvice
-  if (!pieces.scores) {
+  if (cascadeCase) {
     advice = {
       kind: "generate",
       fewReviews: fewReviews && useful != null ? { useful, min: MIN_USEFUL_REVIEWS_FOR_EVAL } : null,
@@ -141,8 +163,9 @@ export function describeGenerateAll(state: GenerateAllWorkState): GenerateAllVie
     advice = { kind: "complete" }
   }
 
-  const mode = pieces.scores ? "redo" : "generate"
+  const mode = cascadeCase ? "generate" : "redo"
   return {
+    levelsMode,
     mode,
     label: mode === "redo" ? "Refazer tudo" : "Gerar tudo",
     ready,

@@ -29,6 +29,7 @@ import { fetchTagEditionFlags, getEditionScoresForWork, getMixedEditionSettings,
 import type { TagEditionFlags } from "@/server/queries/edition-scores"
 import { AiEvaluationButton } from "@/components/titles/ai-evaluation-button"
 import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
+import { levelsUsable } from "@/lib/attributes/levels"
 import { isLevelsAppEvaluationEnabled } from "@/server/attributes/evaluate-levels"
 import { PRE_LEVELS_NOTE, isPreLevelsRanking } from "@/lib/attributes/pre-levels"
 import { ComixResolutionWatcher } from "@/components/titles/comix-resolution-watcher"
@@ -804,13 +805,16 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
           summary: reviewsSnapshot.summary != null,
           digest: reviewsSnapshot.digest != null,
           tags: tagsInferenceRan,
-          scores: hasCriteriaScores,
+          // Modo dos níveis: a peça dos atributos é a avaliação em níveis EM VIGOR (a cascata não a produz).
+          scores: isV32EvaluationBlocked() ? workLevels != null && levelsUsable(workLevels, (work.edition_state as string | null) ?? null).ok : hasCriteriaScores,
           interest: synopsisPrediction != null,
           verdict: alignPresent,
           embedding: embeddingProvenance != null,
         },
         usefulReviews: (await getWorkTagReviewCounts([work.id as string])).get(work.id as string)?.reviewCount ?? null,
         estimatedUsd: estimateCascadeUsd(),
+        levelsMode: isV32EvaluationBlocked(),
+        scoredBefore: hasCriteriaScores || workLevels != null,
       }
     : null
 
@@ -1397,6 +1401,7 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
           sem uso, para o plano de volta. A correção por nível (curadoria) ainda não existe. */}
       <AttributeLevelsCard
         workId={work.id as string}
+        workTitle={work.title as string}
         // Só a curadoria, e só com a avaliação pelo app LIGADA (desligada por padrão).
         canEvaluate={isAdmin && isLevelsAppEvaluationEnabled()}
         newReviewsSinceEvidence={levelsGrowth?.newUseful ?? null}

@@ -4,6 +4,7 @@ import { AiProvenanceSeal } from "@/components/ui/ai-provenance"
 import { AttributeLevelsGrid } from "@/components/titles/attribute-levels-grid"
 import { EvaluateLevelsButton } from "@/components/titles/evaluate-levels-button"
 import { GlossaryLink } from "@/components/guide/glossary-link"
+import { WORK_ACTION_LABELS } from "@/lib/ui/work-action-labels"
 import type { AttributeLevelItem } from "@/components/titles/attribute-levels-grid"
 import { formatProvenanceWhen } from "@/lib/date-utils"
 import {
@@ -38,6 +39,7 @@ const dataCurta = (iso: string) =>
 
 export function AttributeLevelsCard({
   workId,
+  workTitle,
   levels,
   editionState,
   activeEdition,
@@ -46,6 +48,7 @@ export function AttributeLevelsCard({
   newReviewsSinceEvidence = null,
 }: {
   workId: string
+  workTitle: string
   levels: WorkLevels | null
   editionState: string | null
   activeEdition: "normal" | "r18" | null
@@ -75,7 +78,13 @@ export function AttributeLevelsCard({
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">{motivoPendente}</p>
           {canEvaluate && (
-            <EvaluateLevelsButton workId={workId} label={levels ? "Reavaliar com as duas versões" : "Avaliar atributos (níveis)"} />
+            // Com avaliação (a estrutura de versões mudou desde ela) é REavaliação; sem nenhuma, a 1ª.
+            <EvaluateLevelsButton
+              workId={workId}
+              workTitle={workTitle}
+              evaluated={levels != null}
+              label={levels ? WORK_ACTION_LABELS.reevaluate : WORK_ACTION_LABELS.evaluate}
+            />
           )}
         </CardContent>
       </Card>
@@ -195,7 +204,7 @@ export function AttributeLevelsCard({
       <CardContent>
         {canEvaluate && (
           <div className="mb-3">
-            <EvaluateLevelsButton workId={workId} label="Reavaliar atributos (níveis)" />
+            <EvaluateLevelsButton workId={workId} workTitle={workTitle} evaluated label={WORK_ACTION_LABELS.reevaluate} />
           </div>
         )}
         {w.summary && !hideOnNormal(w.summary) && (

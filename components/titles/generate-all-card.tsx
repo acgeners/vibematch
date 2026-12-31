@@ -31,7 +31,14 @@ export function GenerateAllCard({ view }: { view: GenerateAllView }) {
       </div>
 
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Busca as reviews e roda as {view.total} etapas de IA desta obra, em ordem. As notas entram sem revisão.
+        {view.levelsMode ? (
+          <>
+            Busca as reviews e roda as etapas de IA desta obra, em ordem. Os atributos ficam de fora: eles têm o
+            próprio botão, “{WORK_ACTION_LABELS.evaluate}”, que mostra o custo antes.
+          </>
+        ) : (
+          <>Busca as reviews e roda as {view.total} etapas de IA desta obra, em ordem. As notas entram sem revisão.</>
+        )}
       </p>
 
       <div>
@@ -50,7 +57,7 @@ export function GenerateAllCard({ view }: { view: GenerateAllView }) {
                 <CircleDashed aria-label="falta" className={cn("size-3.5", STATUS_TONE.pending.text)} />
               )}
               <span className={r.has ? "text-muted-foreground" : "text-foreground"}>{r.label}</span>
-              <RowNote rowKey={r.key} has={r.has} />
+              <RowNote rowKey={r.key} has={r.has} levelsMode={view.levelsMode} />
             </li>
           ))}
         </ul>
@@ -80,9 +87,9 @@ export function GenerateAllCard({ view }: { view: GenerateAllView }) {
   )
 }
 
-function RowNote({ rowKey, has }: { rowKey: string; has: boolean }) {
+function RowNote({ rowKey, has, levelsMode }: { rowKey: string; has: boolean; levelsMode: boolean }) {
   if (rowKey === "scores" && has) {
-    return <span className="text-[11px] text-muted-foreground">seriam refeitas</span>
+    return <span className="text-[11px] text-muted-foreground">{levelsMode ? "fora do Gerar tudo" : "seriam refeitas"}</span>
   }
   if (!has) return <span className={cn(STATUS_CHIP_BASE, STATUS_TONE.pending.chip)}>falta</span>
   return null
@@ -94,7 +101,9 @@ function Advice({ view }: { view: GenerateAllView }) {
     case "generate":
       return (
         <p>
-          É o caso do Gerar tudo: a obra ainda não tem notas.
+          {view.levelsMode
+            ? `É o caso do Gerar tudo: a obra ainda não tem os dados de IA. Os atributos vêm à parte, por “${WORK_ACTION_LABELS.evaluate}”.`
+            : "É o caso do Gerar tudo: a obra ainda não tem notas."}
           {advice.fewReviews && (
             <>
               {" "}
@@ -114,8 +123,17 @@ function Advice({ view }: { view: GenerateAllView }) {
     case "complete":
       return (
         <p>
-          Esta obra já tem tudo. Se as reviews mudaram, “{WORK_ACTION_LABELS.reevaluate}” na aba Análise da IA refaz só
-          as notas (e dá para desfazer).
+          {view.levelsMode ? (
+            <>
+              Esta obra já tem tudo. Se as reviews mudaram, “{WORK_ACTION_LABELS.reevaluate}” no cartão Atributos (aba
+              Análise da IA) refaz os atributos em níveis; o custo aparece antes.
+            </>
+          ) : (
+            <>
+              Esta obra já tem tudo. Se as reviews mudaram, “{WORK_ACTION_LABELS.reevaluate}” na aba Análise da IA refaz só
+              as notas (e dá para desfazer).
+            </>
+          )}
         </p>
       )
   }

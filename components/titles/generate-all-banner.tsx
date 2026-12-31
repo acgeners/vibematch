@@ -178,10 +178,15 @@ export function GenerateAllBanner({
           dialog?.kind === "cost"
             ? `Vai gerar tudo em ordem (${formatUsdApprox(dialog.estimatedUsd)}).` +
               (dialog.noReviewsReason
-                ? ` ⚠️ Sem reviews: ${NO_REVIEWS_HINT[dialog.noReviewsReason] ?? "a obra não tem reviews"}. Os atributos ficam mais fracos.`
+                ? ` ⚠️ Sem reviews: ${NO_REVIEWS_HINT[dialog.noReviewsReason] ?? "a obra não tem reviews"}.` +
+                  (workState?.levelsMode ? " As etapas ficam mais fracas." : " Os atributos ficam mais fracos.")
                 : "") +
               (dialog.fewReviews
-                ? ` ⚠️ ${describeFewReviews(dialog.fewReviews.useful, dialog.fewReviews.total)} Aqui as notas são aceitas sem revisão, e Interesse, Veredito e embedding saem em cima delas.`
+                ? ` ⚠️ ${describeFewReviews(dialog.fewReviews.useful, dialog.fewReviews.total)}` +
+                  // Modo dos níveis: a cascata não avalia os atributos (eles têm o próprio botão).
+                  (workState?.levelsMode
+                    ? " Interesse, Veredito e embedding saem em cima dessas reviews."
+                    : " Aqui as notas são aceitas sem revisão, e Interesse, Veredito e embedding saem em cima delas.")
                 : "")
             : undefined
         }
