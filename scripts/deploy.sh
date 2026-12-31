@@ -71,6 +71,14 @@ trap cleanup EXIT
 
 git worktree add --quiet --detach "$WT" origin/main
 echo "▶ worktree limpo em $WT"
+
+# ── guarda 4: o banco da nuvem está preparado para o código que vai subir ──────
+#
+# 🔴 Merge e deploy são passos separados. O código dos atributos em níveis lê tabelas que só existem depois da
+# migration 233, e subiria mostrando todas as obras como "avaliação pendente" se o deploy viesse antes da importação.
+# A checagem sai do "$WT" (o código publicado declara o que precisa) e só lê a nuvem.
+[ -f "$REPO_ROOT/.env.supabase-cloud" ] || fail "sem $REPO_ROOT/.env.supabase-cloud — a pré-checagem do banco precisa das credenciais da nuvem."
+node --env-file="$REPO_ROOT/.env.supabase-cloud" "$WT/scripts/niveis-integracao/banco-pronto-para-o-app.mjs"
 # O commit vai como argumento de build: a imagem não leva o .git, e sem isto as chamadas pagas feitas
 # em produção não diriam de qual código vieram (lib/ai/code-provenance.ts → readFlyBuild).
 TARGET_SHA="$(git -C "$WT" rev-parse HEAD)"

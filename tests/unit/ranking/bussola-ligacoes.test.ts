@@ -5,7 +5,7 @@ vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn }))
 
 const state = {
   works: [] as Array<{ id: string; title: string; is_adult: boolean | null; edition_state: string | null }>,
-  scores: [] as Array<{ work_id: string; criterion_slug: string; score: number | null }>,
+  levels: new Map<string, WorkLevels>(),
   similar: [] as Array<{ id: string; title: string; similarity: number }>,
   hideAdult: false,
   viewer: null as string | null,
@@ -14,9 +14,11 @@ const state = {
 }
 
 vi.mock("@/lib/supabase/paginate", () => ({
-  fetchAllRows: vi.fn(async (_build: unknown, opts: { label: string }) =>
-    opts.label.includes("obras") ? state.works : state.scores,
-  ),
+  fetchAllRows: vi.fn(async () => state.works),
+}))
+// Modo dos níveis (mig 233): o "mesmo perfil" sai dos níveis da avaliação em vigor (SINTÉTICOS aqui).
+vi.mock("@/server/queries/attribute-levels", () => ({
+  loadCurrentLevels: async () => state.levels,
 }))
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -41,15 +43,26 @@ vi.mock("@/server/queries/lists", () => ({
 
 import { getBussolaLinksFor } from "@/server/queries/bussola-links"
 import { linkRows, profileNeighbors, PROFILE_DISTANCE_CUT } from "@/lib/ranking/bussola-links"
-import { SCORING_CRITERION_SLUGS } from "@/lib/calculations/scoring-features"
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
+import type { LevelValue, WorkLevels } from "@/lib/attributes/levels"
 
 /**
  * As ligações do painel da Bússola: o que vem do catálogo (parecidas, mesmo perfil) e o que é de
  * quem olha (grupos de favoritos).
  */
 
-const scoresOf = (workId: string, base: number) =>
-  SCORING_CRITERION_SLUGS.map((s, i) => ({ work_id: workId, criterion_slug: s, score: base + (i % 2) * 0.5 }))
+/** Níveis sintéticos: todo atributo no índice 1, menos os deslocados em `shift`. */
+const levelsOf = (workId: string, shift: Record<string, number> = {}): WorkLevels => {
+  const attrs: Record<string, LevelValue> = {}
+  for (const a of LEVEL_ATTRIBUTES) {
+    const index = Math.min(a.niveis.length - 1, 1 + (shift[a.campo] ?? 0))
+    attrs[a.campo] = { attribute: a.campo, level: a.niveis[index], index, ordered: a.tipo === "ordenado", lowConfidence: false, justification: "", origin: "ia" }
+  }
+  return {
+    workId, evaluationId: `e-${workId}`, evaluatedAt: "2026-12-30", evidenceAsOf: "2026-12-29", evidenceSource: "teste",
+    evidenceFlags: [], promptVersion: "niveis-b1", configId: "teste", twoVersions: false, summary: null, attrs, adultNormal: null,
+  }
+}
 
 beforeEach(() => {
   state.works = [
@@ -59,14 +72,13 @@ beforeEach(() => {
     { id: "longe", title: "Longe", is_adult: false, edition_state: null },
     { id: "mista", title: "Mista", is_adult: false, edition_state: "mixed" },
   ]
-  state.scores = [
-    ...scoresOf("alvo", 6),
-    ...scoresOf("perto", 6.2),
-    ...scoresOf("adulta", 6.1),
-    ...scoresOf("longe", 9),
-    // obra sem as 9 notas: fica fora do perfil, sem quebrar nada
-    { work_id: "mista", criterion_slug: "romance", score: 6 },
-  ]
+  state.levels = new Map([
+    ["alvo", levelsOf("alvo")],
+    ["perto", levelsOf("perto", { romance: 1 })], // um degrau em Romance (5 níveis): 2,5
+    ["adulta", levelsOf("adulta", { romance: 1, humor: 1 })], // dois degraus: ≈3,5
+    ["longe", levelsOf("longe", { romance: 3, humor: 3, drama: 3, angustia: 3 })],
+    // "mista" sem avaliação (pendente): fica fora do perfil, sem quebrar nada
+  ])
   state.similar = [
     { id: "perto", title: "Perto", similarity: 0.36 },
     { id: "adulta", title: "Adulta", similarity: 0.3 },
@@ -78,14 +90,20 @@ beforeEach(() => {
 })
 
 describe("getBussolaLinksFor", () => {
-  it("mesmo perfil = distância nas 9 notas até o corte, da mais próxima à mais distante", async () => {
+  it("mesmo perfil = distância nos níveis ordenados até o corte, da mais próxima à mais distante", async () => {
     const r = await getBussolaLinksFor("alvo")
-    expect(r.profile?.map((p) => p.id)).toEqual(["adulta", "perto"])
+    expect(r.profile?.map((p) => p.id)).toEqual(["perto", "adulta"])
     expect(r.profile?.every((p) => p.distance <= PROFILE_DISTANCE_CUT)).toBe(true)
     expect(r.profileTotal).toBe(2)
   })
 
-  it("obra sem as 9 notas não tem perfil: null, não lista vazia", async () => {
+  it("obra com avaliação pendente não tem perfil: null, não lista vazia", async () => {
+    const r = await getBussolaLinksFor("mista")
+    expect(r.profile).toBeNull()
+  })
+
+  it("obra avaliada com UMA versão e hoje mixed (estrutura mudada) também fica sem perfil", async () => {
+    state.levels.set("mista", levelsOf("mista"))
     const r = await getBussolaLinksFor("mista")
     expect(r.profile).toBeNull()
   })

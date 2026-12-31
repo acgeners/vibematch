@@ -12,6 +12,10 @@ ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
 ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+# Lacre dos atributos protegidos dos níveis (embutido no build): quem decide é o fly.toml ([build.args] e [env],
+# os dois iguais — servidor e navegador precisam concordar). Fim do lacre na publicação: D6, 30/12/2026.
+ARG NEXT_PUBLIC_NIVEIS_LACRE
+ENV NEXT_PUBLIC_NIVEIS_LACRE=$NEXT_PUBLIC_NIVEIS_LACRE
 RUN npm run build
 
 FROM node:22-bookworm-slim AS runner

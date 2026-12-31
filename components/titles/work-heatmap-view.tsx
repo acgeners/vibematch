@@ -1,5 +1,7 @@
 "use client"
 
+import { LevelCell } from "@/components/ranking/level-cell"
+import { levelDegree } from "@/lib/attributes/level-filters"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { ChevronDown, ChevronUp, ImageOff } from "lucide-react"
 import { CRITERIA_INFO } from "@/lib/constants/criteria"
@@ -261,10 +263,16 @@ function getValueForKey(work: WorkWithRelations, key: string): number | null {
   if (key.startsWith("crit_")) {
     return scoreFor(work, key.slice("crit_".length))
   }
+  // Nível (mig 233): só para ORDENAR (degraus 0–10); a célula desenha o nível, nunca o número.
+  if (key.startsWith("lv_")) {
+    const campo = key.slice(3)
+    return levelDegree(work.attribute_levels?.[campo], campo)
+  }
   return null
 }
 
 function getHeaderLabel(col: WorkColumnDef): string {
+  if (col.key.startsWith("lv_")) return col.label
   if (col.key.startsWith("crit_")) {
     const slug = col.key.slice("crit_".length)
     return CRITERIA_INFO[slug]?.emoji ?? slug
@@ -273,6 +281,7 @@ function getHeaderLabel(col: WorkColumnDef): string {
 }
 
 function getTooltipLabel(col: WorkColumnDef): string {
+  if (col.key.startsWith("lv_")) return col.configLabel ?? col.label
   if (col.key.startsWith("crit_")) {
     const slug = col.key.slice("crit_".length)
     return CRITERIA_INFO[slug]?.name ?? slug
@@ -282,6 +291,7 @@ function getTooltipLabel(col: WorkColumnDef): string {
 
 /** Nome curto e legível da coluna pro aviso de ordenação do heatmap. */
 function getSortLabel(col: WorkColumnDef): string {
+  if (col.key.startsWith("lv_")) return col.configLabel ?? col.label
   if (col.key.startsWith("crit_")) {
     const slug = col.key.slice("crit_".length)
     return CRITERIA_INFO[slug]?.name ?? slug
@@ -316,10 +326,10 @@ export function WorkHeatmapView({
     const config = forceCriterionColumns
       ? {
           ...columnConfig,
-          hidden: columnConfig.hidden.filter((key) => !key.startsWith("crit_")),
+          hidden: columnConfig.hidden.filter((key) => !key.startsWith("crit_") && !key.startsWith("lv_")),
         }
       : columnConfig
-    return getConfiguredWorkColumns(config).filter((c) => isScoreColumn(c.key))
+    return getConfiguredWorkColumns(config).filter((c) => isScoreColumn(c.key) || c.key.startsWith("lv_"))
   }, [columnConfig, forceCriterionColumns])
 
   const { widths, setWidth } = useHeatmapColumnWidths(namespace)
@@ -481,6 +491,7 @@ export function WorkHeatmapView({
                         asc={sortDir === "asc"}
                         onClick={() => handleSort(col.key)}
                         titleAttr={getTooltipLabel(col)}
+                        textLabel={col.key.startsWith("lv_")}
                       />
                     )}
                     <ResizeHandle
@@ -633,6 +644,9 @@ function ScoreCell({
     )
   }
 
+  // Nível ANTES do "sem valor": categoria não tem degrau e ainda assim tem nível para mostrar.
+  if (col.key.startsWith("lv_")) return <LevelCell levels={work.attribute_levels ?? null} attribute={col.key.slice(3)} />
+
   const score = getValueForKey(work, col.key)
 
   if (score == null) return <EmptyCell />
@@ -722,9 +736,11 @@ interface SortableHeaderProps {
   asc: boolean
   onClick: () => void
   titleAttr?: string
+  /** Rótulo em TEXTO (colunas de nível): tamanho de cabeçalho, não o de emoji, senão a abreviação é cortada. */
+  textLabel?: boolean
 }
 
-function SortableHeader({ label, active, asc, onClick, titleAttr }: SortableHeaderProps) {
+function SortableHeader({ label, active, asc, onClick, titleAttr, textLabel = false }: SortableHeaderProps) {
   return (
     <button
       type="button"
@@ -735,7 +751,7 @@ function SortableHeader({ label, active, asc, onClick, titleAttr }: SortableHead
       )}
       title={titleAttr}
     >
-      <span className="text-base">{label}</span>
+      <span className={textLabel ? "whitespace-nowrap text-[11px] font-semibold" : "text-base"}>{label}</span>
       {active ? (
         asc ? (
           <ChevronUp className="h-3 w-3" />

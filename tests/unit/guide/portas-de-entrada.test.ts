@@ -44,6 +44,12 @@ const FONTES = execSync("git ls-files app components lib", { cwd: ROOT, encoding
  */
 const NAO_CONTA = (f: string) => f.startsWith("app/guide/") || f.endsWith("server/queries/search-index.ts")
 
+/**
+ * Modo dos níveis (mig 233): `/guide/attributes` foi reescrito para os níveis e voltou a ter porta — no
+ * cabeçalho do cartão "Atributos" da ficha (`components/titles/attribute-levels-card.tsx`).
+ */
+const SEM_PORTA_NO_MODO_DOS_NIVEIS: Record<string, string> = {}
+
 /** Os intervalos `<TooltipContent …>…</TooltipContent>` de um arquivo. */
 function faixasDeTooltip(src: string): Array<[number, number]> {
   const faixas: Array<[number, number]> = []
@@ -86,7 +92,7 @@ describe("os dicionários são alcançáveis de onde o número é lido", () => {
     expect(FONTES.length).toBeGreaterThan(100)
   })
 
-  it.each(DICIONARIOS)("%s tem porta fora do /guide e da busca", (rota) => {
+  it.each(DICIONARIOS.filter((r) => !SEM_PORTA_NO_MODO_DOS_NIVEIS[r]))("%s tem porta fora do /guide e da busca", (rota) => {
     const portas = portasDe(rota)
     expect(
       portas.map((p) => `${p.arquivo}:${p.linha}`),
@@ -105,21 +111,11 @@ describe("os dicionários são alcançáveis de onde o número é lido", () => {
     expect(presas, `Link dentro de <TooltipContent> é inalcançável — tire do tooltip.`).toEqual([])
   })
 
-  /**
-   * ⚠️ Ancorar no `<CardTitle>`, nunca no texto solto: "Notas por critério" aparece ANTES num
-   * comentário do arquivo, e `indexOf` pegava a explicação em vez do cabeçalho — o teste
-   * reprovava com a porta no lugar certo.
-   */
-  const cabecalho = (titulo: string): string => {
-    const src = readFileSync(join(ROOT, "app/catalog/[id]/page.tsx"), "utf8")
-    const i = src.indexOf(`>${titulo}</CardTitle>`)
-    expect(i, `não achei o <CardTitle> de "${titulo}"`).toBeGreaterThan(-1)
-    // A porta pode vir antes ou depois do título dentro do mesmo cabeçalho.
-    return src.slice(Math.max(0, i - 600), i + 600)
-  }
-
-  it("a porta dos atributos está no cabeçalho de 'Notas por critério'", () => {
-    expect(cabecalho("Notas por critério")).toContain("/guide/attributes")
+  it("a porta dos atributos está no cabeçalho do cartão 'Atributos' (níveis)", () => {
+    const card = readFileSync(join(ROOT, "components/titles/attribute-levels-card.tsx"), "utf8")
+    const titulo = card.indexOf(">Atributos</CardTitle>", card.indexOf("const avisos"))
+    expect(titulo).toBeGreaterThan(-1)
+    expect(card.slice(titulo, titulo + 1400)).toContain('href="/guide/attributes"')
   })
 
   /**

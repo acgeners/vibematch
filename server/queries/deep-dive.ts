@@ -3,18 +3,16 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { coverCandidates, pickPrimaryCover, pickPrimarySynopsis, splitSynopsesFromText } from "@/lib/work-derived"
 import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
 import { loadCurrentTasteProfile } from "@/lib/ai-recommendation/taste-profile"
-import { getCurrentUserId, getSessionUserId } from "@/server/queries/current-user"
+import { getSessionUserId } from "@/server/queries/current-user"
 import { getPersonalStateReader } from "@/server/queries/user-work-state"
 import { getScoresReader } from "@/server/queries/user-scores"
 import { loadOwnAssessments, ownAssessmentOf } from "@/server/queries/own-assessment"
-import { getBiasMap } from "@/lib/calculations/attribute-bias"
 import { fetchReviewDigestsBatch } from "@/server/queries/recommendations"
-import {
-  applyBiasToCategoryScores,
-  type AttributeBiasMap,
-  type CategoryScoreWithSource,
-} from "@/lib/ai-recommendation/calibrated-scores"
-import type { CriterionSlug } from "@/types/domain"
+import { loadCurrentLevels } from "@/server/queries/attribute-levels"
+import { getMixedEditionSettings } from "@/server/queries/edition-scores"
+import { levelsUsable } from "@/lib/attributes/levels"
+import { listLevelsFrom } from "@/lib/attributes/level-filters"
+import { defaultMixedEdition } from "@/lib/editions/mixed-edition"
 import type {
   CandidateReview,
   DeepDiveAlternativeCandidate,
@@ -37,12 +35,6 @@ const ALTERNATIVES_CAP = 10
 
 interface RawTagRow {
   tags?: { name?: string | null; tag_group_id?: string | null } | null
-}
-
-interface RawCategoryScoreRow {
-  criterion_slug: string
-  score: number | null
-  source?: string | null
 }
 
 interface RawSynopsisRow {
@@ -72,26 +64,21 @@ function buildTags(rows: RawTagRow[] | null | undefined): Array<{ name: string; 
     }))
 }
 
-// Aplica o offset de atributos (Fase 1.5) on-read antes de enviar pro prompt
-// do Deep Dive — o LLM enxerga os atributos na percepção calibrada do usuário.
-function buildCategoryScores(
-  rows: RawCategoryScoreRow[] | null | undefined,
-  biasMap: AttributeBiasMap,
-): Partial<Record<CriterionSlug, number>> {
-  const withSource: Partial<Record<CriterionSlug, CategoryScoreWithSource>> = {}
-  for (const row of rows ?? []) {
-    if (row.score == null) continue
-    withSource[row.criterion_slug as CriterionSlug] = {
-      value: Number(row.score),
-      source: (row.source ?? "imported") as CategoryScoreWithSource["source"],
-    }
-  }
-  const calibrated = applyBiasToCategoryScores(withSource, biasMap)
-  const out: Partial<Record<CriterionSlug, number>> = {}
-  for (const [slug, v] of Object.entries(calibrated)) {
-    if (v != null) out[slug as CriterionSlug] = v
-  }
-  return out
+/**
+ * Modo dos níveis (mig 233): os atributos da obra alvo vão ao prompt como NÍVEIS da avaliação em vigor
+ * (sem os sob lacre). Sem avaliação, ou com a estrutura de versões mudada desde ela, vão como "avaliação
+ * pendente" — nunca a v32. Obra mixed: o Conteúdo Adulto da versão padrão de quem olha.
+ */
+async function fetchPromptLevels(
+  supabase: ReturnType<typeof createAdminClient>,
+  workId: string,
+  editionState: string | null,
+) {
+  const wl = (await loadCurrentLevels(supabase, { workIds: [workId] })).get(workId)
+  if (!wl || !levelsUsable(wl, editionState).ok) return null
+  if (!wl.twoVersions) return listLevelsFrom(wl, null)
+  const settings = await getMixedEditionSettings()
+  return listLevelsFrom(wl, defaultMixedEdition({ hideAdult: settings.hideAdult, signedIn: settings.signedIn }))
 }
 
 function pickWorkSynopsis(
@@ -148,9 +135,9 @@ async function fetchWorkBundle(workId: string): Promise<{
     .select(`
       id,
       title,
+      edition_state,
       canonical_synopsis,
       review_summary,
-      category_scores(criterion_slug, score, source),
       calculated_scores(expected_score, expected_is_stub, personal_fit),
       work_tags(tags(name, tag_group_id)),
       work_synopses(text, is_primary, position),
@@ -171,11 +158,11 @@ async function fetchWorkBundle(workId: string): Promise<{
     (row.work_synopses as RawSynopsisRow[] | undefined),
   )
   const coverUrls = coverCandidates(row.work_covers as RawCoverRow[] | undefined)
-  const [reviews, digestMap] = await Promise.all([
+  const [reviews, digestMap, levels] = await Promise.all([
     fetchReviewsForWork(workId),
     fetchReviewDigestsBatch([workId]),
+    fetchPromptLevels(supabase, workId, (row.edition_state as string | null | undefined) ?? null),
   ])
-  const biasMap = await getBiasMap(await getCurrentUserId(supabase), supabase)
 
   // A avaliação pessoal é de QUEM OLHA. Sem sessão não há avaliação nenhuma — melhor um bloco
   // ausente no prompt do que o do dono com cara de ser da pessoa.
@@ -206,7 +193,8 @@ async function fetchWorkBundle(workId: string): Promise<{
     title: row.title as string,
     synopsis,
     tags: buildTags(row.work_tags as RawTagRow[] | null),
-    categoryScores: buildCategoryScores(row.category_scores as RawCategoryScoreRow[] | null, biasMap),
+    categoryScores: {},
+    levels,
     ownAssessment,
     platformAvg,
     totalVotes: totalVotes > 0 ? totalVotes : null,

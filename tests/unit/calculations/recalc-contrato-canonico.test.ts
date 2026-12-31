@@ -66,7 +66,7 @@ vi.mock("@/server/queries/current-user", () => ({
 import { recalculateAll, buildWork, computeRecalc, type RawWork } from "@/server/actions/calculations"
 import { recalculateForUser } from "@/server/recalc/user-recalc"
 import { mirrorOwnerScores } from "@/server/queries/owner-labels"
-import { SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
+import { ACTIVE_SCORING_CONTRACT, LEVEL_SCORING_CONTRACT, SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
 import { SCORING_CRITERION_SLUGS } from "@/lib/calculations/scoring-features"
 import type { FormulaConfig, ScoreWeight } from "@/types/domain"
 
@@ -86,7 +86,7 @@ describe.each([
 ])("%s — preflight do contrato de scoring", (_nome, rodar) => {
   it("enforce ligado + contrato incompatível: aborta ANTES de ler o catálogo", async () => {
     db.contrato = linha(["s10-outro"], true)
-    await expect(rodar()).rejects.toThrow(new RegExp(`INCOMPATÍVEL[\\s\\S]*${SCORING_CONTRACT}[\\s\\S]*s10-outro`))
+    await expect(rodar()).rejects.toThrow(new RegExp(`INCOMPATÍVEL[\\s\\S]*${ACTIVE_SCORING_CONTRACT}[\\s\\S]*s10-outro`))
     expect(db.tabelas).toEqual(["canonical_contract"])
     expect(db.upserts).toEqual([])
   })
@@ -97,8 +97,8 @@ describe.each([
     expect(db.tabelas).toEqual(["canonical_contract"])
   })
 
-  it(`enforce ligado + ${SCORING_CONTRACT} permitido: segue adiante`, async () => {
-    db.contrato = linha([SCORING_CONTRACT], true)
+  it(`enforce ligado + ${ACTIVE_SCORING_CONTRACT} permitido: segue adiante`, async () => {
+    db.contrato = linha([ACTIVE_SCORING_CONTRACT], true)
     await expect(rodar()).rejects.toThrow(/PASSOU_DO_PREFLIGHT/)
   })
 
@@ -142,6 +142,18 @@ describe("as linhas do recalc declaram o contrato", () => {
     })
     expect(rows.length).toBe(60)
     expect(new Set(rows.map((r) => r.scoring_contract))).toEqual(new Set([SCORING_CONTRACT]))
+  })
+
+  it(`modo dos níveis: carimba ${LEVEL_SCORING_CONTRACT} e obra sem avaliação de níveis fica sem Prevista e sem Chance`, () => {
+    const works = catalogo().map((raw) => buildWork(raw, {} as Parameters<typeof buildWork>[1], undefined, { levelMode: true }))
+    const { rows } = computeRecalc({
+      works, weights: [], config: { score_weights_auto: false, formula_version: "teste" } as unknown as FormulaConfig,
+      tasteProfile: null, declaredTagPrefs: [], includeQuality: false, aiQualityByWork: new Map(), fast: true, levelMode: true,
+    })
+    expect(new Set(rows.map((r) => r.scoring_contract))).toEqual(new Set([LEVEL_SCORING_CONTRACT]))
+    // as 9 notas da v32 existem no catálogo de teste — e NÃO servem de substituto do nível
+    expect(rows.every((r) => r.expected_score == null && r.chance_score == null)).toBe(true)
+    expect(rows.some((r) => "ia_eval" in r)).toBe(false)
   })
 
   it("a lista de colunas do trigger (migration) só nomeia colunas que o recalc grava — e deixa fora o que não é scoring", () => {

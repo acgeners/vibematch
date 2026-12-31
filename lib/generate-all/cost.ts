@@ -1,3 +1,4 @@
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { estimateStepUsd } from "@/lib/orchestration/cost"
 import type { ActionName } from "@/lib/orchestration/contracts"
 
@@ -20,5 +21,9 @@ const CASCADE_PAID_ACTIONS: ActionName[] = [
 ]
 
 export function estimateCascadeUsd(): number {
-  return CASCADE_PAID_ACTIONS.reduce((sum, a) => sum + estimateStepUsd(a, 1), 0)
+  // Modo dos níveis: o passo da v32 é pulado (`generate-all.ts`), então não entra na estimativa.
+  return CASCADE_PAID_ACTIONS.filter((a) => !(a === "run_ai_evaluation" && isV32EvaluationBlocked())).reduce(
+    (sum, a) => sum + estimateStepUsd(a, 1),
+    0,
+  )
 }

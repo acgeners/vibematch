@@ -1,4 +1,8 @@
 import Link from "next/link"
+import { PendingLevelsNote } from "@/components/ranking/pending-levels-note"
+import type { RankingMeta } from "@/server/queries/ranking"
+import { parseLevelFilters } from "@/lib/attributes/level-filters"
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
 import { Plus } from "lucide-react"
 import { getRanking, type RankingFilters, type RankingSortBy, type SortLevel } from "@/server/queries/ranking"
 import { getWorksByIds } from "@/server/queries/works"
@@ -67,8 +71,10 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
     "updated_at", "last_read_at",
-    // Critérios IA
+    // Critérios IA (v32: o getRanking ignora — `scores` é vazio no modo dos níveis)
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
+    // Níveis dos atributos ORDENADOS (mig 233)
+    ...LEVEL_ATTRIBUTES.filter((a) => a.tipo === "ordenado").map((a) => `lv_${a.campo}`),
   ])
   const rawSort = str("sort") ?? "expected_score:desc"
   const sortLevels: SortLevel[] = rawSort.split(",").map((seg) => {
@@ -111,6 +117,8 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     artFilter,
     criterionMin: Object.keys(criterionMin).length ? criterionMin : undefined,
     criterionMax: Object.keys(criterionMax).length ? criterionMax : undefined,
+    // Filtros por NÍVEL dos atributos (mig 233); os de pontos da v32 o getRanking ignora.
+    levelFilters: parseLevelFilters((k) => str(k)),
     publicationStatus,
     personalStatus,
     aiEvalStatus: aiStatuses,
@@ -143,6 +151,9 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     sortLevels,
   }
 
+  // O que a lista diz das obras com avaliação PENDENTE (alternativa B): ficam no catálogo, no fim de quem
+  // ordena pela Prevista, e de fora dos filtros por nível — com o número na tela.
+  const rankingMeta: RankingMeta = {}
   const pageSize = 50
   const page = Math.max(1, parseInt(str("page") ?? "1", 10))
 
@@ -157,7 +168,7 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
   ] = await Promise.all([
     // Daqui só saem o total e a ordem dos ids — a página visível é hidratada por
     // `getWorksByIds` logo abaixo. Ver `RankingOptions`.
-    getRanking(filters, { mode: "ordering-only" }),
+    getRanking(filters, { mode: "ordering-only", meta: rankingMeta }),
     getAllGenres(),
     getAllTags(),
     getStatusOptions(),
@@ -198,6 +209,11 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
         availableTags={allTags}
         publicationStatuses={statusOptions.publicationStatuses}
         personalStatuses={statusOptions.personalStatuses}
+      />
+
+      <PendingLevelsNote
+        meta={rankingMeta}
+        ordersByPrediction={sortLevels[0]?.field === "expected_score" || sortLevels[0]?.field === "decision" || sortLevels[0]?.field === "chance_score"}
       />
 
       <WorkTable

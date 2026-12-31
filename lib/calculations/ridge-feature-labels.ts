@@ -1,3 +1,4 @@
+import { parseLevelFeature, LEVEL_ATTRIBUTES_BY_FIELD as NIVEIS_ATRIBUTOS_POR_CAMPO } from "@/lib/attributes/levels"
 import { CRITERIA_INFO } from "@/lib/constants/criteria"
 import { POST_READING_WEIGHT_LABELS } from "@/lib/constants/post-reading-criteria"
 import { CRITERION_SLUGS } from "@/types/domain"
@@ -98,6 +99,14 @@ const ORIGIN_FEATURE_DESCRIPTIONS: Record<string, string> = {
 
 /** Resolve o nome cru de uma feature do Ridge pra um rótulo legível. */
 export function resolveFeatureLabel(name: string): string {
+  // Modo dos níveis: a parcela agregada de um atributo (`nivel:romance`) e o indicador cru (`x_romance_3`).
+  if (name.startsWith("nivel:")) {
+    const campo = name.slice("nivel:".length)
+    const a = NIVEIS_ATRIBUTOS_POR_CAMPO.get(campo)
+    if (a) return a.nome
+  }
+  const nivel = parseLevelFeature(name)
+  if (nivel) return `${NIVEIS_ATRIBUTOS_POR_CAMPO.get(nivel.attribute)?.nome ?? nivel.attribute}: ${nivel.level}`
   const criterion = CRITERIA_INFO[name as keyof typeof CRITERIA_INFO]
   if (criterion) return criterion.name
   const post = POST_READING_WEIGHT_LABELS[name as keyof typeof POST_READING_WEIGHT_LABELS]

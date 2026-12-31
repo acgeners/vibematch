@@ -21,12 +21,10 @@ const COM_VEREDITO = buildDecisionBreakdown({
   alignmentConfidence: 0.6,
   personalFitPercentile: 72,
   interestManual: "♥♥♥",
-  interestPredicted: null,
   platformAvg: 7.9063,
   totalVotes: 1036,
-  attributesScored: 9,
-  attributesTotal: 9,
-  weightsAuto: true,
+  levelsEvaluated: true,
+  verdictInPriority: true, // a fórmula LIGADA (o interruptor D1 está desligado)
   // Régua do catálogo (migration 193): sem ela o veredito não ajusta, e este
   // fixture deixaria de exercitar justamente a linha do peso.
   verdictScale: { mean: 54.2, sd: 17.8, expectedSd: 0.9 },
@@ -38,12 +36,10 @@ const SEM_VEREDITO = buildDecisionBreakdown({
   alignmentConfidence: null,
   personalFitPercentile: 40,
   interestManual: null,
-  interestPredicted: "♥♥",
   platformAvg: 7.8,
   totalVotes: 41,
-  attributesScored: 9,
-  attributesTotal: 9,
-  weightsAuto: false,
+  levelsEvaluated: true,
+  verdictInPriority: true,
 })
 
 describe("o painel imprime a composição da Prioridade", () => {
@@ -64,25 +60,22 @@ describe("o painel imprime a composição da Prioridade", () => {
 
   it("imprime os CINCO sinais que já entram na Prevista, com os valores da obra", () => {
     render(<DecisionBreakdownPanel breakdown={COM_VEREDITO} />)
-    for (const rotulo of ["Atributos de IA", "Alinhamento", "Interesse", "Média externa", "Votos"]) {
+    for (const rotulo of ["Atributos (níveis)", "Alinhamento", "Interesse", "Média externa", "Votos"]) {
       expect(screen.getByText(rotulo), `sumiu da tela: ${rotulo}`).toBeTruthy()
     }
     expect(screen.getByText("72%")).toBeTruthy()
-    expect(screen.getByText("♥♥♥ (seu)")).toBeTruthy()
+    expect(screen.getByText("♥♥♥")).toBeTruthy()
     expect(screen.getByText("7,9")).toBeTruthy()
     expect(screen.getByText("1.036")).toBeTruthy()
-    expect(screen.getByText("9 de 9")).toBeTruthy()
+    expect(screen.getByText("15 avaliados")).toBeTruthy()
   })
 
-  /** A ênfase em vigor é a resposta a "vocês consideram o que eu escolhi?" — e a
-   *  frase precisa dizer que a declaração NÃO está valendo quando é automática. */
-  it("imprime qual ênfase dos atributos está em vigor", () => {
-    const { unmount } = render(<DecisionBreakdownPanel breakdown={COM_VEREDITO} />)
-    expect(screen.getByText(/Ênfase dos atributos: automática/)).toBeTruthy()
-    expect(screen.getByText(/não a de \/preferences/)).toBeTruthy()
-    unmount()
-    render(<DecisionBreakdownPanel breakdown={SEM_VEREDITO} />)
-    expect(screen.getByText(/Ênfase dos atributos: a sua/)).toBeTruthy()
+  /** Modelo dos níveis (30/12/2026): os 15 atributos entram como níveis; a ênfase dos 9 da v32 não entra e não aparece. */
+  it("descreve os atributos em níveis, sem a ênfase dos 9 da v32", () => {
+    render(<DecisionBreakdownPanel breakdown={COM_VEREDITO} />)
+    expect(screen.getByText("15 avaliados")).toBeTruthy()
+    expect(screen.queryByText(/Ênfase dos atributos/)).toBeNull()
+    expect(screen.queryByText(/de 9/)).toBeNull()
   })
 
   /**
@@ -112,9 +105,11 @@ describe("o painel imprime a composição da Prioridade", () => {
     expect(screen.getByText(/Prioridade 7,2/)).toBeTruthy()
   })
 
-  it("o Interesse previsto aparece marcado como previsto", () => {
+  /** Só o Interesse GRAVADO entra na Prevista (o marcado ou a previsão aplicada); a previsão não aplicada não entra. */
+  it("sem Interesse gravado, diz que a previsão não aplicada não entra", () => {
     render(<DecisionBreakdownPanel breakdown={SEM_VEREDITO} />)
-    expect(screen.getByText("♥♥ (previsto)")).toBeTruthy()
+    expect(screen.getByText(/previsão não aplicada não entra/)).toBeTruthy()
+    expect(screen.queryByText(/\(previsto\)/)).toBeNull()
   })
 
   it("sem Nota Prevista, explica a ausência em vez de mostrar um número", () => {
@@ -126,12 +121,9 @@ describe("o painel imprime a composição da Prioridade", () => {
           alignmentConfidence: 1,
           personalFitPercentile: null,
           interestManual: null,
-          interestPredicted: null,
           platformAvg: null,
           totalVotes: null,
-          attributesScored: 0,
-          attributesTotal: 9,
-          weightsAuto: true,
+          levelsEvaluated: false,
         })}
       />,
     )
@@ -179,6 +171,10 @@ describe("o comparador liga o painel na linha Prioridade", () => {
     expect(bloco).toContain("buildDecisionBreakdown")
   })
 
+  it("a previsão de Interesse NÃO é passada ao painel (ela não entra na Nota Prevista)", () => {
+    expect(blocoDaLinhaPrioridade()).not.toContain("w.predictedSynopsisQuality")
+  })
+
   it("passa os sinais da obra — não um objeto vazio com cara de painel", () => {
     const bloco = blocoDaLinhaPrioridade()
     for (const campo of [
@@ -187,10 +183,9 @@ describe("o comparador liga o painel na linha Prioridade", () => {
       "w.alignmentConfidence",
       "w.personalFitPercentile",
       "w.synopsisQuality",
-      "w.predictedSynopsisQuality",
       "w.platformAvg",
       "w.totalVotes",
-      "w.weightsAuto",
+      "w.levelsPending",
     ]) {
       expect(bloco, `o painel não recebe ${campo}`).toContain(campo)
     }

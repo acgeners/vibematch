@@ -42,7 +42,24 @@ interface IndexItem {
  * ⚠️ Acima de 660px NADA muda — a grade de 10 colunas, os 76px de arte e a linha de baixo
  * centrada continuam iguais. É media query, não redesenho.
  */
-export function AttributeIndex({ items }: { items: IndexItem[] }) {
+export function AttributeIndex({ items, compact = false }: { items: IndexItem[]; compact?: boolean }) {
+  // Variante COMPACTA (modo dos níveis): só os nomes, em pílulas que quebram linha. Usada quando só parte
+  // dos atributos tem arte — a grade de artes com metade dos cartões vazios parece quebrada.
+  if (compact) {
+    return (
+      <nav aria-label="Ir para um atributo" className="flex flex-wrap gap-2">
+        {items.map((item) => (
+          <Link
+            key={item.slug}
+            href={`#${item.slug}`}
+            className="rounded-full bg-card px-3 py-1.5 text-sm text-muted-foreground ring-1 ring-border transition-colors hover:text-foreground hover:ring-primary/60"
+          >
+            {item.name}
+          </Link>
+        ))}
+      </nav>
+    )
+  }
   return (
     <nav
       aria-label="Ir para um atributo"

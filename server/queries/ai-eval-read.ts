@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin"
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { getCurrentRole, getSessionUserId } from "@/server/queries/current-user"
 import { AI_CONSUMPTION_PERMISSION } from "@/server/queries/ai-quota"
 import { roleAllows } from "@/lib/plans/roles"
@@ -133,6 +134,9 @@ async function getAttributesMemberIds(): Promise<string[]> {
  * da Obra × Fila de Recomendação). Fresco a cada chamada (sem `unstable_cache`).
  */
 export async function getCuradoriaBadgeUnreadCount(): Promise<number> {
+  // Modo dos níveis (mig 233): a fila de atributos era da v32, aposentada — não há decisão ali para o
+  // badge cobrar (a aba mostra só o aviso). Sem isto o número acenderia para sempre sobre uma fila morta.
+  if (isV32EvaluationBlocked()) return 0
   const [attrIds, ackSets] = await Promise.all([getAttributesMemberIds(), getReadAckSets()])
   const ackAttr = ackSets.get("attr")!
   return attrIds.filter((id) => !ackAttr.has(id)).length

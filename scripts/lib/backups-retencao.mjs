@@ -203,6 +203,19 @@ export const FAMILIAS = [
     env: "ADULT_CONTENT_RAZAO_KEEP",
   },
   {
+    id: "niveis-importacao",
+    dono: "niveis-integracao/lib/importacao.ts",
+    // Datado, um diretório por execução dos importadores dos Níveis (avaliações, reviews, vínculos): PLANO.json do
+    // ensaio e, quando grava, ANTES.json (estado anterior de tudo que muda) e DEPOIS.json (ids gravados). Alguns MB.
+    // É o que o `--desfazer` devolve — o banco não tem PITR — e o registro de quem autorizou cada gravação.
+    oQueE: "plano, estado anterior e ids gravados de cada importação dos Níveis (avaliações, reviews, vínculos)",
+    casa: (n) => /^niveis-importacao-\d{4}/.test(n),
+    exemplo: "niveis-importacao-2026-12-30T21-10-00-000Z-avaliacoes-local",
+    copiaLocal: true, // estado anterior: é o que o --desfazer devolve
+    keepPadrao: 40,
+    env: "NIVEIS_IMPORTACAO_KEEP",
+  },
+  {
     id: "vies-dona",
     dono: "recalcular-vies-da-dona.ts",
     // Datado, um diretório por --execute com as linhas de attribute_bias da conta principal ANTES da

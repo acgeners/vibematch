@@ -2,7 +2,7 @@ import "server-only"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { decidirContratoCanonico } from "@/lib/canonical-contract"
 import type { ContratoCanonico } from "@/lib/canonical-contract"
-import { SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
+import { ACTIVE_SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
 
 /**
  * Lê a linha de `canonical_contract` (migration 202). `null` = contrato ausente: a tabela ainda não
@@ -42,6 +42,6 @@ function tabelaAusente(error: { code?: string; message?: string }): boolean {
  * resultado de scoring (`recalculateAll` e `recalculateForUser`).
  */
 export async function exigirContratoDeScoring(supabase: Pick<SupabaseClient, "from">): Promise<void> {
-  const decisao = decidirContratoCanonico("scoring", await lerContratoCanonico(supabase), SCORING_CONTRACT)
+  const decisao = decidirContratoCanonico("scoring", await lerContratoCanonico(supabase), ACTIVE_SCORING_CONTRACT)
   if (!decisao.permitido) throw new Error(decisao.mensagem)
 }

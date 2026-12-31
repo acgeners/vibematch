@@ -13,21 +13,19 @@ import type { PersonalStateReader } from "@/server/queries/user-work-state"
 import { getScoresReader } from "@/server/queries/user-scores"
 import { defaultMixedEdition, isMixedEditionState } from "@/lib/editions/mixed-edition"
 import { mentionsExplicitSexualContent } from "@/lib/editions/edition-content"
-import { getMixedEditionSettings, visibleTagIdsOnNormal } from "@/server/queries/edition-scores"
+import { getMixedEditionSettings, loadMixedEditionSettingsFor, visibleTagIdsOnNormal } from "@/server/queries/edition-scores"
 import {
   isFullyReadPersonalStatus,
   isUnreadPersonalStatus,
   personalStatusNameOrDefault,
 } from "@/lib/constants/status-lookups"
-import { getBiasMap } from "@/lib/calculations/attribute-bias"
 import { topNonCriterionDrivers } from "@/lib/calculations/ridge-feature-labels"
 import type { PredictionDriver } from "@/lib/calculations/ridge-feature-labels"
-import {
-  applyBiasToCategoryScores,
-  type AttributeBiasMap,
-  type CategoryScoreWithSource,
-} from "@/lib/ai-recommendation/calibrated-scores"
-import type { CriterionSlug } from "@/types/domain"
+import { loadCurrentLevels } from "@/server/queries/attribute-levels"
+import { levelsUsable, trainingAdultEdition } from "@/lib/attributes/levels"
+import type { WorkLevels } from "@/lib/attributes/levels"
+import { listLevelsFrom } from "@/lib/attributes/level-filters"
+import type { ListLevels } from "@/lib/attributes/level-filters"
 import { SYNOPSIS_QUALITIES } from "@/types/domain"
 import type { CandidateWorkInput, RatedWorkInput, RecommendationMode, ReviewDigest } from "@/lib/ai-recommendation/types"
 import { getRanking, type RankingFilters } from "@/server/queries/ranking"
@@ -57,12 +55,13 @@ const RATED_WORK_SELECT = `
   id,
   title,
   updated_at,
+  edition_state,
   canonical_synopsis,
   user_work_state!inner(
     user_score,
-    personal_status_id
+    personal_status_id,
+    read_edition
   ),
-  category_scores(criterion_slug, score, source),
   work_tags(tag_id, tags(name, tag_group_id)),
   work_synopses(text, is_primary, position)
 `
@@ -80,7 +79,6 @@ const CANDIDATE_WORK_SELECT = `
   canonical_synopsis,
   review_summary,
   user_work_state(user_score, is_favorite),
-  category_scores(criterion_slug, score, source),
   calculated_scores(platform_avg, total_votes, expected_score, personal_fit),
   work_tags(tag_id, tags(name, tag_group_id)),
   work_synopses(text, is_primary, position),
@@ -91,10 +89,10 @@ const CANDIDATE_WORK_SELECT = `
 const FAVORITE_WORK_SELECT = `
   id,
   title,
+  edition_state,
   canonical_synopsis,
   review_summary,
   user_work_state!inner(user_score, is_favorite),
-  category_scores(criterion_slug, score, source),
   calculated_scores(platform_avg, total_votes, expected_score, personal_fit),
   work_tags(tag_id, tags(name, tag_group_id)),
   work_synopses(text, is_primary, position),
@@ -110,12 +108,6 @@ function pickUserState(row: Record<string, unknown>): Record<string, unknown> | 
   const rows = row.user_work_state as Record<string, unknown>[] | Record<string, unknown> | null
   if (!rows) return null
   return Array.isArray(rows) ? (rows[0] ?? null) : rows
-}
-
-interface RawCategoryScore {
-  criterion_slug: string
-  score: number | null
-  source?: string | null
 }
 
 interface RawTagRow {
@@ -145,33 +137,47 @@ function buildTags(rows: RawTagRow[] | null | undefined): Array<{ name: string; 
     }))
 }
 
-// Aplica o offset de atributos (Fase 1.5) on-read antes de mandar pros prompts
-// de recomendação — o LLM vê os atributos na percepção calibrada do usuário.
-function buildCategoryScores(
-  rows: RawCategoryScore[] | null | undefined,
-  biasMap: AttributeBiasMap,
-) {
-  const withSource: Partial<Record<CriterionSlug, CategoryScoreWithSource>> = {}
-  for (const row of rows ?? []) {
-    if (row.score == null) continue
-    withSource[row.criterion_slug as CriterionSlug] = {
-      value: Number(row.score),
-      source: (row.source ?? "imported") as CategoryScoreWithSource["source"],
-    }
-  }
-  const calibrated = applyBiasToCategoryScores(withSource, biasMap)
-  const out: Partial<Record<CriterionSlug, number>> = {}
-  for (const [slug, v] of Object.entries(calibrated)) {
-    if (v != null) out[slug as CriterionSlug] = v
+// ── Os atributos que vão aos prompts: os NÍVEIS (mig 233), nunca a v32 ─────────────────────────
+//
+// Modo dos níveis: perfil de gosto, ranker/Veredito e chat recebem o nível de cada atributo da
+// avaliação em vigor, em palavra (`levelsPromptLine`). Obra sem avaliação em vigor — ou com a estrutura
+// de versões mudada desde a avaliação (`levelsUsable`) — vai como "avaliação pendente": a v32 não é
+// substituta e nenhum nível é presumido. Os atributos sob lacre ficam de fora (`listLevelsFrom`).
+//
+// ⚠️ O offset per-user (`attribute_bias`) não se aplica: ele é uma correção em PONTOS da escala 0–10
+// da v32 e não tem tradução para nível. `categoryScores` segue no tipo, sempre vazio.
+//
+// Obra mixed: o Conteúdo Adulto muda de versão para versão. No histórico do perfil vale a versão LIDA
+// (a régua do treino da Nota Prevista, `trainingAdultEdition`); nos candidatos, a versão padrão de quem
+// recebe a recomendação.
+type Admin = ReturnType<typeof createAdminClient>
+
+async function promptLevelsFor(
+  supabase: Admin,
+  rows: readonly Record<string, unknown>[],
+  editionOf: (row: Record<string, unknown>, levels: WorkLevels) => "normal" | "r18" | null,
+): Promise<Map<string, ListLevels | null>> {
+  const out = new Map<string, ListLevels | null>()
+  if (rows.length === 0) return out
+  const all = await loadCurrentLevels(supabase, { workIds: rows.map((r) => r.id as string) })
+  for (const row of rows) {
+    const id = row.id as string
+    const wl = all.get(id)
+    const state = (row.edition_state as string | null | undefined) ?? null
+    out.set(id, wl && levelsUsable(wl, state).ok ? listLevelsFrom(wl, wl.twoVersions ? editionOf(row, wl) : null) : null)
   }
   return out
 }
 
-/** Carrega o offset de atributos do usuário atual (uma vez por consulta). */
-async function loadBiasMapForRecs(
-  supabase: ReturnType<typeof createAdminClient>,
-): Promise<AttributeBiasMap> {
-  return getBiasMap(await getCurrentUserId(supabase), supabase)
+/** Os níveis dos CANDIDATOS: obra mixed na versão padrão de quem recebe a recomendação. */
+async function candidateLevelsFor(
+  supabase: Admin,
+  userId: string,
+  rows: readonly Record<string, unknown>[],
+): Promise<Map<string, ListLevels | null>> {
+  const anyMixed = rows.some((r) => isMixedEditionState(r.edition_state as string | null | undefined))
+  const edition = anyMixed ? defaultMixedEdition(await loadMixedEditionSettingsFor(userId, supabase)) : "normal"
+  return promptLevelsFor(supabase, rows, () => edition)
 }
 
 /**
@@ -238,10 +244,13 @@ export async function getRatedWorksForProfile(
     throw new Error(`Falha lendo obras avaliadas: ${error.message}`)
   }
 
-  const biasMap = await loadBiasMapForRecs(supabase)
   // A avaliação pessoal (categorias de gosto; a antiga só como reserva) do MESMO usuário da nota.
   const rows = (data ?? []) as unknown as Record<string, unknown>[]
-  const assessments = await loadOwnAssessments(userId, rows.map((w) => w.id as string))
+  const [assessments, levelsById] = await Promise.all([
+    loadOwnAssessments(userId, rows.map((w) => w.id as string)),
+    // Obra mixed: o Conteúdo Adulto da versão que a pessoa LEU (a régua do treino).
+    promptLevelsFor(supabase, rows, (row, wl) => trainingAdultEdition(wl, (pickUserState(row)?.read_edition as string | null | undefined) ?? null)),
+  ])
   return rows.map((work) => {
     const state = pickUserState(work) ?? {}
     const synopsis = pickRecommendationSynopsis(
@@ -264,7 +273,8 @@ export async function getRatedWorksForProfile(
       ownAssessment: ownAssessmentOf(assessments, work.id as string),
       personalStatus,
       synopsis,
-      categoryScores: buildCategoryScores(work.category_scores as RawCategoryScore[] | null, biasMap),
+      categoryScores: {},
+      levels: levelsById.get(work.id as string) ?? null,
       tags: buildTags(work.work_tags as RawTagRow[] | null),
     } satisfies RatedWorkInput
   })
@@ -277,7 +287,7 @@ export interface FavoriteCandidate extends CandidateWorkInput {
 
 function mapRowToCandidate(
   row: unknown,
-  biasMap: AttributeBiasMap,
+  levelsById: ReadonlyMap<string, ListLevels | null>,
   reviewDigest: ReviewDigest | null = null,
 ): FavoriteCandidate {
   const work = row as Record<string, unknown>
@@ -305,7 +315,8 @@ function mapRowToCandidate(
     isAdult: Boolean(work.is_adult),
     isMixed: isMixedEditionState(work.edition_state as string | null | undefined),
     synopsis,
-    categoryScores: buildCategoryScores(work.category_scores as RawCategoryScore[] | null, biasMap),
+    categoryScores: {},
+    levels: levelsById.get(work.id as string) ?? null,
     tags: buildTags(work.work_tags as RawTagRow[] | null),
     expectedScore: calc?.expected_score != null ? Number(calc.expected_score) : null,
     fitScore: calc?.personal_fit != null ? Number(calc.personal_fit) : null,
@@ -343,11 +354,13 @@ export async function getFavoriteCandidates(
 
   const rows = data ?? []
   const ids = rows.map((r) => (r as { id: string }).id)
-  const digestById = await fetchReviewDigestsBatch(ids)
-  const biasMap = await loadBiasMapForRecs(supabase)
+  const [digestById, levelsById] = await Promise.all([
+    fetchReviewDigestsBatch(ids),
+    candidateLevelsFor(supabase, userId, rows as unknown as Record<string, unknown>[]),
+  ])
   return rows.map((row) => {
     const id = (row as { id: string }).id
-    return mapRowToCandidate(row, biasMap, digestById.get(id) ?? null)
+    return mapRowToCandidate(row, levelsById, digestById.get(id) ?? null)
   })
 }
 
@@ -376,12 +389,14 @@ export async function getRankingCandidates(
     .in("id", ids)
   if (error) throw new Error(`Falha hidratando candidatos do ranking: ${error.message}`)
 
-  const digestById = await fetchReviewDigestsBatch(ids)
-  const biasMap = await loadBiasMapForRecs(supabase)
+  const [digestById, levelsById] = await Promise.all([
+    fetchReviewDigestsBatch(ids),
+    candidateLevelsFor(supabase, userId, (data ?? []) as unknown as Record<string, unknown>[]),
+  ])
   const byId = new Map<string, FavoriteCandidate>()
   for (const row of data ?? []) {
     const id = (row as { id: string }).id
-    byId.set(id, mapRowToCandidate(row, biasMap, digestById.get(id) ?? null))
+    byId.set(id, mapRowToCandidate(row, levelsById, digestById.get(id) ?? null))
   }
   // Preserva a ordem do ranking original.
   return ids.map((id) => byId.get(id)).filter((c): c is FavoriteCandidate => Boolean(c))
@@ -404,9 +419,11 @@ export async function getCandidateById(workId: string): Promise<FavoriteCandidat
     .maybeSingle()
   if (error) throw new Error(`Falha hidratando obra ${workId}: ${error.message}`)
   if (!data) return null
-  const digestById = await fetchReviewDigestsBatch([workId])
-  const biasMap = await loadBiasMapForRecs(supabase)
-  return mapRowToCandidate(data, biasMap, digestById.get(workId) ?? null)
+  const [digestById, levelsById] = await Promise.all([
+    fetchReviewDigestsBatch([workId]),
+    candidateLevelsFor(supabase, userId, [data as unknown as Record<string, unknown>]),
+  ])
+  return mapRowToCandidate(data, levelsById, digestById.get(workId) ?? null)
 }
 
 export interface StaleAlignmentWork {
@@ -755,12 +772,14 @@ export async function getStaleAlignmentCandidates(limit = 200): Promise<Favorite
     .eq("is_archived", false)
   if (error) throw new Error(`Falha hidratando candidatos stale: ${error.message}`)
 
-  const digestById = await fetchReviewDigestsBatch(ids)
-  const biasMap = await loadBiasMapForRecs(supabase)
+  const [digestById, levelsById] = await Promise.all([
+    fetchReviewDigestsBatch(ids),
+    candidateLevelsFor(supabase, userId, (data ?? []) as unknown as Record<string, unknown>[]),
+  ])
   const byId = new Map<string, FavoriteCandidate>()
   for (const row of data ?? []) {
     const id = (row as { id: string }).id
-    byId.set(id, mapRowToCandidate(row, biasMap, digestById.get(id) ?? null))
+    byId.set(id, mapRowToCandidate(row, levelsById, digestById.get(id) ?? null))
   }
   // Preserva a ordem da fila (re-rank mais antigo primeiro).
   return ids.map((id) => byId.get(id)).filter((c): c is FavoriteCandidate => Boolean(c))
@@ -1304,12 +1323,14 @@ export async function getCandidatesByIds(ids: string[]): Promise<FavoriteCandida
     if (data) rows.push(...data)
   }
 
-  const digestById = await fetchReviewDigestsBatch(ids)
-  const biasMap = await loadBiasMapForRecs(supabase)
+  const [digestById, levelsById] = await Promise.all([
+    fetchReviewDigestsBatch(ids),
+    candidateLevelsFor(supabase, userId, rows as Record<string, unknown>[]),
+  ])
   const byId = new Map<string, FavoriteCandidate>()
   for (const row of rows) {
     const id = (row as { id: string }).id
-    byId.set(id, mapRowToCandidate(row, biasMap, digestById.get(id) ?? null))
+    byId.set(id, mapRowToCandidate(row, levelsById, digestById.get(id) ?? null))
   }
   return ids.map((id) => byId.get(id)).filter((c): c is FavoriteCandidate => Boolean(c))
 }
@@ -1563,8 +1584,9 @@ export async function getRecommendationRun(idOrSlug: string): Promise<Recommenda
       .select(CANDIDATE_WORK_SELECT)
       .eq("user_work_state.user_id", userId)
       .in("id", workIds)
-    // Exibição da run histórica: a justificativa já está congelada no `results`.
-    const biasMap = await loadBiasMapForRecs(supabase)
+    // Exibição da run histórica: a justificativa já está congelada no `results`, e os atributos não
+    // aparecem no card — sem leitura de níveis aqui.
+    const noLevels = new Map<string, ListLevels | null>()
     // 🔴 Obra `mixed` (fase 2) na edição padrão de quem olha: na NORMAL saem as tags da R18 e as adultas
     // de edição desconhecida (`visibleTagIdsOnNormal` — a mesma régua da página e das listas).
     const rows = (worksData ?? []) as unknown as Array<{ id: string; edition_state?: string | null; work_tags?: Array<{ tag_id?: string | null }> | null }>
@@ -1584,7 +1606,7 @@ export async function getRecommendationRun(idOrSlug: string): Promise<Recommenda
       }
     }
     for (const row of rows) {
-      worksById.set(row.id, mapRowToCandidate(row, biasMap))
+      worksById.set(row.id, mapRowToCandidate(row, noLevels))
     }
   }
 

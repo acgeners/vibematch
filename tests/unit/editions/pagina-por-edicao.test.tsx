@@ -68,9 +68,12 @@ describe("página da obra — fiação por edição (lida do source)", () => {
     expect(page).toMatch(/adultContentFor\(\s*\{ isMixed: isMixedWork, legacyScore: scoreMap\.adult_content, editionRows \}/)
     expect(page).toMatch(/if \(adultResolution\.kind === "edition"\) scoreMap\.adult_content = adultResolution\.score\s*else delete scoreMap\.adult_content/)
   })
-  it("nota ausente mostra a procedência ('Não avaliado para esta versão')", () => {
-    expect(page).toMatch(/isEditionScore && editionProvenance && activeEdition/)
-    expect(page).toMatch(/editionProvenance\.label/)
+  it("o Conteúdo Adulto de uma mixed é o NÍVEL da versão aberta (o cartão dos atributos recebe a versão)", () => {
+    // Modo dos níveis (mig 233): a nota da v32 por versão ("Não avaliado para esta versão") saiu da ficha
+    // com o cartão antigo; quem mostra o Conteúdo Adulto da versão é o cartão "Atributos".
+    expect(page).toMatch(/<AttributeLevelsCard[\s\S]*?activeEdition=\{activeEdition\}/)
+    const card = readFileSync(join(process.cwd(), "components/titles/attribute-levels-card.tsx"), "utf8")
+    expect(card).toMatch(/adultLevelFor\(/)
   })
   it("na normal: tags da R18 e adultas de edição desconhecida saem (pelas flags), avisos exclusivos saem, reviews/síntese filtradas", () => {
     expect(page).toMatch(/isMixedWork && activeEdition === "normal"/)

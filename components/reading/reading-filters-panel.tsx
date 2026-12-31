@@ -1,5 +1,8 @@
 "use client"
 
+import { LevelFilterControls } from "@/components/ranking/level-filter-controls"
+import { readingLevelsFor, readingPendingExcludedByLevel } from "@/lib/reading/reading-filters"
+import { LEVEL_ATTRIBUTES_BY_FIELD } from "@/lib/attributes/levels"
 import { useMemo, useState } from "react"
 import { ChevronDown, Info, SlidersHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -404,10 +407,14 @@ export function ReadingFiltersPanel({
         </div>
         <div className="flex min-w-0 flex-col gap-2.5">
           <div>
+            {/* Modo dos níveis (mig 233): filtro por NÍVEL, o mesmo controle do /ranking. */}
             <SectionLabel>Atributos</SectionLabel>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(166px,1fr))]">
-              {READING_ATTRIBUTE_FIELDS.map(pill)}
-            </div>
+            <LevelFilterControls searchParams={params} updateParams={updateParams} />
+            {readingPendingExcludedByLevel(works, filters) > 0 && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {readingPendingExcludedByLevel(works, filters)} obra(s) com avaliação pendente ficaram de fora do filtro por atributo.
+              </p>
+            )}
           </div>
           {selected && (
             <ScoreEditor
@@ -432,7 +439,10 @@ export function ReadingFiltersPanel({
  */
 export function ReadingFilterEcho({ work, filters }: { work: ReadingFilterFields; filters: ReadingFilters }) {
   const fields = [...READING_NOTE_FIELDS, ...READING_ATTRIBUTE_FIELDS].filter((f) => filters.ranges[f.key])
-  if (filters.interest.size === 0 && fields.length === 0) return null
+  const levelFilters = filters.levelFilters ?? []
+  if (filters.interest.size === 0 && fields.length === 0 && levelFilters.length === 0) return null
+  // Modo dos níveis: o nível da obra (na versão que a /reading considera) em cada atributo filtrado.
+  const levels = levelFilters.length > 0 ? readingLevelsFor(work, filters.adult) : null
   const chip = "inline-flex h-[22px] items-center gap-1 rounded-md px-1.5 text-xs tabular-nums"
   return (
     <div className="flex flex-wrap gap-1">
@@ -448,6 +458,15 @@ export function ReadingFilterEcho({ work, filters }: { work: ReadingFilterFields
           <span key={field.key} className={cn(chip, value == null ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary")}>
             <span aria-hidden>{field.emoji}</span>
             {field.label} {value == null ? "sem nota" : formatReadingScore(field, value)}
+          </span>
+        )
+      })}
+      {levelFilters.map((f) => {
+        const nome = LEVEL_ATTRIBUTES_BY_FIELD.get(f.attribute)?.nome ?? f.attribute
+        const v = levels?.[f.attribute]
+        return (
+          <span key={`nv:${f.attribute}`} className={cn(chip, v ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+            {nome}: {v ? v.level : "avaliação pendente"}
           </span>
         )
       })}

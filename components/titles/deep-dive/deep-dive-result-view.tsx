@@ -1,5 +1,6 @@
 "use client"
 
+import { PRE_LEVELS_NOTE, isPreLevelsDeepDive } from "@/lib/attributes/pre-levels"
 import { useState } from "react"
 import { DeepDiveHeader } from "./deep-dive-header"
 import { DeepDiveRecommendationCard } from "./deep-dive-recommendation-card"
@@ -23,6 +24,11 @@ export function DeepDiveResultView({ dive: initialDive, workId }: DeepDiveResult
   return (
     <div className="space-y-4">
       <DeepDiveHeader payload={payload} />
+
+      {/* Régua de origem (`pre-levels.ts`): análise de antes dos níveis cita as notas da v32. */}
+      {isPreLevelsDeepDive(active.prompt_version) && (
+        <p className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">{PRE_LEVELS_NOTE}</p>
+      )}
 
       <DeepDiveRecommendationCard payload={payload} />
 

@@ -1,5 +1,7 @@
 "use server"
 
+import { levelStep, visibleLevelAttributes } from "@/lib/attributes/levels"
+import { levelDegree } from "@/lib/attributes/level-filters"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getWorksByIds } from "@/server/queries/works"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
@@ -8,7 +10,6 @@ import { computeDecisionScore } from "@/lib/calculations/decision"
 import { sumVotes } from "@/lib/calculations/platform"
 import { getVerdictScale } from "@/server/queries/verdict-scale"
 import type { VerdictScale } from "@/lib/calculations/decision"
-import { CRITERION_SLUGS } from "@/types/domain"
 import type { CriterionSlug, WorkWithRelations } from "@/types/domain"
 import { MAX_COMPARE_WORKS } from "@/lib/compare-config"
 import { TAG_GROUP_IDS, TAG_GROUP_LABELS, type TagGroupSlug } from "@/lib/constants/tag-groups"
@@ -21,8 +22,15 @@ import { buildTagStanceLookup, resolveTagStance } from "@/lib/tags/segment"
 import type { TagStanceInfo, TagStanceLookup } from "@/lib/tags/segment"
 
 export interface CompareCriterionEntry {
-  slug: CriterionSlug
+  /** Modo dos níveis (mig 233): o campo do atributo (`romance`, `conteudo_adulto`…), não o slug da v32. */
+  slug: CriterionSlug | string
+  /** Ordenados: o nível em degraus iguais (0–10), só para ORDENAR as colunas; nunca é impresso. */
   score: number | null
+  /** O nível, como a tela imprime. `null` = obra pendente (ou atributo sem nível). */
+  level?: string | null
+  /** Posição e total do nível (barra de degraus); null nas categorias. */
+  position?: number | null
+  total?: number | null
   aiJustification: string | null
 }
 
@@ -66,20 +74,13 @@ export interface CompareWork extends HiatusFields {
   /** `alignment_stale` — o veredito existe mas descreve inputs antigos ⇒ meio peso. */
   alignmentStale: boolean
   /**
-   * A régua do Veredito no catálogo, repetida por obra pelo mesmo motivo de
-   * `weightsAuto`: o consumidor é o painel que EXPLICA a Prioridade, e ele precisa
+   * A régua do Veredito no catálogo, repetida por obra: o consumidor é o painel que EXPLICA a Prioridade, e ele precisa
    * recalcular exatamente o que o servidor calculou. Passar por fora obrigaria
    * cada tela a buscá-la — e uma delas esqueceria.
    */
   verdictScale: VerdictScale | null
-  /** Interesse PREVISTO pela IA (♥..♥♥♥♥). Só preenche a ausência do manual. */
+  /** Interesse PREVISTO pela IA (♥..♥♥♥♥), para a linha Interesse do comparador. NÃO entra na Nota Prevista. */
   predictedSynopsisQuality: string | null
-  /**
-   * `formula_config.score_weights_auto` — se a ênfase dos 9 atributos em vigor é a
-   * INFERIDA do histórico (true) ou a declarada em `/preferences` (false). Igual pra
-   * todas as obras da comparação; vive aqui porque quem consome é a linha da obra.
-   */
-  weightsAuto: boolean
   genres: string[]
   /** Grupos de favoritos de QUEM COMPARA a que a obra pertence — a recorrência, que aqui é
    *  LINHA e não cabeçalho: ela compara as obras entre si (ver a régua do comparador). */
@@ -87,6 +88,8 @@ export interface CompareWork extends HiatusFields {
   /** `stance` = amada/evitada pelo gosto do usuário (perfil ∪ preferências declaradas) + ênfase 2×. */
   tags: Array<{ slug: string; name: string; groupId: string | null; groupName: string | null; subGroupName: string | null; stance: TagStanceInfo | null }>
   criteria: CompareCriterionEntry[]
+  /** A obra está com a avaliação dos atributos pendente (sem níveis, sem Prevista, sem Chance). */
+  levelsPending: boolean
 }
 
 const GROUP_ID_TO_LABEL: Record<string, string> = Object.fromEntries(
@@ -113,7 +116,7 @@ export async function fetchCompareWorks(
 
   const supabase = createAdminClient()
   const verdictScale = await getVerdictScale()
-  const [works, aiJustifications, tagCatalog, declaredPrefs, profileRow, membership, predictions, weightsConfig] = await Promise.all([
+  const [works, aiJustifications, tagCatalog, declaredPrefs, profileRow, membership, predictions] = await Promise.all([
     getWorksByIds(unique, { adultFilter }),
     supabase
       .from("ai_evaluations")
@@ -134,18 +137,11 @@ export async function fetchCompareWorks(
     // contagem própria daqui. Sem sessão volta vazio, e a linha simplesmente não tem o que
     // mostrar.
     getGroupMembership(),
-    // Interesse PREVISTO, pro painel que explica a Prioridade. Escopado por ids
+    // Interesse PREVISTO, pra linha Interesse. Escopado por ids
     // (≤ MAX_COMPARE_WORKS obras) — `getAllActiveSynopsisPredictions` puxaria a
     // tabela inteira contra a NUVEM, que é onde o app aponta.
     getSynopsisPredictionsByWorkIds(unique),
-    // Qual ênfase dos 9 atributos está EM VIGOR: a inferida do histórico ou a que a
-    // pessoa declarou em `/preferences`. Uma coluna de uma linha — e sem ela o painel
-    // deixaria implícito um fato que a pessoa acredita conhecer (ver o breakdown).
-    supabase.from("formula_config").select("score_weights_auto").limit(1).maybeSingle(),
   ])
-  const weightsAuto = Boolean(
-    (weightsConfig.data as { score_weights_auto?: boolean } | null)?.score_weights_auto,
-  )
   const subGroupBySlug = new Map<string, string>()
   for (const t of tagCatalog) {
     if (t.subGroupName) subGroupBySlug.set(t.slug, t.subGroupName)
@@ -179,7 +175,6 @@ export async function fetchCompareWorks(
       stanceLookup,
       membership.byWork[work.id] ?? [],
       predictions.get(work.id)?.predictedQuality ?? null,
-      weightsAuto,
       verdictScale,
     ),
   )
@@ -192,23 +187,9 @@ function mapWorkToCompare(
   stanceLookup: TagStanceLookup,
   groups: WorkGroupRef[],
   predictedSynopsisQuality: string | null,
-  weightsAuto: boolean,
   /** Régua do Veredito (formula_config) — a MESMA que o /ranking usa. */
   verdictScale: VerdictScale | null,
 ): CompareWork {
-  const scoreByCrit: Record<string, number> = {}
-  for (const cs of work.category_scores ?? []) {
-    scoreByCrit[cs.criterion_slug] = Number(cs.score)
-  }
-  // Obra mixed: a justificativa de `adult_content` é da avaliação que leu as DUAS edições misturadas.
-  // Ela só fala pela nota da edição quando essa nota É a dela (`reused_existing`); senão, sai.
-  const adultEditionSource = (work.category_scores ?? []).find((cs) => cs.criterion_slug === "adult_content") as
-    | { edition_source?: string }
-    | undefined
-  const dropAdultJustification =
-    isMixedEditionState((work as { edition_state?: unknown }).edition_state) &&
-    adultEditionSource?.edition_source !== "reused_existing"
-
   const tags = (work.tags as Array<{ slug?: string; name?: string; tag_group_id?: string | null }> ?? [])
     .filter(Boolean)
     .map((t) => {
@@ -283,14 +264,23 @@ function mapWorkToCompare(
       (work.calculated_scores?.alignment_payload as { confidence?: number } | null)?.confidence ??
       null,
     predictedSynopsisQuality,
-    weightsAuto,
     genres: work.genres ?? [],
     groups,
     tags,
-    criteria: CRITERION_SLUGS.map((slug) => ({
-      slug,
-      score: scoreByCrit[slug] ?? null,
-      aiJustification: slug === "adult_content" && dropAdultJustification ? null : (justifications?.get(slug) ?? null),
-    })),
+    // 🔴 Modo dos níveis: os atributos são os da avaliação em vigor (`attribute_levels`, sem os sob lacre);
+    // obra pendente fica sem nenhum (nunca a v32).
+    criteria: visibleLevelAttributes().map((a) => {
+      const v = work.attribute_levels?.[a.campo]
+      const step = v ? levelStep(a.campo, v.level) : null
+      return {
+        slug: a.campo,
+        score: v ? levelDegree(v, a.campo) : null,
+        level: v?.level ?? null,
+        position: step?.position ?? null,
+        total: step?.total ?? null,
+        aiJustification: null,
+      }
+    }),
+    levelsPending: work.attribute_levels == null,
   }
 }

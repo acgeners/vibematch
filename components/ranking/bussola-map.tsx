@@ -1027,7 +1027,7 @@ function SelectedWork({
     rows === null
       ? linkMode === "groups"
         ? "Entre na sua conta para ver as obras dos seus grupos de favoritos."
-        : "Esta obra não tem as 9 notas de atributo, então não há perfil para comparar."
+        : "Esta obra está com a avaliação dos atributos pendente, então não há perfil para comparar."
       : linkMode === "groups"
         ? "Nenhuma outra obra divide um grupo de favoritos seu com esta."
         : "Nenhuma obra ligada neste critério."

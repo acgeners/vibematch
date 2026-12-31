@@ -1,4 +1,9 @@
 import { getRanking, type RankingFilters, type RankingSortBy, type SortLevel } from "@/server/queries/ranking"
+import { PendingWorksSection } from "@/components/ranking/pending-works-section"
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
+import { parseLevelFilters } from "@/lib/attributes/level-filters"
+import { PendingLevelsNote } from "@/components/ranking/pending-levels-note"
+import type { RankingMeta } from "@/server/queries/ranking"
 import { sanitizeInterestSelection } from "@/lib/interest-sentinels"
 import { canConsumeAi, getHideAvoidedTags, getSessionUserId } from "@/server/queries/current-user"
 import { resolveHideAvoided } from "@/lib/tags/hide-avoided"
@@ -24,7 +29,7 @@ import { RankingTable } from "@/components/ranking/ranking-table"
 import { RankingFilters as RankingFiltersComponent } from "@/components/ranking/ranking-filters"
 import { tierBandWidthSchema } from "@/lib/ranking/tier-config"
 import { SurpriseMeButton } from "@/components/ranking/surprise-me-button"
-import { MOOD_PRESETS_BY_ID } from "@/lib/constants/mood-presets"
+import { activeMoodPreset } from "@/lib/constants/mood-presets"
 import { RankingAiMenu } from "@/components/ranking/ranking-ai-menu"
 import { FavoritesIconLink } from "@/components/ranking/favorites-icon-link"
 import { CRITERION_SLUGS, DEFAULT_CRITERION_SCORE_PRESETS } from "@/types/domain"
@@ -110,7 +115,7 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
   // recomendação. Guardar σ aqui fazia `min_romance=-0.5` virar "≥ −0,5 PONTOS"
   // naquele último, ou seja, filtro nenhum, sem erro e com resultado.
   const moodId = str("mood")
-  const moodPreset = moodId ? MOOD_PRESETS_BY_ID[moodId] : null
+  const moodPreset = activeMoodPreset(moodId)
   // Dispara já, sem await: só entra no caminho crítico quando há mood ativo (que
   // guarda os limiares em σ e precisa convertê-los agora). Fora disso é aguardada
   // no Promise.all lá embaixo, porque a UI precisa dos momentos pra exibir a lente.
@@ -167,6 +172,8 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
     "updated_at", "last_read_at",
     // Critérios IA
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
+    // Níveis dos atributos ORDENADOS (mig 233)
+    ...LEVEL_ATTRIBUTES.filter((a) => a.tipo === "ordenado").map((a) => `lv_${a.campo}`),
   ])
   // Default: ordena pela Nota Prevista e, como desempate, Veredito IA no plano Pago
   // (NULL no Free) ou Alinhamento no Free. Os empates só quebram no EXATO no
@@ -219,8 +226,8 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
   })
   // Mood com sortField sobrescreve o nível 1 (mais peso ao critério do mood)
   // e mantém os demais níveis como fallback estável.
-  if (moodPreset?.sortField) {
-    const moodField = `crit_${moodPreset.sortField}` as RankingSortBy
+  if (moodPreset?.levelSortField) {
+    const moodField = `lv_${moodPreset.levelSortField}` as RankingSortBy
     sortLevels = [{ field: moodField, dir: "desc" }, ...sortLevels.filter((l) => l.field !== moodField)]
   }
 
@@ -296,7 +303,17 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
     adultFilter,
     artFilter,
     sortLevels,
+    // Filtros por NÍVEL dos atributos (mig 233). Os `min_<slug>/max_<slug>` da v32 continuam lidos acima
+    // só para não quebrar a URL, e o `getRanking` os ignora.
+    // O mood (?mood=) soma o recorte DELE em níveis; o que a URL já filtra pelo mesmo atributo vence.
+    levelFilters: (() => {
+      const daUrl = parseLevelFilters((k) => str(k))
+      const doMood = (moodPreset?.levelFilters ?? []).filter((f) => !daUrl.some((u) => u.attribute === f.attribute))
+      return [...daUrl, ...doMood]
+    })(),
   }
+  // As PENDENTES saem da lista ordenada pela Prevista e vão para uma seção própria (alternativa B).
+  const rankingMeta: RankingMeta = { collectPending: true }
 
   // getRanking (a query pesada) roda em paralelo com TUDO que não alimenta `filters`: os
   // metadados do painel (gêneros/tags/status/presets) e as queries independentes da lista.
@@ -308,7 +325,7 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
     scoreThresholds, tierBandWidth, lowCoverageIds, staleAlignmentCount, recalcState, criterionPrefs,
     criterionMoments, highlightWeights, favoriteGroups,
   ] = await Promise.all([
-    getRanking(filters),
+    getRanking(filters, { meta: rankingMeta }),
     getAllGenres(),
     getGenreCatTypes(),
     getAllTags(),
@@ -414,7 +431,22 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
         showAdultFilter
       />
 
+      <PendingLevelsNote meta={{ pendingExcludedByLevel: rankingMeta.pendingExcludedByLevel }} ordersByPrediction={false} />
+
       <RankingTable entries={entries} scoreThresholds={scoreThresholds} defaultSort={defaultSort} sortBasis={sortBasis} isPaid={isPaid} tierBandWidth={effectiveTierBandWidth} criterionPrefs={criterionPrefs} criterionMoments={criterionMoments} highlightWeights={highlightWeights} favoriteGroups={favoriteGroups} />
+
+      <PendingWorksSection
+        rows={(rankingMeta.pendingEntries ?? []).map((e) => ({
+          workId: e.workId,
+          title: e.title,
+          coverUrls: e.coverUrls,
+          publicationStatusId: e.publicationStatusId,
+          personalFitPercentile: e.personalFitPercentile,
+          platformAvg: e.platformAvg,
+          personalStatusSymbol: e.personalStatusSymbol,
+          personalStatus: e.personalStatus,
+        }))}
+      />
     </div>
   )
 }

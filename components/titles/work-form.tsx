@@ -1,5 +1,6 @@
 "use client"
 
+import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { useRouter } from "next/navigation"
 import { refreshChrome } from "@/lib/chrome-refresh"
@@ -717,7 +718,10 @@ export function WorkForm({ workId, workSlug, initialValues, aiEvaluation, aiEval
 
   // Em edição, sempre mostra as notas. Na criação, só mostra se a avaliação IA
   // na criação estiver ligada (senão as notas nem são geradas nessa etapa).
-  const showCriteriaSection = !isCreating || aiEvalOnCreate
+  // 🔴 Modo dos níveis (mig 233): as 9 notas da v32 não aparecem em lugar nenhum do app nem entram em cálculo
+  // — o bloco sai do formulário (cadastro e edição), senão a curadoria editaria uma régua morta ao lado dos
+  // níveis. As notas seguem no banco, intocadas.
+  const showCriteriaSection = !isV32EvaluationBlocked() && (!isCreating || aiEvalOnCreate)
 
   const defaultValues: Partial<WorkFormValues> = {
     ...getEmptyCreateValues(),

@@ -28,13 +28,15 @@ function expressaoVigenteDeIsAdult(): { arquivo: string; expr: string } {
 }
 
 describe("obra com as duas edições aparece nos dois filtros 18+", () => {
-  it("is_adult (quem OCULTA) não inclui obra mixed, salvo decisão manual; r18_only e unknown ligam o gate", () => {
+  it("is_adult (quem OCULTA) só inclui obra mixed pelo nível da versão NORMAL ou por decisão manual; r18_only e unknown ligam o gate", () => {
     const { arquivo, expr } = expressaoVigenteDeIsAdult()
     // Desde a 204 a expressão lê o ESTADO de edição (works.edition_state, espelho de
     // work_edition_state); r19_edition é a ponte = (edition_state = 'mixed'), garantida por CHECK.
     // A decisão humana continua vencendo: o override fica FORA do CASE.
+    // Mig 233 (regra 18+ dos Níveis): `adult_by_level` SÓ SOMA — na mixed é o nível da versão normal
+    // (a adulta já é escondida pelo estado); nas demais, soma ao adult_auto. Nunca libera nada.
     expect(expr, arquivo).toMatch(
-      /^coalesce\(\s*adult_override,\s*case edition_state when 'mixed' then false when 'r18_only' then true when 'unknown' then true else adult_auto end\s*\)$/i,
+      /^coalesce\(\s*adult_override,\s*case edition_state when 'mixed' then adult_by_level when 'r18_only' then true when 'unknown' then true else \(adult_auto or adult_by_level\) end\s*\)$/i,
     )
   })
 

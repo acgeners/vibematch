@@ -46,6 +46,8 @@ const EXT = /\.(ts|tsx)$/
  * allowlist que sobrevive ao próprio motivo é como a varredura ganha um buraco calado.
  */
 const PINADOS: Record<string, string> = {
+  "lib/ai-evaluation/niveis/publico.ts":
+    "PINNED_EXPERIMENT — o avaliador de Níveis é a configuração B aprovada em 27/12/2026 (Opus 5.5, effort medium, sistema 85221d83…). O modelo é parte do que foi medido; seguir o registry trocaria o modelo da avaliação sem nova validação",
   "lib/ai-evaluation/confidence-ruler.ts":
     "HISTORICAL_DATA — `OBSERVED_CONFIDENCE_MAX` é teto de confiança MEDIDO por modelo (max + n, ex. sonnet-4-6 n=1500). O ID é a chave do dado; derivar do registry faria uma medição antiga afirmar o modelo de hoje",
   "lib/synopsis-interest/digest-text-only.ts":
@@ -244,11 +246,22 @@ describe("registry de modelo ATIVO", () => {
     }
   })
 
+  /**
+   * Operação ATIVA cujo modelo é parte do que foi MEDIDO (mesma régua dos arquivos PINNED_EXPERIMENT acima):
+   * seguir o registry trocaria o modelo sem nova validação. O modelo declarado tem de ser o fixado.
+   */
+  const OPERACOES_FIXADAS: Record<string, string> = {
+    attribute_levels: "PINNED_EXPERIMENT — avaliador de níveis, configuração B congelada (Opus 5.5, effort medium)",
+  }
+
   it("operação ATIVA declara um modelo do registry; APOSENTADA não declara nenhum", () => {
     const ativos = new Set<string>(Object.values(ACTIVE_MODELS))
     for (const k of AI_OPERATION_KEYS) {
       const def = AI_OPERATIONS[k]
-      if (def.status === "active") {
+      if (def.status === "active" && OPERACOES_FIXADAS[k]) {
+        expect(OPERACOES_FIXADAS[k]).toMatch(/PINNED_EXPERIMENT/)
+        expect(def.defaultModel).toBe("claude-opus-5-5")
+      } else if (def.status === "active") {
         // Não força Sonnet: Haiku ativo é legítimo nas operações baratas medidas.
         expect(ativos.has(def.defaultModel), `${k} declara modelo fora do registry ativo`).toBe(true)
       } else {

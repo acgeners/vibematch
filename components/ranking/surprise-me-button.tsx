@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { CRITERIA_INFO } from "@/lib/constants/criteria"
+import { differentiatorText } from "@/lib/attributes/level-filters"
 import { LABELS } from "@/lib/constants/ui-labels"
 import { CoverImage } from "@/components/ui/cover-image"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -171,23 +171,12 @@ function SurprisePickCard({ entry, onNavigate }: { entry: RankingEntry; onNaviga
 }
 
 function buildSyntheticJustification(entry: RankingEntry): string {
-  if (entry.differentiators.length > 0) {
-    const parts = entry.differentiators.map((d) => {
-      const info = CRITERIA_INFO[d.slug]
-      return `${info?.emoji ?? ""} ${info?.name ?? d.slug} (+${d.diff.toFixed(1)})`.trim()
-    })
-    return `Destaque vs. vizinhos: ${parts.join(", ")}.`
-  }
-  const topScores = Object.entries(entry.scores)
-    .filter(([, v]) => v != null && v >= 7)
-    .sort((a, b) => (b[1] as number) - (a[1] as number))
-    .slice(0, 2)
-  if (topScores.length === 0) {
-    return "Obra bem-rankeada pelo seu perfil — sem destaque específico vs. vizinhos."
-  }
-  const parts = topScores.map(([slug, score]) => {
-    const info = CRITERIA_INFO[slug]
-    return `${info?.emoji ?? ""} ${info?.name ?? slug} ${(score as number).toFixed(1)}`.trim()
-  })
-  return `Pontos fortes: ${parts.join(", ")}.`
+  // Modo dos níveis (mig 233): o destaque vs. vizinhos sai dos níveis, em palavra. O "Pontos fortes" pelas
+  // notas da v32 ≥ 7 saiu — nível não tem um "alto" comum a todos os atributos.
+  const parts = entry.differentiators
+    .map((d) => differentiatorText(d.slug, entry.levels))
+    .filter((t): t is NonNullable<typeof t> => t != null)
+    .map((t) => `${t.name}: ${t.level}`)
+  if (parts.length > 0) return `Destaque vs. vizinhos: ${parts.join(", ")}.`
+  return "Obra bem-rankeada pelo seu perfil — sem destaque específico vs. vizinhos."
 }

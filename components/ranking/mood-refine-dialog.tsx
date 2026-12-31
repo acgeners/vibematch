@@ -1,5 +1,6 @@
 "use client"
 
+import { visibleLevelAttributes } from "@/lib/attributes/levels"
 import { useEffect, useState } from "react"
 import { Minus, Plus, SlidersHorizontal } from "lucide-react"
 
@@ -13,14 +14,12 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { CRITERIA_INFO } from "@/lib/constants/criteria"
 import { type CriterionSlug } from "@/types/domain"
 import { MAX_COMPARE_WORKS } from "@/lib/compare-config"
 import type { AttributeWeight, MoodExclusionKey, MoodPracticalDimension, MoodRefine } from "@/lib/calculations/mood-refine"
 import { BIPOLAR_DIMENSIONS, MOOD_DIMENSION_INFO, MOOD_EXCLUSION_GROUPS, UNIPOLAR_DIMENSIONS } from "@/lib/ui/mood-dimensions"
 import { MoodPreview, type MoodPreviewWork } from "@/components/ranking/mood-preview"
 import { filterMoodWorks, isMoodActive } from "@/lib/calculations/mood-refine"
-import { VISIBLE_CRITERION_SLUGS } from "@/lib/criteria/visible"
 
 const EMPTY_MOOD: MoodRefine = { attributes: {}, practical: {} }
 
@@ -300,17 +299,18 @@ export function MoodRefineDialog({
               </p>
             )}
             <div className="grid grid-flow-row gap-x-6 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-5">
-              {VISIBLE_CRITERION_SLUGS.map((slug) => {
-                const info = CRITERIA_INFO[slug]
+              {/* Modo dos níveis (mig 233): os atributos ORDENADOS (sem os sob lacre); categoria não tem
+                  "mais" nem "menos" e fica de fora. */}
+              {visibleLevelAttributes().filter((a) => a.tipo === "ordenado").map((a) => {
+                const slug = a.campo as CriterionSlug
                 const cur = mood.attributes[slug] ?? null
                 return (
                   <div
                     key={slug}
                     className="grid max-w-[348px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-0.5"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5 text-[13px]" title={info.name}>
-                      <span aria-hidden>{info.emoji}</span>
-                      <span className="truncate">{info.name}</span>
+                    <span className="flex min-w-0 items-center gap-1.5 text-[13px]" title={a.nome}>
+                      <span className="truncate">{a.nome}</span>
                     </span>
                     <IntensityScale value={cur} onChange={(w) => setAttr(slug, w)} />
                   </div>

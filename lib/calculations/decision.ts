@@ -111,6 +111,21 @@ function clamp(x: number, min: number, max: number): number {
 }
 
 /**
+ * 🔴 Interruptor da transição para os níveis — DESLIGADO por decisão da curadora (D1, 30/12/2026).
+ *
+ * Todo Veredito em vigor é ANTERIOR aos níveis: o consultor que o produziu lia as notas da v32 (o ranking só passa a
+ * ler níveis na `v8`, e só 77 dos 712 Vereditos têm a rodada registrada). Desligado (`false`), a Prioridade é a Nota
+ * Prevista em todas as telas e em toda gravação (/ranking, comparador, tabelas, previsões gravadas); o Veredito segue
+ * guardado e visível como coluna própria, e nada é apagado — religar devolve o ajuste sem recalcular nada.
+ *
+ * ⚠️ Religar só depois de os Vereditos serem refeitos com o consultor dos níveis: a régua do catálogo
+ * (`formula_config.verdict_mean/sd`) é medida sobre TODOS os Vereditos, e enquanto os antigos forem maioria ela
+ * descreve a régua antiga. Religar = `true` aqui + `scripts/rollback/234_rollback.sql` (os textos de `ui_labels`) +
+ * `npm run sync-constants`.
+ */
+export const VERDICT_ADJUSTS_PRIORITY: boolean = false
+
+/**
  * Peso EFETIVO do veredito do LLM nesta obra (0–ALIGN_MAX_WEIGHT).
  *
  * 🔴 Exportada porque a UI que EXPLICA a Prioridade tem que mostrar o mesmo peso
@@ -173,14 +188,12 @@ export interface DecisionScoreInputs {
  * | centrada na mediana | −0,014 | 336/328 | 14.564 | 0,6226 |
  * | **z-pareado (esta)** | **+0,001** | **367/328** | **2.460** | **0,6433** |
  */
-export function computeDecisionScore({
-  expected,
-  alignment,
-  confidence,
-  stale,
-  verdictScale,
-}: DecisionScoreInputs): number | null {
+export function computeDecisionScore(
+  { expected, alignment, confidence, stale, verdictScale }: DecisionScoreInputs,
+  opts: { verdict?: boolean } = {},
+): number | null {
   if (expected == null) return null
+  if (!(opts.verdict ?? VERDICT_ADJUSTS_PRIORITY)) return clamp(expected, 0, 10)
   if (alignment == null || verdictScale == null) return clamp(expected, 0, 10)
 
   const w = decisionAlignWeight(confidence, stale)

@@ -31,6 +31,11 @@ const CHAVES_UNICAS: Record<string, string[][]> = {
   works: [["id"], ["title"]],
   works_owner: [["id"]], // view sobre `works` — herda a unicidade de `works.id`
   category_scores: [["id"], ["work_id", "criterion_slug"]],
+  // migration 233: PK `id`; a view só traz a avaliação em vigor (no máximo uma por obra) e a PK de
+  // `work_attribute_levels` é (evaluation_id, attribute, edition) ⇒ (work_id, attribute, edition) é única na view.
+  attribute_level_evaluations: [["id"]],
+  current_attribute_levels: [["work_id", "attribute", "edition"]],
+  work_attribute_levels: [["evaluation_id", "attribute", "edition"]],
   calculated_scores: [["id"], ["work_id"]],
   ai_api_calls: [["id"]],
   ai_cache_events: [["id"]],

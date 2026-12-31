@@ -1,5 +1,8 @@
 "use client"
 
+import { LevelFilterControls } from "@/components/ranking/level-filter-controls"
+import { visibleLevelAttributes } from "@/lib/attributes/levels"
+import { LEVEL_FILTER_PARAM_PREFIX, describeLevelFilter, parseLevelFilters } from "@/lib/attributes/level-filters"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCallback, useMemo, useState, useTransition } from "react"
 import type { CSSProperties, ReactNode } from "react"
@@ -34,7 +37,6 @@ import { numParam } from "@/lib/ranking/score-threshold"
 import { fmtScore, ScorePill, ScoreThresholdEditor, VotesThresholdEditor } from "@/components/ranking/score-pills"
 import { InterestOtherToggle, QualityToggles } from "@/components/ranking/interest-toggles"
 import type { ScoreDef } from "@/components/ranking/score-pills"
-import { MY_RANGE_STEPS, myRangeParams, ownedSlugs, readMyRangeState } from "@/lib/ranking/my-range"
 import type { IdealRange } from "@/lib/ranking/my-range"
 import type { CriterionScorePresets } from "@/types/domain"
 import { useCollapsedFilters } from "@/lib/use-collapsed-filters"
@@ -131,11 +133,11 @@ const SORTABLE_FIELD_GROUPS: Array<{ label: string; fields: Array<{ value: strin
     ],
   },
   {
+    // Níveis dos atributos ORDENADOS (mig 233), sem os sob lacre. Categoria não ordena.
     label: "Atributos",
-    fields: VISIBLE_CRITERION_SLUGS.map((slug) => ({
-      value: `crit_${slug}`,
-      label: CRITERION_LABELS[slug] ?? slug,
-    })),
+    fields: visibleLevelAttributes()
+      .filter((a) => a.tipo === "ordenado")
+      .map((a) => ({ value: `lv_${a.campo}`, label: a.nome })),
   },
 ]
 
@@ -474,96 +476,6 @@ function SortLevelsSection({ searchParams, updateParams, className, contentClass
         )}
       </div>
     </FilterSection>
-  )
-}
-
-/**
- * "Dentro do meu range" — atalho que preenche os nove limiares por atributo com
- * as faixas ideais do perfil. Ver `lib/ranking/my-range.ts` pro porquê de ele
- * escrever na URL em vez de ter parâmetro próprio.
- *
- * Só é renderizado quando há faixas (`ranges` não vazio) — mesma condição do
- * modo de cor "Minha faixa" na tabela, que é o outro consumidor desse dado.
- */
-function MyRangeToggle({
-  ranges,
-  searchParams,
-  updateParams,
-}: {
-  ranges: Record<string, IdealRange>
-  searchParams: Pick<URLSearchParams, "get">
-  updateParams: (updates: Record<string, string | null>) => void
-}) {
-  const state = readMyRangeState(searchParams, ranges)
-  const owned = ownedSlugs(ranges)
-  if (owned.length === 0) return null
-
-  const apply = (tolerance: number | null) => {
-    // Clicar no degrau já ativo é no-op. Sem isso, reclicar "Desligado" limparia
-    // limiares que a pessoa tinha posto à mão nos mesmos atributos.
-    if (state === tolerance) return
-    updateParams(myRangeParams(ranges, tolerance))
-  }
-
-  return (
-    <TooltipProvider>
-      <div className="flex items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="cursor-help text-[11px] font-normal normal-case tracking-normal text-muted-foreground">
-              Meu range
-            </span>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-xs">
-            Filtra pelas faixas ideais do seu perfil de gosto — o mesmo dado que pinta as células no
-            modo de cor “Minha faixa”. Preenche os limiares dos {owned.length} atributos abaixo, então
-            você pode afrouxar um deles depois.
-          </TooltipContent>
-        </Tooltip>
-        <div className="inline-flex items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
-          <button
-            type="button"
-            onClick={() => apply(null)}
-            aria-pressed={state === null}
-            className={cn(
-              "rounded-md px-2 py-0.5 text-[11px] transition-colors",
-              state === null
-                ? "bg-card font-semibold text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Desligado
-          </button>
-          {MY_RANGE_STEPS.map((step) => (
-            <Tooltip key={step.tolerance}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => apply(step.tolerance)}
-                  aria-pressed={state === step.tolerance}
-                  className={cn(
-                    "rounded-md px-2 py-0.5 text-[11px] transition-colors",
-                    state === step.tolerance
-                      ? "bg-card font-semibold text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {step.label}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">{step.hint}</TooltipContent>
-            </Tooltip>
-          ))}
-        </div>
-        {/* Estado "custom": há limiares nos atributos do range, mas afrouxados à
-            mão. Nenhum botão marcado seria mudo — o rótulo diz por que. */}
-        {state === "custom" && (
-          <span className="text-[11px] font-normal normal-case tracking-normal text-muted-foreground">
-            ajustado
-          </span>
-        )}
-      </div>
-    </TooltipProvider>
   )
 }
 
@@ -929,58 +841,6 @@ function TierBandSection({
 
 // ---- Grade de pills de nota (aba Notas) ----
 
-/** Segmentado Pontos | σ do cabeçalho de "Notas por critério". */
-function CriterionUnitToggle({
-  unit,
-  updateParams,
-  moments,
-}: {
-  unit: CriterionUnit
-  // Sem `searchParams` de propósito: o toggle não LÊ limiar nenhum porque não
-  // reescreve limiar nenhum — trocar de unidade é inócuo por construção.
-  updateParams: (updates: Record<string, string | null>) => void
-  moments: CriterionMoments | null | undefined
-}) {
-  const seg = (active: boolean) =>
-    cn(
-      "inline-flex h-6 items-center rounded px-2 text-[11px] font-medium transition-colors",
-      active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground",
-    )
-  const toggle = (
-    <div className="inline-flex items-center gap-0.5 rounded-md border border-border/65 bg-background/60 p-0.5">
-      <button
-        type="button"
-        onClick={() => updateParams({ crit_unit: null })}
-        aria-pressed={unit === "points"}
-        className={seg(unit === "points")}
-      >
-        Pontos
-      </button>
-      <button
-        type="button"
-        onClick={() => updateParams({ crit_unit: "sd" })}
-        aria-pressed={unit === "sd"}
-        className={seg(unit === "sd")}
-        disabled={!moments}
-      >
-        &sigma;
-      </button>
-    </div>
-  )
-  return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>{toggle}</TooltipTrigger>
-        <TooltipContent className="max-w-xs text-xs leading-relaxed">
-          {moments
-            ? "\u03c3 mede o limiar em desvios-padr\u00e3o contra a m\u00e9dia do catálogo, e n\u00e3o em pontos. \u201cRomance \u2265 7\u201d pega 55% do acervo (a m\u00e9dia j\u00e1 \u00e9 7,4); \u201cHumor \u2265 7\u201d pega 3,5%. Em \u03c3 os dois querem dizer a mesma coisa: quanto acima do normal daquele atributo."
-            : "Indispon\u00edvel: as m\u00e9dias do cat\u00e1logo n\u00e3o puderam ser lidas agora."}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  )
-}
-
 // Presets ≥ configuráveis (migration 132): overrides[slug] ?? default. As demais
 // páginas (ex: /favorites) omitem a prop → cai no default hardcoded [5,6,7,8].
 function buildCriterionScoreDefs(
@@ -1045,7 +905,6 @@ const GENERAL_SCORE_DEFS: ScoreDef[] = [
   { key: "align", emoji: "🤖", label: LABELS.alignment_score.full, minKey: "min_align", maxKey: "max_align", min: 0, max: 100, step: 5, presets: [50, 75, 90] },
   { key: "votes", emoji: "🗳️", label: LABELS.total_votes.full, minKey: "min_votes", maxKey: "max_votes", min: 0, max: 0, step: 1, presets: [], kind: "votes", help:"Soma dos votos das plataformas externas (MyAnimeList, AniList, Kitsu…) — o tamanho da amostra da opinião pública. Quanto mais votos, mais a média do público pesa na Nota Prevista; abaixo do limiar de confiança (marcado ✓ nos presets) a nota é puxada pra IA. Filtrar acima dele deixa só as obras onde a nota externa é estatisticamente confiável." },
 ]
-
 
 function ScorePillGroup({
   title,
@@ -2348,7 +2207,6 @@ export function RankingFilters({
   defaultBand = DEFAULT_TIER_BAND_WIDTH,
   criterionPresets,
   criterionMoments,
-  criterionRanges,
   confidenceVotes,
   showTopN = true,
   showTierBand = true,
@@ -2788,8 +2646,16 @@ export function RankingFilters({
   pushRangeChip("align", LABELS.alignment_score.full, "min_align", "max_align", generalFmt("align"))
   pushRangeChip("platform", LABELS.platform_avg.full, "min_platform_avg", "max_platform_avg", generalFmt("platform"))
   pushRangeChip("votes", LABELS.total_votes.full, "min_votes", "max_votes", generalFmt("votes"))
-  for (const slug of CRITERION_SLUGS) {
-    // Com a lente ligada o chip fala σ, igual ao pill. O valor guardado segue em
+  // Níveis (mig 233): um chip por atributo filtrado, com o texto do dono dos filtros.
+  for (const f of parseLevelFilters((k) => searchParams.get(k))) {
+    activeFilterChips.push({
+      key: `nv-${f.attribute}`,
+      label: describeLevelFilter(f),
+      onClear: () => updateParams({ [`${LEVEL_FILTER_PARAM_PREFIX}${f.attribute}`]: null }),
+    })
+  }
+  for (const slug of [] as string[]) {
+    // v32 (desligado no modo dos níveis). Com a lente ligada o chip fala σ, igual ao pill. O valor guardado segue em
     // pontos — quem traduz é só a exibição. Sem momento pro slug, fica em pontos.
     const m = criterionMoments?.[slug]
     const fmt =
@@ -3630,38 +3496,12 @@ export function RankingFilters({
 
         <TabsContent value="notas">
           <div className="grid gap-3 xl:grid-cols-2">
-            <ScorePillGroup
-              title="Notas por critério"
-              defs={criterionScoreDefs}
-              cols={2}
-              searchParams={searchParams}
-              updateParams={updateParams}
-              headerAction={
-                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
-                  {/* Faixas ideais do perfil viram limiares nos nove pills abaixo.
-                      Some sozinho quando não há perfil. */}
-                  {criterionRanges && (
-                    <MyRangeToggle
-                      ranges={criterionRanges}
-                      searchParams={searchParams}
-                      updateParams={updateParams}
-                    />
-                  )}
-                  {/* `undefined` = a página não oferece a lente (ex: /favorites, que
-                      não busca os momentos) → some com o seletor. `null` = ela
-                      oferece mas a leitura falhou → seletor desabilitado, com a
-                      explicação. Um estado só pros dois fazia o /favorites acusar
-                      uma falha que nunca houve. */}
-                  {criterionMoments !== undefined && (
-                    <CriterionUnitToggle
-                      unit={criterionUnit}
-                      updateParams={updateParams}
-                      moments={criterionMoments}
-                    />
-                  )}
-                </div>
-              }
-            />
+            {/* 🔴 Modo dos níveis (mig 233): os limiares em PONTOS da v32 ("Notas por critério", a lente σ e
+                "Dentro do meu range") saíram — filtrar pela v32 ao lado dos níveis seria misturar as réguas.
+                A faixa ideal do perfil volta quando o perfil de gosto for refeito com os níveis. */}
+            <FilterSection title="Atributos (níveis)">
+              <LevelFilterControls searchParams={searchParams} updateParams={updateParams} />
+            </FilterSection>
             <ScorePillGroup
               title="Notas gerais"
               defs={GENERAL_SCORE_DEFS}

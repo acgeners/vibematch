@@ -1,5 +1,6 @@
 "use server"
 
+import { V32_RETIRED_MESSAGE, isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
 import { revalidatePath, revalidateTag } from "next/cache"
 import { acquireAndPersistWorkReviews } from "@/lib/external/acquire-reviews"
 import { inferAndPersistTagsForWork } from "@/lib/tags/auto-infer"
@@ -69,6 +70,8 @@ export async function prepareAndEvaluate(
   const gate = await ensureAdmin()
   if (!gate.ok) return { kind: "error", error: gate.error }
   if (!workId) return { kind: "error", error: "Obra inválida." }
+  // Modo dos níveis: a v32 está aposentada — recusa ANTES dos passos pagos de preparo (digest, tags).
+  if (isV32EvaluationBlocked()) return { kind: "error", error: V32_RETIRED_MESSAGE }
 
   const antes = await loadEvalPrepForWork(workId)
 

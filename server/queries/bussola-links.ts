@@ -1,9 +1,11 @@
 import "server-only"
 
+import { loadCurrentLevels } from "@/server/queries/attribute-levels"
+import { LEVEL_ATTRIBUTES, isLevelSealed, levelsUsable, sealedLevelAttributes } from "@/lib/attributes/levels"
+import { levelDegree, listLevelsFrom } from "@/lib/attributes/level-filters"
 import { unstable_cache } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllRows } from "@/lib/supabase/paginate"
-import { SCORING_CRITERION_SLUGS } from "@/lib/calculations/scoring-features"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
 import {
   PROFILE_LIST_MAX,
@@ -30,16 +32,10 @@ interface WorkMetaRow {
   edition_state: string | null
 }
 
-interface ScoreRow {
-  work_id: string
-  criterion_slug: string
-  score: number | null
-}
-
 interface CatalogIndex {
   /** Obras ativas do catálogo (título e selo), para dar nome às ligações. */
   works: BussolaLinkedWork[]
-  /** As 9 notas de cálculo, só das obras que têm as 9. */
+  /** Os níveis ordenados (em degraus), só das obras com a avaliação em vigor. */
   vectors: AttributeVectorRow[]
 }
 
@@ -51,7 +47,7 @@ const toLinked = (r: WorkMetaRow): BussolaLinkedWork => ({
 })
 
 /**
- * Índice do catálogo para as ligações: títulos e o vetor das 9 notas de cada obra ativa. É
+ * Índice do catálogo para as ligações: títulos e o vetor dos níveis ordenados de cada obra ativa. É
  * catálogo (sem dado pessoal), então cabe em cache compartilhado; 1h de validade porque as notas
  * mudam por reavaliação, que é rara, e um "mesmo perfil" de uma hora atrás não engana ninguém.
  *
@@ -61,40 +57,34 @@ const toLinked = (r: WorkMetaRow): BussolaLinkedWork => ({
 const getCatalogIndex = unstable_cache(
   async (): Promise<CatalogIndex> => {
     const supabase = createAdminClient()
-    const [workRows, scoreRows] = await Promise.all([
+    // Modo dos níveis (mig 233): o "perfil" é o vetor dos atributos ORDENADOS em degraus (sem os sob lacre),
+    // da avaliação em vigor. Obra pendente fica fora do "mesmo perfil" (nunca o vetor da v32 no lugar).
+    // Obra mixed: o Conteúdo Adulto da versão NORMAL (o índice é compartilhado entre quem vê e quem esconde 18+).
+    const [workRows, levels] = await Promise.all([
       fetchAllRows<WorkMetaRow>(
         () => supabase.from("works").select("id, title, is_adult, edition_state").eq("is_archived", false),
         { orderBy: ["id"], label: "bussola: obras" },
       ),
-      fetchAllRows<ScoreRow>(
-        () =>
-          supabase
-            .from("category_scores")
-            .select("work_id, criterion_slug, score")
-            .in("criterion_slug", [...SCORING_CRITERION_SLUGS]),
-        { orderBy: ["work_id", "criterion_slug"], label: "bussola: notas" },
-      ),
+      loadCurrentLevels(supabase),
     ])
 
     const works = workRows.map(toLinked)
-    const slot = new Map<string, number>(SCORING_CRITERION_SLUGS.map((s, i) => [s, i]))
-    const byWork = new Map<string, Array<number | null>>()
-    for (const r of scoreRows) {
-      const i = slot.get(r.criterion_slug)
-      if (i == null) continue
-      const v = byWork.get(r.work_id) ?? Array<number | null>(SCORING_CRITERION_SLUGS.length).fill(null)
-      v[i] = r.score == null ? null : Number(r.score)
-      byWork.set(r.work_id, v)
-    }
+    // Dimensões FIXAS (todo vetor do mesmo tamanho, na mesma ordem): os ordenados visíveis.
+    const campos = LEVEL_ATTRIBUTES.filter((a) => a.tipo === "ordenado" && !isLevelSealed(a.campo)).map((a) => a.campo)
     const vectors: AttributeVectorRow[] = []
-    for (const w of works) {
-      const v = byWork.get(w.id)
-      if (!v || v.some((x) => x == null || !Number.isFinite(x))) continue
+    for (const [i, w] of works.entries()) {
+      const wl = levels.get(w.id)
+      if (!wl || !levelsUsable(wl, workRows[i].edition_state).ok) continue
+      const lista = listLevelsFrom(wl, wl.twoVersions ? "normal" : null)
+      const v = campos.map((c) => levelDegree(lista[c], c))
+      if (v.some((x) => x == null)) continue
       vectors.push({ ...w, vector: v as number[] })
     }
     return { works, vectors }
   },
-  ["bussola-catalog-index-v1"],
+  // O lacre muda as dimensões do vetor (atributo sob lacre fica fora): a chave acompanha, para o fim do
+  // lacre não misturar vetores de tamanhos diferentes no cache.
+  [`bussola-catalog-index-v2-niveis-${[...sealedLevelAttributes()].sort().join(",") || "sem-lacre"}`],
   { revalidate: 3600 },
 )
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
+import { NIVEIS_ATRIBUTOS } from "@/lib/ai-evaluation/niveis/atributos"
 
 /**
  * Dois vazamentos da versão R18 na versão NORMAL de obras `mixed` (fase 2), pelos caminhos que não
@@ -62,49 +63,63 @@ const linhaVitrine = (id: string, avg: number, adulto: number, edition_state: st
     category_scores: notas(adulto),
   },
 })
-const ed = (work_id: string, edition: string, score: number | null, source: string) => ({
-  work_id, edition, criterion_slug: "adult_content", score, source,
-  status: source === "not_rated" ? "not_rated" : source === "inferred_base" ? "provisional" : "rated", confidence: null,
+
+// ── vitrine: modo dos níveis (mig 233) ──────────────────────────────────────────────────────
+const linhaNivel = (work_id: string, attribute: string, level: string, edition: "obra" | "normal" = "obra") => {
+  const a = NIVEIS_ATRIBUTOS.find((x) => x.campo === attribute)!
+  return { work_id, attribute, edition, level, level_index: a.niveis.indexOf(level), ordered: a.tipo === "ordenado", low_confidence: false, origin: "ia" }
+}
+const avaliacaoNiveis = (work_id: string, opts: { adulta: string; normal?: string }) => ({
+  evaluation: { id: `e-${work_id}`, work_id, evaluated_at: "2026-12-30T00:00:00Z", evidence_as_of: "2026-12-27T00:00:00Z", evidence_source: "x", evidence_flags: [], prompt_version: "niveis-b1", config_id: "B", two_versions: opts.normal != null, summary: null },
+  rows: [
+    ...NIVEIS_ATRIBUTOS.map((a) => linhaNivel(work_id, a.campo, a.campo === "conteudo_adulto" ? opts.adulta : a.niveis[0])),
+    ...(opts.normal ? [linhaNivel(work_id, "conteudo_adulto", opts.normal, "normal")] : []),
+  ],
 })
 
-describe("vitrine pública — a obra mixed mostra a nota DA EDIÇÃO de quem olha (visitante ⇒ normal)", () => {
+describe("vitrine pública — só obra COM avaliação de níveis; a mixed mostra o nível da versão NORMAL", () => {
   beforeEach(() => { vi.resetModules(); settings.hideAdult = false; settings.session = null })
+  const comNiveis = (...as: Array<ReturnType<typeof avaliacaoNiveis>>) => ({
+    attribute_level_evaluations: as.map((x) => x.evaluation),
+    current_attribute_levels: as.flatMap((x) => x.rows),
+  })
 
-  it("mixed no topo com nota AVALIADA da normal: aparece com ela — nunca o 9,5 misturado", async () => {
+  it("mixed no topo: aparece com o Conteúdo Adulto da versão NORMAL — nunca o da adulta", async () => {
     banco = {
       calculated_scores: [linhaVitrine("mixed", 8.9, 9.5, "mixed"), linhaVitrine("single", 8.5, 2, null)],
-      work_edition_scores: [ed("mixed", "normal", 6, "reused_existing"), ed("mixed", "r18", 9.5, "reused_existing")],
+      ...comNiveis(avaliacaoNiveis("mixed", { adulta: "O foco", normal: "Preliminares ou ato fora de cena" })),
     }
     const { getSpotlightWork } = await import("@/server/queries/public-showcase")
     const w = await getSpotlightWork()
     expect(w?.id).toBe("mixed")
-    expect(w?.scores.find((s) => s.slug === "adult_content")?.score).toBe(6)
+    expect(w?.levels.find((l) => l.attribute === "conteudo_adulto")?.level).toBe("Preliminares ou ato fora de cena")
   })
 
-  it("mixed cuja normal só tem o baseline 5,0 (não é leitura) fica de fora — a vitrine diz 'leitura da IA'", async () => {
+  it("obra PENDENTE (sem avaliação de níveis) não entra — nem com as notas da v32 completas", async () => {
     banco = {
-      calculated_scores: [linhaVitrine("mixed", 8.9, 9.5, "mixed"), linhaVitrine("single", 8.5, 2, null)],
-      work_edition_scores: [ed("mixed", "normal", 5, "inferred_base"), ed("mixed", "r18", 9.5, "reused_existing")],
+      calculated_scores: [linhaVitrine("pendente", 8.9, 2, null), linhaVitrine("single", 8.5, 2, null)],
+      ...comNiveis(avaliacaoNiveis("single", { adulta: "Nada" })),
     }
     const { getSpotlightWork } = await import("@/server/queries/public-showcase")
     expect((await getSpotlightWork())?.id).toBe("single")
   })
 
-  it("mixed SEM nota na normal: não tem os critérios completos e não é escolhida (nada de fallback para a R18)", async () => {
+  it("avaliação feita como obra de UMA versão numa obra que hoje é mixed: fica de fora (estrutura mudou)", async () => {
     banco = {
-      calculated_scores: [linhaVitrine("mixed", 8.9, 9.5, "mixed"), linhaVitrine("single", 8.5, 2, null)],
-      work_edition_scores: [ed("mixed", "normal", null, "not_rated"), ed("mixed", "r18", 9.5, "reused_existing")],
+      calculated_scores: [linhaVitrine("mudou", 8.9, 2, "mixed"), linhaVitrine("single", 8.5, 2, null)],
+      ...comNiveis(avaliacaoNiveis("mudou", { adulta: "Nada" }), avaliacaoNiveis("single", { adulta: "Nada" })),
     }
     const { getSpotlightWork } = await import("@/server/queries/public-showcase")
-    const w = await getSpotlightWork()
-    expect(w?.id).toBe("single")
-    expect(w?.scores.find((s) => s.slug === "adult_content")?.score).toBe(2)
+    expect((await getSpotlightWork())?.id).toBe("single")
   })
 
-  it("obra NÃO-mixed segue a nota de sempre", async () => {
-    banco = { calculated_scores: [linhaVitrine("single", 8.5, 7.5, "single")], work_edition_scores: [] }
+  it("os atributos sob lacre não chegam à vitrine", async () => {
+    banco = { calculated_scores: [linhaVitrine("single", 8.5, 2, null)], ...comNiveis(avaliacaoNiveis("single", { adulta: "Nada" })) }
     const { getSpotlightWork } = await import("@/server/queries/public-showcase")
-    expect((await getSpotlightWork())?.scores.find((s) => s.slug === "adult_content")?.score).toBe(7.5)
+    const attrs = (await getSpotlightWork())?.levels.map((l) => l.attribute) ?? []
+    expect(attrs).not.toContain("tragedia")
+    expect(attrs).not.toContain("protagonista_marcante")
+    expect(attrs.length).toBe(13)
   })
 })
 

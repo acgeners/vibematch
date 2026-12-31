@@ -35,19 +35,13 @@ describe("arquitetura: σ é lente de exibição, a URL guarda pontos", () => {
     expect(code).not.toContain("sigmaToScore")
   })
 
-  it("o seletor de unidade só mexe em crit_unit — nunca em min_/max_", () => {
+  it("modo dos níveis (mig 233): o seletor Pontos | σ dos atributos saiu do painel", () => {
+    // A unidade σ era uma LENTE sobre as notas 0–10 da v32. Os atributos agora filtram por NÍVEL
+    // (`nv_<atributo>`), que não tem unidade a trocar. Se o seletor voltar, a régua antiga vale de novo:
+    // ele só pode escrever `crit_unit`, nunca `min_`/`max_` (trocar de unidade tem de ser inócuo).
     const code = stripComments(readFileSync(FILTERS, "utf8"))
-    const toggle = code.slice(
-      code.indexOf("function CriterionUnitToggle"),
-      code.indexOf("function buildCriterionScoreDefs"),
-    )
-    expect(toggle.length, `${FILTERS}: não achei o CriterionUnitToggle`).toBeGreaterThan(0)
-    expect(toggle).toContain('updateParams({ crit_unit: "sd" })')
-    expect(toggle).toContain("updateParams({ crit_unit: null })")
-    expect(
-      toggle,
-      "o toggle está reescrevendo limiar — trocar de unidade tem que ser inócuo",
-    ).not.toMatch(/min_|max_/)
+    expect(code).not.toContain("function CriterionUnitToggle")
+    expect(code).toContain("<LevelFilterControls")
   })
 
   it("quem lê a URL fora do /ranking continua interpretando PONTOS, sem saber de σ", () => {

@@ -59,7 +59,8 @@ describe("o que compara é LINHA, o que identifica é cabeçalho", () => {
     //   v6 → v7: entra a linha "grupos" (recorrência nos grupos de favoritos).
     //   v7 → v8: entra "tags-density" (o % de tags amadas/evitadas).
     //   v8 → v9: entra "score:art" (Arte) no grupo Notas.
-    expect(drawer).toContain('const ROWS_CONFIG_STORAGE_KEY = "compare_rows_config_v9"')
+    //   v9 → v10: modo dos níveis (mig 233) — as linhas dos critérios da v32 viram `nv:<atributo>`.
+    expect(drawer).toContain('const ROWS_CONFIG_STORAGE_KEY = "compare_rows_config_v10"')
   })
 })
 

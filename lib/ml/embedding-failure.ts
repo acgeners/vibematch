@@ -26,6 +26,7 @@ export type EmbeddingFailureKind =
   | "rede"
   | "gravacao"
   | "codigo_nao_canonico"
+  | "teto_de_custo"
   | "desconhecido"
 
 /** Um motivo de falha e quantas obras caíram por ele. Serializável (volta da server action). */
@@ -146,6 +147,9 @@ export function describeEmbeddingFailure(f: Pick<EmbeddingFailure, "kind" | "det
         : `a gravação no banco falhou: ${f.detail}`
     case "codigo_nao_canonico":
       // O texto da guarda já diz o motivo e a saída; nada foi cobrado.
+      return f.detail
+    case "teto_de_custo":
+      // O texto diz a estimativa e o teto; o que não foi enviado não foi cobrado.
       return f.detail
     case "desconhecido":
       return f.detail

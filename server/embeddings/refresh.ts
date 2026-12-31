@@ -47,6 +47,18 @@ const PAGE_SIZE = 200
  */
 export const WRITE_BATCH_SIZE = 5
 
+/**
+ * 🔴 Teto rígido de UMA execução (D3, 30/12/2026: o re-embed do catálogo sem as notas da v32 foi autorizado até
+ * US$0,10; a estimativa é ~US$0,03). Recusa ANTES de chamar a OpenAI se a estimativa passar, e para antes do lote
+ * seguinte se o gasto real mais a estimativa do lote passarem. text-embedding-3-small: US$0,02 por milhão de tokens.
+ */
+export const EMBEDDING_REFRESH_MAX_USD = 0.1
+const USD_POR_MTOK = 0.02
+/** Estimativa CONSERVADORA: 2 caracteres por token (o texto destas obras dá ~4). Erra para cima, de propósito. */
+export const estimarTokens = (texto: string) => Math.ceil(texto.length / 2)
+export const custoDeTokens = (tokens: number) => (tokens / 1_000_000) * USD_POR_MTOK
+const usd = (v: number) => `US$${v.toFixed(4).replace(".", ",")}`
+
 /** Esperas antes de repetir uma gravação que passou do tempo (3 tentativas no total). */
 const WRITE_RETRY_DELAYS_MS = [1_000, 3_000]
 
@@ -296,6 +308,17 @@ export async function countStaleEmbeddings(): Promise<EmbeddingsPendingCount> {
 }
 
 /**
+ * O que o próximo "Atualizar embeddings" enviaria e quanto custaria, pela MESMA estimativa conservadora do teto
+ * (sem chamar a OpenAI). Para conferir, antes da publicação, que o re-embed cabe no teto.
+ */
+export async function estimateEmbeddingsRefresh(): Promise<{ pending: number; caracteres: number; tokensEstimados: number; usdEstimado: number; teto: number }> {
+  const { candidates } = await loadEmbeddingCandidates()
+  const caracteres = candidates.reduce((s, c) => s + c.text.length, 0)
+  const tokens = candidates.reduce((s, c) => s + estimarTokens(c.text), 0)
+  return { pending: candidates.length, caracteres, tokensEstimados: tokens, usdEstimado: custoDeTokens(tokens), teto: EMBEDDING_REFRESH_MAX_USD }
+}
+
+/**
  * Identifica obras com embedding desatualizado e re-embeda apenas elas.
  *
  * Critério "desatualizado": `input_hash` da obra atual difere do que está
@@ -320,14 +343,34 @@ export async function refreshEmbeddings(): Promise<RefreshEmbeddingsResult> {
     }
   }
 
-  const { refreshed, failed, failures, totalTokens } = await embedAndUpsert(supabase, candidates)
+  const estimado = custoDeTokens(candidates.reduce((s, c) => s + estimarTokens(c.text), 0))
+  if (estimado > EMBEDDING_REFRESH_MAX_USD) {
+    // Nada é enviado: a estimativa conservadora já passa do teto.
+    return {
+      totalWorks,
+      skipped,
+      refreshed: 0,
+      tokensUsed: 0,
+      estimatedCostUsd: 0,
+      failed: candidates.length,
+      failures: [
+        {
+          kind: "teto_de_custo",
+          detail: `a estimativa (${usd(estimado)} para ${candidates.length} obras) passa do teto de ${usd(EMBEDDING_REFRESH_MAX_USD)} por execução; nada foi enviado`,
+          works: candidates.length,
+        },
+      ],
+    }
+  }
+
+  const { refreshed, failed, failures, totalTokens } = await embedAndUpsert(supabase, candidates, EMBEDDING_REFRESH_MAX_USD)
 
   return {
     totalWorks,
     skipped,
     refreshed,
     tokensUsed: totalTokens,
-    estimatedCostUsd: (totalTokens / 1_000_000) * 0.02,
+    estimatedCostUsd: custoDeTokens(totalTokens),
     failed,
     failures,
   }
@@ -346,6 +389,7 @@ export async function refreshEmbeddings(): Promise<RefreshEmbeddingsResult> {
 async function embedAndUpsert(
   supabase: ReturnType<typeof createAdminClient>,
   candidates: Candidate[],
+  maxUsd: number = EMBEDDING_REFRESH_MAX_USD,
 ): Promise<{
   refreshed: number
   failed: number
@@ -366,6 +410,16 @@ async function embedAndUpsert(
 
   for (let i = 0; i < candidates.length; i += MAX_BATCH_SIZE) {
     const chunk = candidates.slice(i, i + MAX_BATCH_SIZE)
+    const estimadoDoLote = custoDeTokens(chunk.reduce((s, c) => s + estimarTokens(c.text), 0))
+    if (custoDeTokens(totalTokens) + estimadoDoLote > maxUsd) {
+      const restantes = candidates.length - i
+      registrar(
+        "teto_de_custo",
+        `o teto de ${usd(maxUsd)} por execução seria passado (gasto até aqui ${usd(custoDeTokens(totalTokens))}); ${restantes} obras não foram enviadas`,
+        restantes,
+      )
+      break
+    }
     try {
       const { vectors, tokensUsed } = await embedTexts(chunk.map((c) => c.text))
       totalTokens += tokensUsed

@@ -1,4 +1,5 @@
 import { LABELS } from "@/lib/constants/ui-labels"
+import { VERDICT_ADJUSTS_PRIORITY } from "@/lib/calculations/decision"
 import { CHANCE_LABELS } from "@/lib/calculations/forces"
 import {
   EXPECTED_BASELINE_FEATURES,
@@ -137,8 +138,9 @@ const MEDIDAS: ReadonlyArray<Omit<ScoreEntry, "role" | "note">> = [
     slug: "decision",
     producer: "calculo",
     scale: "0–10",
-    summary:
-      "O número que ordena o /ranking. Parte da Nota Prevista e só se afasta dela quando a obra tem um Veredito IA — que entra como desvio da própria média, ajustando a previsão em vez de substituí-la.",
+    summary: VERDICT_ADJUSTS_PRIORITY
+      ? "O número que ordena o /ranking. Parte da Nota Prevista e só se afasta dela quando a obra tem um Veredito IA — que entra como desvio da própria média, ajustando a previsão em vez de substituí-la."
+      : "O número que ordena o /ranking. Durante a troca para os atributos em níveis ela é igual à Nota Prevista: o Veredito IA fica guardado e visível, mas fora da Prioridade.",
     feedsExpected: "é o resultado dela",
     where: "/ranking · comparador",
     movedBy: ["category_scores", "user_score", "tag_preferences"],

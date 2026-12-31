@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { PROMPT_VERSION } from "@/lib/ai-evaluation/service"
-import { SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
+import { ACTIVE_SCORING_CONTRACT, LEVEL_SCORING_CONTRACT, SCORING_CONTRACT } from "@/lib/calculations/scoring-contract"
+import { NIVEIS_PROMPT_VERSION } from "@/lib/ai-evaluation/niveis/config"
 import { NON_SCORING_CRITERION_SLUGS, SCORING_CRITERION_SLUGS } from "@/lib/calculations/scoring-features"
 import { resolveTransitionalFantasy } from "@/lib/calculations/fantasy-scoring-transition"
 import { buildWork, type RawWork } from "@/server/actions/calculations"
@@ -165,5 +166,30 @@ describe(`SCORING_CONTRACT ${SCORING_CONTRACT} descreve o scoring que o código 
       .toEqual({ value: 8, source: "fantasy_nobility_legacy" })
     expect(resolveTransitionalFantasy([{ criterion_slug: "fantasy", score: 2 }]), bump)
       .toEqual({ value: 2, source: "fantasy_real_fallback" })
+  })
+})
+
+/**
+ * Modo dos níveis (migration 233): o contrato que o código GRAVA (`ACTIVE_SCORING_CONTRACT`) e a versão de
+ * prompt dos níveis têm de estar na migration. A 233 ACRESCENTA o contrato à lista (`array(select distinct
+ * unnest(...))`), forma que o replay acima não lê — por isso o pin aqui é próprio, sobre o arquivo.
+ */
+describe("contrato dos níveis: código × migration 233", () => {
+  const sql = semComentarios(readFileSync(join(DIR, "233_niveis_dos_atributos.sql"), "utf8"))
+
+  it("o contrato ativo é o dos níveis", () => {
+    expect(ACTIVE_SCORING_CONTRACT).toBe(LEVEL_SCORING_CONTRACT)
+  })
+
+  it(`a 233 acrescenta ${LEVEL_SCORING_CONTRACT} aos contratos permitidos, sem tirar os outros`, () => {
+    expect(sql).toMatch(new RegExp(`scoring_contracts\\s*=\\s*array\\(select distinct unnest\\(scoring_contracts \\|\\| array\\['${LEVEL_SCORING_CONTRACT}'\\]\\)`))
+  })
+
+  it(`a versão de prompt dos níveis (${NIVEIS_PROMPT_VERSION}) é a que o banco aceita`, () => {
+    expect(sql).toMatch(new RegExp(`level_prompt_versions text\\[\\] not null default array\\['${NIVEIS_PROMPT_VERSION}'\\]`))
+  })
+
+  it("a 233 não liga o enforce", () => {
+    expect(sql).not.toMatch(/enforce\s*=\s*true/i)
   })
 })

@@ -1,4 +1,5 @@
 import "server-only"
+import { loadCurrentLevels } from "@/server/queries/attribute-levels"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { fetchUserRecalcWorks } from "@/server/queries/recalc-works"
 import { computeRecalc, buildWork, type RawWork } from "@/server/actions/calculations"
@@ -107,7 +108,11 @@ export async function recalculateForUser(userId: string): Promise<UserRecalcResu
   // As colunas pessoais que vieram de `works` são as do DONO — trocadas pelas DELA.
   const rawWorks = withOwnerLabels(worksRes.data as unknown as RawWork[], labels)
   const editionCtx = { hideAdult: editionSettings.hideAdult, rowsByWork: groupEditionRows(editionRows) }
-  const works = rawWorks.map((raw) => buildWork(raw, biasMap, editionCtx))
+  // Modo dos níveis (mig 233): os mesmos níveis do catálogo (são da OBRA, não da pessoa).
+  const levelsByWork = await loadCurrentLevels(supabase)
+  const works = rawWorks
+    .map((raw) => ({ ...raw, attribute_levels: levelsByWork.get(raw.id) ?? null }))
+    .map((raw) => buildWork(raw, biasMap, editionCtx, { levelMode: true }))
 
   const { rows, expectedPredictor } = computeRecalc({
     works,
@@ -118,6 +123,7 @@ export async function recalculateForUser(userId: string): Promise<UserRecalcResu
     includeQuality: false,
     aiQualityByWork: new Map(),
     effectiveInterestByWork: new Map(),
+    levelMode: true,
   })
 
   const hasModel = !expectedPredictor.isStub && labels.labelledCount >= MIN_TRAIN

@@ -1,4 +1,8 @@
 import type { Metadata } from "next"
+import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
+import { parseLevelFilters } from "@/lib/attributes/level-filters"
+import { PendingLevelsNote } from "@/components/ranking/pending-levels-note"
+import type { RankingMeta } from "@/server/queries/ranking"
 import { redirect } from "next/navigation"
 import { sanitizeInterestSelection } from "@/lib/interest-sentinels"
 import Link from "next/link"
@@ -130,6 +134,8 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
     "publication_status", "personal_status", "ai_eval_status",
     "updated_at", "last_read_at",
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
+    // Níveis dos atributos ORDENADOS (mig 233)
+    ...LEVEL_ATTRIBUTES.filter((a) => a.tipo === "ordenado").map((a) => `lv_${a.campo}`),
   ])
   // Em "Em vários grupos" a recorrência é o assunto da página, então ela ordena — com a
   // Prevista logo abaixo, porque a recorrência empata muito (são 4 valores possíveis hoje).
@@ -253,11 +259,14 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
     artFilter,
     groupCountByWorkId: groupCountsFrom(membership),
     sortLevels,
+    // Filtros por NÍVEL dos atributos (mig 233). Os `min_<slug>/max_<slug>` da v32 o getRanking ignora.
+    levelFilters: parseLevelFilters((k) => str(k)),
   }
+  const rankingMeta: RankingMeta = {}
 
   const [entries, allGenres, allTags, statusOptions, favSummary, scoreThresholds, savedPresets, criterionPrefs, canAi, catalog, recentRecs, allGroups, criterionMoments] =
     await Promise.all([
-      getRanking(filters),
+      getRanking(filters, { meta: rankingMeta }),
       getAllGenres(),
       getAllTags(),
       getStatusOptions(),
@@ -419,6 +428,8 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
         showGroupsSort
         showAdultFilter
       />
+
+      <PendingLevelsNote meta={rankingMeta} ordersByPrediction />
 
       <WorkTable
         verdictScale={verdictScale}

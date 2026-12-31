@@ -11,7 +11,7 @@ export default defineConfig({
     // lá dependem de arquivos temporários e de outros worktrees, e pintavam a suíte de vermelho
     // sem nenhum teste versionado falhar.
     exclude: [...configDefaults.exclude, "services/**", "Auditoria/**"],
-    setupFiles: ["tests/setup/jsdom-lacunas.ts"],
+    setupFiles: ["tests/setup/jsdom-lacunas.ts", "tests/setup/v32-maquinaria.ts"],
   },
   resolve: {
     alias: {

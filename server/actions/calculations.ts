@@ -73,7 +73,11 @@ import { toExplanationPayload } from "@/lib/calculations/expected-explanation"
 import type { ExpectedExplanationColumn, ExpectedExplanationPayload } from "@/lib/calculations/expected-explanation"
 import { fetchAllEditionScores, loadMixedEditionSettingsFor } from "@/server/queries/edition-scores"
 import { readFantasyDrift, scoringCriteriaSignature } from "@/server/queries/fantasy-drift"
-import { SCORING_CONTRACT, conferirContratoDoCalculo, mensagemDeContratoQuebrado } from "@/lib/calculations/scoring-contract"
+import { SCORING_CONTRACT, LEVEL_SCORING_CONTRACT, conferirContratoDoCalculo, mensagemDeContratoQuebrado } from "@/lib/calculations/scoring-contract"
+import { LEVEL_MODEL_FEATURES, levelFeatureMap, levelsUsable, trainingAdultEdition } from "@/lib/attributes/levels"
+import type { WorkLevels } from "@/lib/attributes/levels"
+import { loadCurrentLevels } from "@/server/queries/attribute-levels"
+import { fetchAllRows } from "@/lib/supabase/paginate"
 import { exigirContratoDeScoring } from "@/server/queries/canonical-contract"
 import { assertRecalcCodeAllowed } from "@/server/recalc/code-guard"
 import { reconcileStructuralInferenceForRecalc, recalcPendingAfter } from "@/server/editions/structural-inference-sync"
@@ -154,6 +158,11 @@ export interface RawWork {
    * `null` = desconhecida (histórico). Mesclado do espelho por `withOwnerLabels`.
    */
   read_edition?: string | null
+  /**
+   * Os níveis da avaliação EM VIGOR (mig 233), anexados por quem carrega (`loadCurrentLevels`). Só o
+   * modo dos níveis os lê; `null`/ausente = obra PENDENTE (sem Prevista, sem Chance, fora do treino).
+   */
+  attribute_levels?: WorkLevels | null
 }
 
 /**
@@ -272,6 +281,11 @@ interface WorkComputed {
   /** Chance de gostar 0–100 (Força 1 da Bússola). NULL quando o modelo é stub. */
   chanceScore: number | null
   chanceIsStub: boolean
+  /**
+   * Modo dos níveis: a obra tem avaliação válida em vigor E ela casa com a estrutura de versões de hoje.
+   * Sem isto a obra é PENDENTE. No modo antigo (v32) é sempre `false` e não é lido.
+   */
+  hasLevels: boolean
 }
 
 const CURRENT_YEAR = new Date().getFullYear()
@@ -289,7 +303,13 @@ function detectOrigin(originalTitle: string | null): string {
   return "other"
 }
 
-export function buildWork(raw: RawWork, biasMap: AttributeBiasMap, edition?: RecalcEditionContext): WorkComputed {
+export function buildWork(
+  raw: RawWork,
+  biasMap: AttributeBiasMap,
+  edition?: RecalcEditionContext,
+  opts: { levelMode?: boolean } = {},
+): WorkComputed {
+  if (opts.levelMode) return withLevelMaps(buildWork(raw, biasMap, edition), raw, edition)
   const categoryScores: CategoryScoreMap = {}
   const withSource: Partial<Record<CriterionSlug, CategoryScoreWithSource>> = {}
   for (const cs of raw.category_scores ?? []) {
@@ -442,7 +462,88 @@ export function buildWork(raw: RawWork, biasMap: AttributeBiasMap, edition?: Rec
     netName: null,
     chanceScore: null,
     chanceIsStub: false,
+    hasLevels: false,
   }
+}
+
+/**
+ * MODO DOS NÍVEIS: troca os mapas de atributo da obra (treino, previsão e edições) pelos indicadores de
+ * nível da avaliação em vigor (`levelFeatureMap`). Obra pendente fica com mapas VAZIOS — o gate da
+ * previsão a deixa sem Nota Prevista e sem Chance, e o treino a exclui. Nada da v32 entra no cálculo:
+ * os mapas de `category_scores` são descartados aqui (seguem no banco, sem uso).
+ */
+function withLevelMaps(w: WorkComputed, raw: RawWork, edition?: RecalcEditionContext): WorkComputed {
+  const levels = raw.attribute_levels ?? null
+  const usable = levels != null && levelsUsable(levels, raw.edition_state).ok
+  const vazio = (): CategoryScoreMap => ({})
+  const mapa = (m: Record<string, number> | null): CategoryScoreMap => (m ?? {}) as CategoryScoreMap
+  const isMixed = Boolean(edition) && isMixedEditionState(raw.edition_state)
+  let editionMaps: Record<MixedEdition, EditionMaps> | null = null
+  let predictionEdition: MixedEdition | null = null
+  let pred: CategoryScoreMap
+  if (isMixed && edition) {
+    const normal = usable ? mapa(levelFeatureMap(levels!, "normal")) : vazio()
+    const r18 = usable ? mapa(levelFeatureMap(levels!, "r18")) : vazio()
+    editionMaps = { normal: { raw: normal, calibrated: normal }, r18: { raw: r18, calibrated: r18 } }
+    predictionEdition = recalcDefaultEdition(edition)
+    pred = editionMaps[predictionEdition].raw
+  } else {
+    pred = usable ? mapa(levelFeatureMap(levels!, null)) : vazio()
+  }
+  let train = pred
+  let trainingEdition: MixedEdition | null = null
+  if (usable && w.userScore != null && isMixed) {
+    const ed = trainingAdultEdition(levels!, raw.read_edition)
+    trainingEdition = ed
+    train = ed === predictionEdition ? pred : mapa(levelFeatureMap(levels!, ed))
+  }
+  return {
+    ...w,
+    categoryScores: pred,
+    categoryScoresCalibrated: pred,
+    predictionCategoryScores: pred,
+    predictionCategoryScoresCalibrated: pred,
+    predictionEdition,
+    editionMaps,
+    trainingEdition,
+    trainCategoryScores: train,
+    trainCategoryScoresCalibrated: train,
+    hasLevels: usable,
+  }
+}
+
+/** Entrada do Ridge no modo dos níveis: as de sempre, com o bloco de atributos = indicadores de nível, e
+ * a Nota da IA e o Alinhamento de Critérios como CONSTANTES (zero informação depois do scaler), como no
+ * braço `niveis_nao_lineares` do teste da etapa 5. */
+const LEVEL_IA_EVAL_CONSTANT = 5
+const LEVEL_CRITERION_FIT_CONSTANT = 0.5
+function levelExpectedInput(w: WorkComputed, map: CategoryScoreMap): ExpectedScoreInput {
+  return {
+    ...buildExpectedInput(w),
+    categoryScores: map,
+    iaEvalNormalized: LEVEL_IA_EVAL_CONSTANT,
+    criterionFitScore: LEVEL_CRITERION_FIT_CONSTANT,
+  }
+}
+const LEVEL_MODEL_OPTIONS = { criterionSlugs: LEVEL_MODEL_FEATURES } as const
+
+/**
+ * Chance E: P(nota ≥ τ) com o erro da Prevista tratado como normal de média 0 e desvio σ — em PONTOS
+ * PERCENTUAIS (0–100, duas casas), a mesma escala que `chance_score` sempre teve (`predictScore` da
+ * logística e `displayChance` leem 0–100).
+ */
+function chanceFromExpected(expected: number | null, sigma: number | null): number | null {
+  if (expected == null || sigma == null || !Number.isFinite(sigma) || sigma <= 0) return null
+  const z = (CHANCE_LIKED_THRESHOLD - expected) / sigma
+  return Math.round((1 - normalCdf(z)) * 10000) / 100
+}
+/** Φ por erf (Abramowitz–Stegun 7.1.26, erro < 1,5e−7 — o mesmo usado nos testes da etapa 5). */
+function normalCdf(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2
+  const t = 1 / (1 + 0.3275911 * x)
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x)
+  const erf = z >= 0 ? y : -y
+  return 0.5 * (1 + erf)
 }
 
 /**
@@ -525,9 +626,11 @@ function computeHonestExpectedCvMae(
   seed = 42,
   /** Tags declaradas (exógenas) — mescladas no perfil de cada fold sem leak. */
   declared: DeclaredTagPref[] = [],
-): number | null {
+  /** Modo dos níveis: o bloco de atributos são os indicadores; Nota da IA e Alinhamento de Critérios constantes. */
+  levelMode = false,
+): { mae: number | null; rmse: number | null } {
   const n = trainSet.length
-  if (n < 30) return null
+  if (n < 30) return { mae: null, rmse: null }
 
   const idx = Array.from({ length: n }, (_, i) => i)
   let state = seed
@@ -552,6 +655,7 @@ function computeHonestExpectedCvMae(
     .map((w) => ({ slug: w.slug as CriterionSlug, weight: w.weight }))
 
   let absSum = 0
+  let sqSum = 0
   let count = 0
   for (const fold of folds) {
     const testSet = new Set(fold)
@@ -559,9 +663,10 @@ function computeHonestExpectedCvMae(
     const testWorks = fold.map((i) => trainSet[i])
     if (trainWorks.length < 20) continue
 
-    // Pesos do fold: re-inferidos só do treino (se auto); senão usa os manuais.
+    // Pesos do fold: re-inferidos só do treino (se auto); senão usa os manuais. Modo dos níveis: a Nota
+    // da IA é constante, então os pesos não entram em conta nenhuma (pula a inferência).
     let foldWeights = baseWeights
-    if (scoreWeightsAuto) {
+    if (scoreWeightsAuto && !levelMode) {
       const inf = inferScoreWeights(
         trainWorks.map((w) => ({
           workId: w.id,
@@ -596,7 +701,7 @@ function computeHonestExpectedCvMae(
       declared,
     )
 
-    const buildInput = (w: WorkComputed): ExpectedScoreInput => ({
+    const buildInputV32 = (w: WorkComputed): ExpectedScoreInput => ({
       categoryScores: w.trainCategoryScoresCalibrated,
       iaEvalNormalized: normalizeGPT(calculateGPT(w.trainCategoryScoresCalibrated, foldWeights)),
       platformAvg: w.platformAvg,
@@ -613,21 +718,29 @@ function computeHonestExpectedCvMae(
       origin: w.origin,
       postScores: w.postScores,
     })
+    const buildInput = (w: WorkComputed): ExpectedScoreInput =>
+      levelMode
+        ? { ...buildInputV32(w), iaEvalNormalized: LEVEL_IA_EVAL_CONSTANT, criterionFitScore: LEVEL_CRITERION_FIT_CONSTANT }
+        : buildInputV32(w)
 
     const predictor = trainExpectedPredictor(
       trainWorks.map(buildInput),
       trainWorks.map((w) => w.userScore as number),
       includeQuality,
+      false,
+      levelMode ? LEVEL_MODEL_OPTIONS : {},
     )
     if (predictor.isStub) continue
     const preds = predictor.predict(testWorks.map(buildInput))
     for (let i = 0; i < testWorks.length; i++) {
       // O score entregue É o Ridge (calc aposentado da Prevista), então a CV mede ele.
-      absSum += Math.abs(preds[i].expected - (testWorks[i].userScore as number))
+      const d = preds[i].expected - (testWorks[i].userScore as number)
+      absSum += Math.abs(d)
+      sqSum += d * d
       count++
     }
   }
-  return count > 0 ? absSum / count : null
+  return count > 0 ? { mae: absSum / count, rmse: Math.sqrt(sqSum / count) } : { mae: null, rmse: null }
 }
 
 /**
@@ -737,8 +850,15 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
   // são substituídas pelas do dono, lidas do espelho. Daqui pra baixo, o pipeline inteiro
   // (features, Ridge, chance, viés) continua vendo exatamente a mesma forma de sempre — é o
   // que permite exigir que as 882 `expected_score` saiam IDÊNTICAS.
-  const rawWorks = withOwnerLabels(worksRes.data as RawWork[], ownerLabels)
-  const works = rawWorks.map((raw) => buildWork(raw, biasMap, editionCtx))
+  // 🔴 MODO DOS NÍVEIS (mig 233): a avaliação em vigor de cada obra entra no lugar dos atributos da v32.
+  // Obra sem ela fica pendente (sem Prevista e sem Chance) — o carregador FALHA alto se uma obra vier
+  // pela metade, em vez de completar.
+  const levelsByWork = await loadCurrentLevels(supabase)
+  const rawWorks = withOwnerLabels(worksRes.data as RawWork[], ownerLabels).map((raw) => ({
+    ...raw,
+    attribute_levels: levelsByWork.get(raw.id) ?? null,
+  }))
+  const works = rawWorks.map((raw) => buildWork(raw, biasMap, editionCtx, { levelMode: true }))
 
   // L0+ (Pago): pra obras SEM pós-leitura do user (não-lidas), preenche
   // postScores com a estimativa de qualidade da IA (ai_quality_predictions).
@@ -817,8 +937,8 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
     rows, pseudoVotesNotaM, gptMean, gptClampHits, gptClampHitRate,
     gptNegativeActivations, negativeActivationRate, inferenceSnapshot,
     maeExpected, rmseExpected, maeExpectedBaseline, cvMaeExpected, expectedPredictor,
-    cvSig, oofBucketBreakdown,
-  } = computeRecalc({ works, weights, config, tasteProfile, declaredTagPrefs, includeQuality, aiQualityByWork, effectiveInterestByWork })
+    cvSig, oofBucketBreakdown, chanceSigma, honestExpectedCvRmse,
+  } = computeRecalc({ works, weights, config, tasteProfile, declaredTagPrefs, includeQuality, aiQualityByWork, effectiveInterestByWork, levelMode: true })
 
   // ---------- 6b) Estimativa de arte ----------
   // 🔴 FORA do `computeRecalc` de propósito: a arte NÃO entra em nenhuma nota (plugada no
@@ -849,6 +969,11 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
     .from("calculated_scores")
     .upsert(rowsComArte, { onConflict: "work_id" })
   if (upsertErr) throw new Error(upsertErr.message)
+
+  // 🔴 Nada misturado: toda linha de `calculated_scores` que este recálculo NÃO cobriu (obra arquivada,
+  // por exemplo) ainda carrega a Prevista/Chance da v32. Ela passa a "sem previsão" pelo contrato dos
+  // níveis — upsert (o trigger da 202 aceita) só das colunas de previsão; o resto da linha fica.
+  await clearPredictionsOutsideRecalc(supabase, new Set(rows.map((r) => r.work_id as string)))
 
   // A régua do Veredito na Prioridade (migration 193). Medida sobre o CATÁLOGO,
   // porque é isso que a torna a mesma em toda tela — derivar das linhas visíveis
@@ -928,6 +1053,9 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
             // Assinatura dos inputs da nested-CV (quick-win Q): pula o recompute
             // de ~550ms quando as obras rotuladas não mudaram entre recalcs.
             cvSig: cvSig ?? undefined,
+            // Modo dos níveis: a RMSE honesta (reuso junto da assinatura) e o σ que a Chance E usou.
+            cvRmse: honestExpectedCvRmse ?? undefined,
+            chanceSigma: chanceSigma ?? undefined,
             // MAE por faixa OUT-OF-FOLD (diagnóstico honesto do painel). Fica aqui
             // pra não exigir migration de coluna nova no caminho crítico do recalc.
             oofBucketBreakdown: oofBucketBreakdown ?? undefined,
@@ -1037,6 +1165,37 @@ export async function recalculateAll(ctx: RecalculateExecutionContext = "next-ru
   }
 }
 
+/**
+ * As linhas de `calculated_scores` fora do recálculo ficam "sem previsão" pelo contrato dos níveis.
+ * Paginado (o catálogo passa de 1000) e em lotes; só as colunas de PREVISÃO entram no upsert.
+ */
+async function clearPredictionsOutsideRecalc(supabase: ReturnType<typeof createAdminClient>, covered: Set<string>) {
+  const existentes = await fetchAllRows<{ work_id: string; scoring_contract: string | null; expected_score: number | null; chance_score: number | null }>(
+    () => supabase.from("calculated_scores").select("work_id, scoring_contract, expected_score, chance_score"),
+    { orderBy: ["work_id"], label: "calculated_scores (limpeza)" },
+  )
+  const sobrando = existentes.filter(
+    (r) => !covered.has(r.work_id) && (r.scoring_contract !== LEVEL_SCORING_CONTRACT || r.expected_score != null || r.chance_score != null),
+  )
+  for (let i = 0; i < sobrando.length; i += 200) {
+    const lote = sobrando.slice(i, i + 200).map((r) => ({
+      work_id: r.work_id,
+      expected_score: null,
+      expected_baseline: null,
+      expected_quality_adj: null,
+      expected_is_stub: true,
+      expected_edition: null,
+      expected_by_edition: null,
+      expected_explanation: null,
+      chance_score: null,
+      chance_is_stub: true,
+      scoring_contract: LEVEL_SCORING_CONTRACT,
+    }))
+    const { error } = await supabase.from("calculated_scores").upsert(lote, { onConflict: "work_id" })
+    if (error) throw new Error(`calculated_scores (limpeza): ${error.message}`)
+  }
+}
+
 /** FNV-1a 32-bit → string curta. Determinístico, sem deps. */
 /**
  * Mede a régua do Veredito (média/σ do `alignment_score` no catálogo + σ da Nota
@@ -1112,8 +1271,10 @@ function cvInputSignature(
   weights: ScoreWeight[],
   scoreWeightsAuto: boolean,
   declared: DeclaredTagPref[],
+  levelMode = false,
 ): string {
   const head = [
+    ...(levelMode ? [`modo:${LEVEL_SCORING_CONTRACT}`] : []),
     `auto:${scoreWeightsAuto}`,
     `w:${weights.map((w) => `${w.slug}=${w.weight}`).sort().join("|")}`,
     `decl:${JSON.stringify(declared)}`,
@@ -1142,6 +1303,12 @@ export interface RecalcComputeInput {
   effectiveInterestByWork?: Map<string, string | null>
   /** Pula a nested-CV honesta (cara). Usado no diagnóstico leave-one-out. */
   fast?: boolean
+  /**
+   * 🔴 MODO DOS NÍVEIS (contrato `n15-niveis-b1-v1`, mig 233). Os dois recálculos de produção ligam;
+   * desligado é o caminho antigo da v32, mantido só para os testes dele e para o plano de volta.
+   * As obras precisam ter sido construídas com `buildWork(…, { levelMode: true })`.
+   */
+  levelMode?: boolean
 }
 
 /**
@@ -1155,10 +1322,15 @@ export function computeRecalc(input: RecalcComputeInput) {
   // Se os dois conjuntos divergirem, esta rodada seria metade de cada contrato — ver
   // `lib/calculations/scoring-contract.ts`. Aqui, e não em `recalculateAll`, porque este é o
   // ponto por onde passam OS DOIS caminhos de recálculo (o do dono e o per-usuário).
-  const contrato = conferirContratoDoCalculo(input.weights)
-  if (!contrato.ok) throw new Error(mensagemDeContratoQuebrado(contrato))
+  // No modo dos níveis a Nota.IA não existe (aposentada): `score_weights` não entra em conta nenhuma,
+  // e o contrato que vale é o dos níveis (preflight `exigirContratoDeScoring` + trigger da 202).
+  if (!input.levelMode) {
+    const contrato = conferirContratoDoCalculo(input.weights)
+    if (!contrato.ok) throw new Error(mensagemDeContratoQuebrado(contrato))
+  }
 
-  const { works, weights, config, tasteProfile, declaredTagPrefs, includeQuality, aiQualityByWork, effectiveInterestByWork = new Map<string, string | null>(), fast = false } = input
+  const { works, weights, config, tasteProfile, declaredTagPrefs, includeQuality, aiQualityByWork, effectiveInterestByWork = new Map<string, string | null>(), fast = false, levelMode = false } = input
+  const modelOpts = levelMode ? LEVEL_MODEL_OPTIONS : {}
 
   // ---------- 1) Percentis de votos -> pseudo_votes_nota_m ----------
   // Calculamos cedo pra usar nas demais etapas
@@ -1187,7 +1359,7 @@ export function computeRecalc(input: RecalcComputeInput) {
   // automaticamente quando treino < 20 (isStub).
   let effectiveWeights: ScoreWeight[] = weights
   let inferenceSnapshot: WeightInferenceResult | null = null
-  if (config.score_weights_auto) {
+  if (config.score_weights_auto && !levelMode) {
     const inferenceInputs: WeightInferenceInput[] = works
       .filter((w) => w.userScore != null)
       .map((w) => ({
@@ -1217,6 +1389,12 @@ export function computeRecalc(input: RecalcComputeInput) {
   // Pass 1: GPT cru de todas — precisamos da média do catálogo antes de normalizar.
   let gptRawSum = 0
   for (const w of works) {
+    if (levelMode) {
+      // Nota.IA aposentada no modo dos níveis: constante (zero informação no Ridge, como no teste).
+      w.iaEvalRaw = 0
+      w.chaptersNormalized = normalizeChapters(w.totalChapters)
+      continue
+    }
     const { value, diagnostics } = calculateGPTWithDiagnostics(w.categoryScores, effectiveWeights)
     w.iaEvalRaw = value
     gptRawSum += value
@@ -1233,6 +1411,16 @@ export function computeRecalc(input: RecalcComputeInput) {
   const gptMean = works.length > 0 ? gptRawSum / works.length : 5
   // Pass 2: normaliza GPT.N com o centro do catálogo.
   for (const w of works) {
+    if (levelMode) {
+      w.iaEvalNormalized = LEVEL_IA_EVAL_CONSTANT
+      w.iaEvalNormalizedCalibrated = LEVEL_IA_EVAL_CONSTANT
+      w.predIaEvalNormalizedCalibrated = LEVEL_IA_EVAL_CONSTANT
+      w.trainIaEvalNormalizedCalibrated = LEVEL_IA_EVAL_CONSTANT
+      w.criterionFitScore = LEVEL_CRITERION_FIT_CONSTANT
+      w.predCriterionFitScore = LEVEL_CRITERION_FIT_CONSTANT
+      w.trainCriterionFitScore = LEVEL_CRITERION_FIT_CONSTANT
+      continue
+    }
     w.iaEvalNormalized = normalizeGPT(w.iaEvalRaw, gptMean)
     // Versão calibrada do mesmo agregado, só pra feature do Ridge. Mantida em
     // center=5 — é indiferente, pois o StandardScaler do Ridge remove centro/escala.
@@ -1295,6 +1483,13 @@ export function computeRecalc(input: RecalcComputeInput) {
     for (const w of works) {
       w.lovedTagOverlap = weightedTagOverlap(w.tags, effectiveProfile.loved_tags)
       w.avoidedTagOverlap = weightedTagOverlap(w.tags, effectiveProfile.avoided_tags)
+      if (levelMode) {
+        // O Alinhamento de Critérios lia faixas 0–10 da v32: sai do modelo (constante), como no teste.
+        w.criterionFitScore = LEVEL_CRITERION_FIT_CONSTANT
+        w.predCriterionFitScore = LEVEL_CRITERION_FIT_CONSTANT
+        w.trainCriterionFitScore = LEVEL_CRITERION_FIT_CONSTANT
+        continue
+      }
       w.criterionFitScore = criterionAlignment(w.categoryScoresCalibrated, effectiveProfile.criterion_preferences)
       w.predCriterionFitScore =
         w.predictionCategoryScoresCalibrated === w.categoryScoresCalibrated
@@ -1311,7 +1506,9 @@ export function computeRecalc(input: RecalcComputeInput) {
   // O ramo legado (Nota.Pr/Nota.Final/stacker/kNN) foi removido — a Nota Prevista
   // é o expected_score (single Ridge; o blend com Nota.Calc foi aposentado). Mantemos só trainSet
   // e trainTargets, que alimentam o expected.
-  const trainSet = works.filter((w) => w.userScore != null)
+  // Modo dos níveis: só treina quem TEM avaliação válida em vigor (obra pendente com nota fica fora — sem
+  // nível não há o que ensinar ao modelo, e preencher com a v32 seria misturar as duas réguas).
+  const trainSet = works.filter((w) => w.userScore != null && (!levelMode || w.hasLevels))
   const trainTargets = trainSet.map((w) => w.userScore as number)
 
   // ---------- 3c) Nota Prevista: expected_score (single Ridge + decomposição) ----------
@@ -1320,13 +1517,67 @@ export function computeRecalc(input: RecalcComputeInput) {
   // é computada pós-hoc via atribuição linear (intercept + Σ coef × x por grupo).
   // Mantém precisão do legacy (ratio ~0.98×) E dá interpretabilidade da
   // contribuição de cada axis pra o waterfall.
-  const expectedTrainInputs = trainSet.map(buildExpectedTrainInput)
+  const expectedTrainInputs = levelMode
+    ? trainSet.map((w) => levelExpectedInput(w, w.trainCategoryScoresCalibrated))
+    : trainSet.map(buildExpectedTrainInput)
   // Treino com o mapa da edição LIDA (ou o legado, se desconhecida); previsão com o da edição padrão.
-  const expectedAllInputs = works.map(buildExpectedPredictionInput)
-  const expectedPredictor = trainExpectedPredictor(expectedTrainInputs, trainTargets, includeQuality)
+  const expectedAllInputs = levelMode
+    ? works.map((w) => levelExpectedInput(w, w.predictionCategoryScoresCalibrated))
+    : works.map(buildExpectedPredictionInput)
+  const expectedPredictor = trainExpectedPredictor(expectedTrainInputs, trainTargets, includeQuality, false, modelOpts)
   const expectedPredictions = expectedPredictor.predict(expectedAllInputs)
   // A justificativa de cada previsão: a MESMA conta, parcela por parcela (ver `explain`).
   const expectedExplanations = expectedPredictor.explain(expectedAllInputs)
+
+  // ---------- 3d) MAE CV HONESTA (e, no modo dos níveis, o σ da Chance) ----------
+  // Headline "Precisão da previsão". Free: nested-CV TRULY honesta (perfil+pesos recomputados por fold
+  // — sem o leak do model.cvMAE interno). Pago: MAE CV held-out com qualidade estimada pela IA (não-
+  // circular), mais abaixo. Ambos caem pro model.cvMAE se o honesto não rodar (treino pequeno/erro).
+  // Calculada AQUI (antes da Chance) porque, no modo dos níveis, a Chance E sai do erro dela (σ).
+  let honestExpectedCvMae: number | null = null
+  let honestExpectedCvRmse: number | null = null
+  // Assinatura dos inputs do CV (cara). Calculada quando o CV é elegível pra (a) decidir reuso e
+  // (b) persistir pro próximo recalc. Custo ~ms. O modo entra na assinatura: a CV da v32 nunca é
+  // reaproveitada como se fosse a dos níveis.
+  const cvSig =
+    !expectedPredictor.isStub && !includeQuality
+      ? cvInputSignature(trainSet, weights, config.score_weights_auto ?? false, declaredTagPrefs, levelMode)
+      : null
+  if (!fast && !expectedPredictor.isStub && !includeQuality) {
+    const prevSig = config.expected_ridge_coefficients?.cvSig
+    const prevMae = config.cv_mae_expected_stage1
+    const prevRmse = (config.expected_ridge_coefficients as { cvRmse?: number } | null | undefined)?.cvRmse ?? null
+    if (cvSig != null && prevSig === cvSig && prevMae != null && (!levelMode || prevRmse != null)) {
+      // Inputs do CV idênticos ao último recalc → reusa a MAE (e o σ) persistidos e PULA a nested-CV.
+      honestExpectedCvMae = prevMae
+      honestExpectedCvRmse = prevRmse
+    } else {
+      try {
+        const cv = computeHonestExpectedCvMae(
+          trainSet,
+          weights,
+          config.score_weights_auto ?? false,
+          includeQuality,
+          5,
+          42,
+          declaredTagPrefs,
+          levelMode,
+        )
+        honestExpectedCvMae = cv.mae
+        honestExpectedCvRmse = cv.rmse
+      } catch (err) {
+        console.warn(
+          "[recalculateAll] computeHonestExpectedCvMae falhou — usando model.cvMAE:",
+          err instanceof Error ? err.message : err,
+        )
+      }
+    }
+  }
+  // σ da Chance E: o erro HONESTO da Prevista; sem ele (treino < 30, modo rápido), o da CV interna do
+  // Ridge (otimista). Stub ⇒ sem σ ⇒ sem Chance.
+  const chanceSigma: number | null = !levelMode || expectedPredictor.isStub
+    ? null
+    : honestExpectedCvRmse ?? (expectedPredictor.model.cvRMSE > 0 ? expectedPredictor.model.cvRMSE : null)
 
   // ---------- Nota Prevista = Ridge puro · Nota.Calc aposentada ----------
   // Até 2026-09-29 havia aqui um blend `w·Ridge + (1−w)·calcNoObs`, com `w` escolhido por
@@ -1342,7 +1593,7 @@ export function computeRecalc(input: RecalcComputeInput) {
   // As predições OOF continuam: alimentam o MAE por faixa abaixo.
   let oofPreds: number[] | null = null
   if (!expectedPredictor.isStub && trainSet.length >= 30) {
-    oofPreds = expectedOutOfFoldPredictions(expectedTrainInputs, trainTargets, includeQuality)
+    oofPreds = expectedOutOfFoldPredictions(expectedTrainInputs, trainTargets, includeQuality, 5, false, modelOpts)
   }
 
   // MAE por faixa OUT-OF-FOLD (honesto) — resíduos das predições OOF por faixa de
@@ -1388,7 +1639,11 @@ export function computeRecalc(input: RecalcComputeInput) {
     // obras pro fim via -Infinity). Presença é source-independente (IA/import/manual).
     // 🔴 Sobre o mapa da PREVISÃO: obra mixed sem nota na edição fica sem Nota Prevista — nunca a da
     // outra edição, nunca a misturada.
-    const hasAiAttributes = missingScoringAttributes(w.predictionCategoryScores).length === 0
+    // Modo dos níveis: o gate é a avaliação em vigor (obra pendente ⇒ sem Prevista), e o mapa da edição
+    // pedida tem de existir (mixed sem o nível dessa versão ⇒ sem Prevista dela).
+    const hasAiAttributes = levelMode
+      ? w.hasLevels && Object.keys(w.predictionCategoryScores).length > 0
+      : missingScoringAttributes(w.predictionCategoryScores).length === 0
     if (!hasAiAttributes) {
       w.expectedScore = null
       w.expectedBaseline = null
@@ -1564,7 +1819,7 @@ export function computeRecalc(input: RecalcComputeInput) {
   const chanceTrainInputs: ChanceInput[] = []
   const chanceTrainLabels: number[] = []
   for (const w of works) {
-    if (w.userScore == null) continue
+    if (w.userScore == null || levelMode) continue
     chanceTrainInputs.push(buildChanceInput(w, w.trainCategoryScores))
     chanceTrainLabels.push(w.userScore >= CHANCE_LIKED_THRESHOLD ? 1 : 0)
   }
@@ -1580,6 +1835,12 @@ export function computeRecalc(input: RecalcComputeInput) {
   const edicaoSemNotaAdulta = (w: WorkComputed, scores: CategoryScoreMap) =>
     w.editionMaps != null && scores.adult_content == null
   works.forEach((w, i) => {
+    if (levelMode) {
+      // Chance E (etapa 5): sai da própria Nota Prevista — obra sem Prevista (pendente) fica sem Chance.
+      w.chanceIsStub = chanceSigma == null
+      w.chanceScore = chanceFromExpected(w.expectedScore, chanceSigma)
+      return
+    }
     w.chanceIsStub = chancePredictor.isStub
     w.chanceScore =
       chancePredictor.isStub || edicaoSemNotaAdulta(w, w.predictionCategoryScores)
@@ -1613,11 +1874,14 @@ export function computeRecalc(input: RecalcComputeInput) {
         continue
       }
       const maps = w.editionMaps[ed]
-      const chance =
-        chancePredictor.isStub || edicaoSemNotaAdulta(w, maps.raw)
+      const chance = levelMode
+        ? null // calculada abaixo, da Prevista DESTA edição
+        : chancePredictor.isStub || edicaoSemNotaAdulta(w, maps.raw)
           ? null
           : Math.round(chancePredictor.predictScore([buildChanceInput(w, maps.raw)])[0] * 100) / 100
-      const temOsNove = missingScoringAttributes(maps.raw).length === 0
+      const temOsNove = levelMode
+        ? w.hasLevels && Object.keys(maps.raw).length > 0
+        : missingScoringAttributes(maps.raw).length === 0
       if (!temOsNove) {
         porEdicao[ed] = {
           expected_score: null,
@@ -1625,18 +1889,20 @@ export function computeRecalc(input: RecalcComputeInput) {
           expected_quality_adj: null,
           expected_is_stub: expectedPredictor.isStub,
           chance_score: chance,
-          chance_is_stub: chancePredictor.isStub,
+          chance_is_stub: levelMode ? chanceSigma == null : chancePredictor.isStub,
         }
         continue
       }
-      const entradaDaEdicao = {
-        ...buildExpectedInput(w),
-        categoryScores: maps.calibrated,
-        iaEvalNormalized: normalizeGPT(calculateGPT(maps.calibrated, effectiveWeights)),
-        criterionFitScore: effectiveProfile
-          ? criterionAlignment(maps.calibrated, effectiveProfile.criterion_preferences)
-          : null,
-      }
+      const entradaDaEdicao = levelMode
+        ? levelExpectedInput(w, maps.calibrated)
+        : {
+            ...buildExpectedInput(w),
+            categoryScores: maps.calibrated,
+            iaEvalNormalized: normalizeGPT(calculateGPT(maps.calibrated, effectiveWeights)),
+            criterionFitScore: effectiveProfile
+              ? criterionAlignment(maps.calibrated, effectiveProfile.criterion_preferences)
+              : null,
+          }
       const [p] = expectedPredictor.predict([entradaDaEdicao])
       const notaDaEdicao = applyObsAdjustment(p.expected, w.observationAdjustment)
       explicacaoPorEdicao[ed] = toExplanationPayload(
@@ -1649,8 +1915,8 @@ export function computeRecalc(input: RecalcComputeInput) {
         expected_baseline: p.expected - p.qualityAdj,
         expected_quality_adj: p.qualityAdj,
         expected_is_stub: expectedPredictor.isStub,
-        chance_score: chance,
-        chance_is_stub: chancePredictor.isStub,
+        chance_score: levelMode ? chanceFromExpected(notaDaEdicao, chanceSigma) : chance,
+        chance_is_stub: levelMode ? chanceSigma == null : chancePredictor.isStub,
       }
     }
     // Com as MESMAS casas das colunas de sempre (que o banco arredonda ao gravar): sem isto a página
@@ -1671,8 +1937,8 @@ export function computeRecalc(input: RecalcComputeInput) {
     work_id: w.id,
     total_votes: w.totalVotes,
     platform_avg: w.platformAvg,
-    ia_eval: w.iaEvalRaw,
-    ia_eval_normalized: w.iaEvalNormalized,
+    // Nota.IA aposentada no modo dos níveis: a chave sai (o upsert não toca a coluna; fica o legado).
+    ...(levelMode ? {} : { ia_eval: w.iaEvalRaw, ia_eval_normalized: w.iaEvalNormalized }),
     chapters_normalized: w.chaptersNormalized,
     // `calc_score`, `mae_calc` e `rmse_calc` SAÍRAM da linha de propósito (Nota.Calc aposentada):
     // a chave ausente faz o upsert não tocar a coluna (fica o último valor, como legado) e o
@@ -1700,7 +1966,7 @@ export function computeRecalc(input: RecalcComputeInput) {
     calculated_at: new Date().toISOString(),
     // O contrato com que esta linha foi calculada — o banco recusa resultado de scoring sem ele
     // (migration 202). Vai também para o espelho per-user (`mirrorOwnerScores`).
-    scoring_contract: SCORING_CONTRACT,
+    scoring_contract: levelMode ? LEVEL_SCORING_CONTRACT : SCORING_CONTRACT,
   }))
 
   // Agregar diagnósticos antes do persist
@@ -1717,40 +1983,6 @@ export function computeRecalc(input: RecalcComputeInput) {
   // config (headline) e no calibration_history (trendline).
   // NOTA: a trendline vai mostrar um degrau pra cima vs. entradas antigas — não
   // é regressão, é o número virando honesto (saiu de ~0.55 vazado pra ~0.59 real).
-  let honestExpectedCvMae: number | null = null
-  // Assinatura dos inputs do CV (cara). Calculada quando o CV é elegível pra
-  // (a) decidir reuso e (b) persistir pro próximo recalc. Custo ~ms.
-  const cvSig =
-    !expectedPredictor.isStub && !includeQuality
-      ? cvInputSignature(trainSet, weights, config.score_weights_auto ?? false, declaredTagPrefs)
-      : null
-  if (!fast && !expectedPredictor.isStub && !includeQuality) {
-    const prevSig = config.expected_ridge_coefficients?.cvSig
-    const prevMae = config.cv_mae_expected_stage1
-    if (cvSig != null && prevSig === cvSig && prevMae != null) {
-      // Inputs do CV idênticos ao último recalc → reusa a MAE honesta persistida
-      // e PULA a nested-CV (~550ms). É o quick-win "Q": edição de obra não-rotulada
-      // não toca o CV, então não há por que re-rodá-lo.
-      honestExpectedCvMae = prevMae
-    } else {
-      try {
-        honestExpectedCvMae = computeHonestExpectedCvMae(
-          trainSet,
-          weights,
-          config.score_weights_auto ?? false,
-          includeQuality,
-          5,
-          42,
-          declaredTagPrefs,
-        )
-      } catch (err) {
-        console.warn(
-          "[recalculateAll] computeHonestExpectedCvMae falhou — usando model.cvMAE:",
-          err instanceof Error ? err.message : err,
-        )
-      }
-    }
-  }
   const cvMaeExpected: number | null = expectedPredictor.isStub
     ? null
     : includeQuality
@@ -1762,5 +1994,8 @@ export function computeRecalc(input: RecalcComputeInput) {
     gptNegativeActivations, negativeActivationRate, inferenceSnapshot,
     maeExpected, rmseExpected, maeExpectedBaseline, cvMaeExpected, expectedPredictor,
     cvSig, oofBucketBreakdown,
+    /** Modo dos níveis: σ da Chance E e a RMSE honesta (persistida para reuso com a assinatura). */
+    chanceSigma, honestExpectedCvRmse,
+    trainSize: trainSet.length,
   }
 }

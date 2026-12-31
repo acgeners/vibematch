@@ -117,8 +117,6 @@ const JUSTIFICADOS: Record<string, string> = {
   "lib/server/predictions/record-prediction.ts":
     "ledger de previsões: o único getCurrentUserId restante é recordRecommendationSnapshots, chamado DENTRO da action (sessão disponível). recordRankingSnapshots NÃO usa mais — roda em after() de Server Component, onde cookies() é proibido e o fallback gravava no dono; hoje recebe o userId do render e só grava para o dono (ranking-snapshot-so-dono.test.ts)",
   "lib/server/predictions/resolve-prediction.ts": "idem record-prediction (resolve/relabel do ledger)",
-  "server/queries/deep-dive.ts":
-    "único uso restante é getBiasMap na GERAÇÃO do dive (write path, dentro da action paga)",
   "server/queries/recommendations.ts":
     "funções do RANKER (candidatos, bias, perfil): geração, chamada de dentro da action; os dois leitores de HISTÓRICO já foram escopados e vivem em leitores-por-sessao.test.ts",
   "lib/ai-recommendation/taste-profile.ts":

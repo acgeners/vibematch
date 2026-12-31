@@ -122,6 +122,12 @@ function builder(tabela: string) {
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (t: string) => builder(t) }) }))
 vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn, revalidateTag: () => {}, revalidatePath: () => {} }))
 vi.mock("@/server/queries/current-user", () => ({ getHideAdultContent: async () => false }))
+// A passagem da confiança do Veredito até a Prioridade é testada com o interruptor da transição LIGADO (D1 o deixou
+// desligado; a fórmula volta quando ele for religado, e os dois modos precisam continuar concordando).
+vi.mock("@/lib/calculations/decision", async (orig) => {
+  const m = await orig<typeof import("@/lib/calculations/decision")>()
+  return { ...m, computeDecisionScore: (i: Parameters<typeof m.computeDecisionScore>[0]) => m.computeDecisionScore(i, { verdict: true }) }
+})
 vi.mock("@/server/queries/verdict-scale", () => ({ getVerdictScale: async () => ({ mean: 55, sd: 15, expectedSd: 1 }) }))
 vi.mock("@/server/queries/synopsis-quality", () => ({ getAllActiveSynopsisPredictions: async () => estado.previsoes }))
 vi.mock("@/server/queries/user-scores", async (orig) => {
