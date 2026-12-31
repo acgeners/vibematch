@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { Archive, BarChart3, Ban, ChevronDown, Compass, Heart, LayoutDashboard, Lightbulb, Tags as TagsIcon, User, BrainCircuit, FileText, Calculator, Globe, Hash, ExternalLink } from "lucide-react"
 import { ArchivedBanner } from "@/components/titles/archived-banner"
+import { inferredTagsLabel, tagInferenceModel } from "@/lib/tags/inference-provenance"
 import {
   CurationRequestActions,
   IncompleteWorkBanner,
@@ -2044,16 +2045,16 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
                     {tagsInferenceRan ? (
                       // Selo COM rótulo: este rodapé tem 4 itens, e um ✨ solto no meio
                       // deles não diz a que se refere.
-                      // 🔴 O modelo aqui é o único que não existe em lugar NENHUM: as 587
-                      // chamadas de `tag_inference` medidas gravam `nCandidates`/`withReviews`
-                      // no metadata e nenhuma grava `work_id` — não há como ligá-las à obra.
-                      // Ver server/queries/ai-provenance.ts.
+                      // O modelo só aparece quando a chamada registrada é a que gravou a data
+                      // (inferência anterior a 31/12/2026 não tem a obra no log): ver
+                      // lib/tags/inference-provenance.ts.
                       <AiProvenanceSeal
                         title="Inferência de tags"
                         label="inferência"
                         at={tagsInferredAt}
+                        model={tagInferenceModel(aiProvenance.tag_inference, tagsInferredAt)}
                         extra={[
-                          { label: "Inferidas", value: aiTagCount > 0 ? `${aiTagCount} tags` : null },
+                          { label: "Inferidas", value: inferredTagsLabel(aiTagCount) },
                         ]}
                         note={
                           tagsInferredAt

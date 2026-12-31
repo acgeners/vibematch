@@ -103,6 +103,15 @@ describe("inferAndPersistTagsForWork", () => {
     expect(marcouInferencia(updates)).toBe(true)
   })
 
+  it("passa a obra para a inferência — é por ela que o log liga a chamada à obra", async () => {
+    inferTagsFromText.mockResolvedValue([])
+    const { db } = fakeDb({ work: OBRA })
+
+    await inferAndPersistTagsForWork("w1", { supabase: db })
+
+    expect(inferTagsFromText).toHaveBeenCalledWith(expect.objectContaining({ workId: "w1" }))
+  })
+
   it("grava só as de confiança alta e conta as gravadas", async () => {
     inferTagsFromText.mockResolvedValue([
       { name: "Regression", confidence: 0.9, evidence: "volta no tempo" },
@@ -199,5 +208,33 @@ describe("inferTagsFromText: falha LANÇA, nunca vira lista vazia", () => {
     expect(await realInfer({ supabase: {} as never, synopsis: SINOPSE, menu })).toEqual([
       { name: "Regression", confidence: 0.9, evidence: "volta no tempo" },
     ])
+  })
+
+  it("🔴 resposta cortada no limite lança, mesmo trazendo tags legíveis — a lista veio pela metade", async () => {
+    process.env.ANTHROPIC_API_KEY = "teste"
+    createLoggedMessage.mockResolvedValue({
+      message: {
+        stop_reason: "max_tokens",
+        content: [
+          { type: "tool_use", input: { tags: [{ tag: "regression", confidence: "alta", evidence: "volta no tempo" }] } },
+        ],
+      },
+    })
+    const { inferTagsFromText: realInfer } = await real()
+
+    await expect(realInfer({ supabase: {} as never, synopsis: SINOPSE, menu })).rejects.toThrow(/cortada/)
+  })
+
+  it("registra a obra no log da chamada e pede até 4096 tokens", async () => {
+    process.env.ANTHROPIC_API_KEY = "teste"
+    createLoggedMessage.mockResolvedValue({ message: { stop_reason: "tool_use", content: [{ type: "tool_use", input: { tags: [] } }] } })
+    const { inferTagsFromText: realInfer } = await real()
+
+    await realInfer({ supabase: {} as never, synopsis: SINOPSE, menu, workId: "w1" })
+
+    const [, params, log] = createLoggedMessage.mock.calls[0] as [unknown, { max_tokens: number }, { operation: string; metadata: Record<string, unknown> }]
+    expect(params.max_tokens).toBe(4096)
+    expect(log.operation).toBe("tag_inference")
+    expect(log.metadata.work_id).toBe("w1")
   })
 })

@@ -24,15 +24,16 @@ import { createAdminClient } from "@/lib/supabase/admin"
  *
  * Quem consome mostra "não registrado" no lugar — nunca um chute.
  *
- * ⚠️ `tag_inference` fica de fora porque não dá: as 587 chamadas medidas gravam
- * `nCandidates`/`withReviews` no metadata e **zero** gravam `work_id`, então não há
- * como ligá-las a uma obra. A data continua vindo de `works.tags_inferred_at`.
+ * ⚠️ `tag_inference` só grava `work_id` a partir de 31/12/2026: inferência anterior fica
+ * "sem registro". A data dela vem de `works.tags_inferred_at`, e quem decide se a chamada
+ * é da MESMA inferência é `tagInferenceModel` (`lib/tags/inference-provenance.ts`).
  */
 
 const PROVENANCE_OPERATIONS = [
   "synopsis_consolidator",
   "review_digest",
   "review_summarizer",
+  "tag_inference",
 ] as const
 
 export type AiProvenanceOperation = (typeof PROVENANCE_OPERATIONS)[number]

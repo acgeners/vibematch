@@ -98,7 +98,7 @@ async function runWithReviews(sb: ReturnType<typeof createAdminClient>) {
   for (const w of targets) {
     const ctx = buildReviewContext(w.review_summary, w.review_digest)
     let proposals
-    try { proposals = await inferTagsFromText({ supabase: sb, synopsis: String(w.canonical_synopsis), menu, reviewContext: ctx }) }
+    try { proposals = await inferTagsFromText({ supabase: sb, synopsis: String(w.canonical_synopsis), menu, reviewContext: ctx, workId: String(w.id) }) }
     catch (e) { failed++; console.log(`  ✗ "${w.title}": ${e instanceof Error ? e.message : String(e)}`); continue }
     const cur = curNames.get(w.id) ?? new Set<string>()
     const fresh = proposals.filter((p) => !cur.has(p.name.toLowerCase())) // só tags que a obra ainda NÃO tem
@@ -251,7 +251,7 @@ async function main() {
     const before = tagCount.get(w.id) ?? 0
     let proposals
     try {
-      proposals = await inferTagsFromText({ supabase: sb, synopsis: String(w.canonical_synopsis), menu })
+      proposals = await inferTagsFromText({ supabase: sb, synopsis: String(w.canonical_synopsis), menu, workId: String(w.id) })
     } catch (e) {
       failed++; console.log(`  ✗ "${w.title}": ${e instanceof Error ? e.message : String(e)}`); continue
     }

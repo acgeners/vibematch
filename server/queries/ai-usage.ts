@@ -654,9 +654,9 @@ const FROM_SCRATCH_OPERATIONS = [
 ] as const
 
 /**
- * `tag_inference` NÃO carrega `metadata.work_id` (as 491 chamadas medidas em
- * 2026-07-27 têm só `nCandidates`/`withReviews`), então ela não pode ser agrupada
- * por obra como as outras. Vale como proxy porque é **uma chamada por obra**:
+ * `tag_inference` só carrega `metadata.work_id` a partir de 31/12/2026; o histórico
+ * anterior tem só `nCandidates`/`withReviews`, então ela não pode ser agrupada por
+ * obra como as outras. Vale como proxy porque é **uma chamada por obra**:
  * `inferTagsFromText` faz um único `createLoggedMessage` por execução
  * (lib/tags/infer-from-text.ts). Ou seja, aqui a mediana é POR CHAMADA — que, para
  * esta operação, é a mediana por obra.
