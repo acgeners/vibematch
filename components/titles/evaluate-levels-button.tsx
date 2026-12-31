@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { Loader2, Sparkles } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { evaluateWorkLevelsAction } from "@/server/actions/attribute-levels"
@@ -137,14 +138,16 @@ export function EvaluateLevelsButton({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {/* A identidade dos botões que chamam a IA (a de "Analisar abertura" e do "Avaliar com IA" da v32): ✨ na cor
+              do botão junto do verbo, e o custo FORA do botão, uma vez só, em texto pequeno ao lado. */}
           <Button size="sm" variant="outline" disabled={running} onClick={() => avaliar(ceilingUsd, semReviews)}>
+            {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {running ? "Avaliando…" : label}
-            {!running && <span className="font-normal text-muted-foreground">~{custo.esperado}</span>}
           </Button>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground/80">
             {running
               ? "Buscando as reviews atuais e avaliando. Pode levar alguns minutos; pode sair da página."
-              : `Custa por volta de ${custo.esperado} (até ${custo.maximo}; acima disso, pergunta antes).`}
+              : `~${custo.esperado} · até ${custo.maximo} (acima disso, pergunta antes)`}
           </span>
         </div>
       )}

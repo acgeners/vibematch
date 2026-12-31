@@ -34,8 +34,11 @@ async function rodarTarefa(r: unknown) {
 describe("botão Avaliar/Reavaliar com IA (níveis): um clique", () => {
   it("🔴 mostra o custo aproximado e o teto, e o clique já dispara a tarefa paga com o teto fixo — sem etapa de estimativa", async () => {
     render(<EvaluateLevelsButton {...props} evaluated={false} label="Avaliar com IA" />)
-    expect(screen.getByRole("button", { name: /Avaliar com IA.*~\$0,22/ })).toBeTruthy()
-    expect(screen.getByText(/até \$0,65; acima disso, pergunta antes/)).toBeTruthy()
+    // ✨ na cor do botão junto do verbo; o custo fica FORA do botão, uma vez só (a identidade dos botões de IA)
+    const botao = screen.getByRole("button", { name: "Avaliar com IA" })
+    expect(botao.querySelector("svg.lucide-sparkles")).toBeTruthy()
+    expect(botao.textContent).not.toMatch(/\$/)
+    expect(screen.getAllByText(/~\$0,22 · até \$0,65 \(acima disso, pergunta antes\)/)).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: /Avaliar com IA/ }))
     expect(spies.action).not.toHaveBeenCalled() // nada é chamado fora da tarefa
     expect(spies.runTask).toHaveBeenCalledTimes(1)
