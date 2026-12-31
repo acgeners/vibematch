@@ -25,7 +25,7 @@ import { WORK_EVIDENCE_SELECT, assembleWorkEvaluationEvidence } from "@/server/e
 import type { EvidenceWorkRow, NoReviewsReason } from "@/server/evaluation/work-evidence"
 import { PRODUCTION_VARIANT, buildUserPrompt, comApendiceDeArte, prepareReviews } from "@/lib/ai-evaluation/service"
 import { MontagemNiveisError, montarMensagemNiveis } from "@/lib/ai-evaluation/niveis/mensagem"
-import { custoDoUso, custoEsperado, custoMaximoGarantido, parametrosDosNiveis } from "@/lib/ai-evaluation/niveis/pedido"
+import { NIVEIS_TETO_AVULSO_USD, custoAproximadoAvulso, custoDoUso, custoEsperado, custoMaximoGarantido, parametrosDosNiveis } from "@/lib/ai-evaluation/niveis/pedido"
 import type { CapaAnexada } from "@/lib/ai-evaluation/niveis/pedido"
 import { conferirResultado } from "@/lib/ai-evaluation/niveis/resposta"
 import type { MensagemDaApi } from "@/lib/ai-evaluation/niveis/resposta"
@@ -52,6 +52,14 @@ export function estimateLevelsCallUsd(caracteres: number, comCapa: boolean) {
     esperado: custoEsperado(caracteres, comCapa, { lote: false }),
     maximo: custoMaximoGarantido(caracteres, comCapa, { lote: false }),
   }
+}
+
+/**
+ * O custo que o botão da ficha mostra e o teto que o clique confirma (um clique só, decisão da curadora, 31/12/2026). Sai
+ * daqui, o único arquivo do app que importa o pedido dos Níveis; a página o entrega ao cartão.
+ */
+export function levelsAppEvaluationCost(): { approxUsd: number; ceilingUsd: number } {
+  return { approxUsd: custoAproximadoAvulso(), ceilingUsd: NIVEIS_TETO_AVULSO_USD }
 }
 
 export type EvaluateLevelsOutcome =

@@ -101,6 +101,32 @@ export function custoMaximoGarantido(caracteres: number, comCapa: boolean, opts:
   return (f * (entrada * P.escritaCache + NIVEIS_MAX_TOKENS * P.saida)) / 1e6
 }
 
+// ── Avaliação AVULSA pelo app (botão da ficha) ───────────────────────────────────────────────────────────
+// Um clique só, sem a etapa que calculava o custo da obra antes (decisão da curadora, 31/12/2026): o custo quase não
+// varia entre obras (o prompt corta em 30 reviews) e o que mais pesa é o cache, que a estimativa não via. Os dois números
+// abaixo saem das 1.164 mensagens congeladas (catálogo + etapa prioritária, 30/12/2026) e das fórmulas deste arquivo.
+
+/** Mensagem típica: a mediana das 1.164 mensagens congeladas (18.864 caracteres). */
+export const NIVEIS_CARACTERES_TIPICOS = 18864
+/** A maior das 1.164 mensagens congeladas (39.771 caracteres). */
+export const NIVEIS_CARACTERES_MAX_MEDIDOS = 39771
+
+/**
+ * O valor aproximado que o botão mostra (US$): mensagem típica, com capa e cache FRIO (o prefixo é escrito, não lido).
+ * Avaliação pelo app é avulsa e o cache dura 5 minutos: das 11 chamadas reais do app em 31/12, 6 pagaram a escrita
+ * (US$0,18–0,25). Com outra avaliação nos 5 minutos anteriores sai por ~metade. Dá ~US$0,22.
+ */
+export function custoAproximadoAvulso(): number {
+  return (tokensDeEntrada(NIVEIS_CARACTERES_TIPICOS, true) * P.entrada + NIVEIS_PREFIXO_MEDIDO_TOKENS * P.escritaCache + NIVEIS_SAIDA_ESPERADA_TOKENS * P.saida) / 1e6
+}
+
+/**
+ * O teto fixo que o botão confirma (US$): o máximo garantido da maior mensagem medida, com capa, arredondado para cima
+ * em 5 centavos (US$0,614 → US$0,65). Cobre as 1.164 obras medidas; obra cujo máximo passe dele recebe a pergunta de
+ * custo do servidor antes de qualquer cobrança.
+ */
+export const NIVEIS_TETO_AVULSO_USD = Math.ceil(custoMaximoGarantido(NIVEIS_CARACTERES_MAX_MEDIDOS, true, { lote: false }) * 20) / 20
+
 /**
  * Quantos dos próximos pedidos cabem num sublote sem que o teto possa ser passado: o gasto REAL já medido + a soma dos
  * máximos garantidos do sublote ≤ teto. Devolve 0 quando nem um cabe (aí a execução para).

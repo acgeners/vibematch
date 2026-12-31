@@ -2265,6 +2265,7 @@ seria proxy grosseiro, porque o que decide é QUAIS colunas.
 ## Obra sem a avaliação em níveis: coluna "Atrib." e Nota Prevista anterior (temporário)
 
 **No `/ranking`, obra sem avaliação em níveis entra na lista com a Nota Prevista ANTERIOR — a foto de 31/12/2026 em `pre_levels_expected` (mig 235, carregada por `scripts/carregar-prevista-anterior.ts`) —, marcada com contorno tracejado, e ordena com as demais (decisão da curadora, 31/12/2026: é por ela que se escolhe o que avaliar primeiro).** Regra única: `resolvePreLevelsExpected` (`lib/ranking/pre-levels-expected.ts`) — só obra sem níveis usáveis e sem Prevista viva; obra avaliada nunca mostra a foto. Só o `/ranking` pede (`preLevelsExpected: true`); Prioridade e Chance dessas obras ficam vazias. A tabela é uma foto: nada a recalcula, e sai quando o catálogo estiver avaliado.
+**O "Avaliar/Reavaliar com IA" dos Níveis é UM clique: o botão mostra o custo aproximado e dispara a avaliação confirmando o teto fixo (`levelsAppEvaluationCost`, `server/attributes/evaluate-levels.ts`: ~US$0,22 e US$0,65); o servidor só pergunta antes de cobrar quando o máximo da obra passa do teto ou ela não tem review (decisão da curadora, 31/12/2026).** O aproximado supõe cache frio, porque a avaliação pelo app é avulsa (o prefixo de ~21.800 tokens custa US$0,109 escrito e US$0,004 lido); o teto é o máximo garantido da maior das 1.164 mensagens medidas, arredondado para cima. Não volte a etapa que calculava o custo da obra antes: ele varia ~US$0,05 entre obras (o prompt corta em 30 reviews).
 **A coluna "Atrib." (`levels_status`, Catálogo, Favoritos e Ranking) diz só se a obra já tem a avaliação em níveis: ✓ (data no tooltip) ou vazia.** Substituiu a "IA" (`ai_status`, estágio da v32, que dizia "Avaliado" para obra pendente). O filtro é `?atrib=avaliadas|pendentes` (`parseLevelsStatus`); com "pendentes" os filtros por nível não se aplicam. Na página da obra o aviso é o chip azul "Atributos: avaliação pendente" do painel do topo.
 **Coluna nova que o config salvo não conhece entra na posição CANÔNICA (`normalizeWorkColumnConfig`), não no fim;** bump de versão só quando ela nasce oculta num namespace.
 
@@ -2897,7 +2898,7 @@ Contagem que fecha com ele:
 | 1 | o toast do backfill de Interesse |
 | 3 | mensagens de bloqueio por teto (`synopsis-quality`, `interest-ui`, `interest-backfill`) |
 | 1 | o badge dev de custo por obra |
-| 1 | a pergunta de custo da avaliação em níveis pelo app (esperado e teto) |
+| 1 | o botão e a pergunta de custo da avaliação em níveis pelo app (esperado e teto, `reguaDeCusto`) |
 | **2** | o saldo — o card de `/curation/ai-usage` **e o modal de saldo negativo**, que dividem os mesmos três termos (informado − gasto = restante) |
 
 ⚠️ **Elemento recorrente cuja distribuição senta EM CIMA do corte precisa de régua própria** — senão
