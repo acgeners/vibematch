@@ -132,6 +132,20 @@ export type LevelsUsability = { ok: true } | { ok: false; reason: "versions_chan
  * depois (a obra passou a ter duas versões, ou deixou de ter), o Conteúdo Adulto dela descreve outra
  * coisa. Nesse caso a obra conta como PENDENTE (reavaliar), nunca com o nível de uma versão no lugar da outra.
  */
+/**
+ * "Ficha incompleta — esperando o curador": a obra nunca passou por avaliação nenhuma. Dono único da pergunta (a faixa
+ * da ficha e os pedidos do leitor a fazem).
+ *
+ * 🔴 `ai_eval_status` é o status da avaliação ANTIGA (v32), e a avaliação em níveis não mexe nele: obra criada depois
+ * da troca fica `pending` para sempre. Por isso obra com avaliação em níveis em vigor já conta como avaliada, mesmo com
+ * o status antigo `pending` (em 31/12/2026 eram 12 das 25 obras ativas `pending`, todas com a faixa por engano). Obra
+ * avaliada só na v32 tem o status `done` e também não está incompleta. A avaliação em níveis que deixou de valer
+ * (versões mudaram) segue contando como avaliada: quem diz que falta reavaliar é o cartão Atributos.
+ */
+export function isAwaitingFirstEvaluation(aiEvalStatus: string | null | undefined, levels: WorkLevels | null): boolean {
+  return aiEvalStatus === "pending" && levels == null
+}
+
 export function levelsUsable(levels: WorkLevels, editionState: string | null | undefined): LevelsUsability {
   const mixedNow = editionState === "mixed"
   return mixedNow === levels.twoVersions ? { ok: true } : { ok: false, reason: "versions_changed" }

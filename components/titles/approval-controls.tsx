@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils"
  * "Avaliação IA: concluída" na mesma tela lê como contradição. O verbo do botão é "Aprovar" e a
  * coluna é `approved`, então "aprovação" é a única palavra consistente com os dois.
  *
- * E não repete "Ficha incompleta", que é a faixa do `ai_eval_status = 'pending'`: os dois estados
+ * E não repete "Ficha incompleta", que é a faixa da obra nunca avaliada (`isAwaitingFirstEvaluation`): os dois estados
  * coincidem quase sempre no começo, mas dizem coisas diferentes — um é "falta dado", o outro é
  * "falta alguém olhar".
  */
