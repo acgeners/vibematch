@@ -15,7 +15,7 @@ import { getTierBandWidth } from "@/server/queries/tier-band-width"
 import { getLowCoverageWorkIds } from "@/server/queries/calibration-guards"
 import { getAllGenres, getGenreCatTypes } from "@/server/queries/genres"
 import { getAllTags } from "@/server/queries/tags"
-import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
+import { getViewerDeclaredTagPreferences } from "@/server/queries/tag-preferences"
 import { STRONG_TAG_WEIGHT } from "@/lib/tags/segment"
 import { getStatusOptions } from "@/server/queries/status-options"
 import { getFilterPresets } from "@/server/queries/filter-presets"
@@ -199,7 +199,7 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
   const [canAi, prefs, declaredPrefs, artScoresReader] = await Promise.all([
     canConsumeAi(),
     getPreferences(),
-    hideActive ? getDeclaredTagPreferences() : Promise.resolve([]),
+    hideActive ? getViewerDeclaredTagPreferences() : Promise.resolve([]),
     getScoresReader(),
   ])
   // A mesma régua que ordena a lista em `getRanking`: o cabeçalho diz de onde vem a ordem, e a

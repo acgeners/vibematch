@@ -1,5 +1,5 @@
 import "server-only"
-import { loadCurrentTasteProfile } from "@/lib/ai-recommendation/taste-profile"
+import { loadViewerTasteProfile } from "@/lib/ai-recommendation/taste-profile"
 import type { CriterionRange } from "@/components/ui/score-badge"
 
 /**
@@ -9,7 +9,8 @@ import type { CriterionRange } from "@/components/ui/score-badge"
  * Retorna `{}` quando não há perfil — o toggle some e a cor cai no catálogo.
  */
 export async function getCriterionColorRanges(): Promise<Record<string, CriterionRange>> {
-  const profile = await loadCurrentTasteProfile()
+  // Perfil de quem está vendo: sem sessão, as cores caem no catálogo.
+  const profile = await loadViewerTasteProfile()
   const prefs = profile?.profile.criterion_preferences
   if (!prefs) return {}
   const out: Record<string, CriterionRange> = {}

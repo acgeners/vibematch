@@ -1,6 +1,6 @@
 import { getTasteProfileStatusAction } from "@/server/actions/recommendations"
 import { getAlignedWorkSplit, getPredictionDrivers } from "@/server/queries/recommendations"
-import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
+import { getViewerDeclaredTagPreferences } from "@/server/queries/tag-preferences"
 import { TasteProfilePanel } from "@/components/account/taste-profile-panel"
 import type { DeclaredTagLite } from "@/lib/ai-recommendation/profile-tag-origin"
 
@@ -19,7 +19,7 @@ export default async function ContaPerfilPage() {
     getTasteProfileStatusAction(),
     getAlignedWorkSplit(READ_RAIL, UNREAD_RAIL),
     getPredictionDrivers(7),
-    getDeclaredTagPreferences(),
+    getViewerDeclaredTagPreferences(),
   ])
 
   // Só nome/stance/nível atravessam pro cliente: o resto de `DeclaredTagPref` (slug,

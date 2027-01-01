@@ -1,7 +1,7 @@
 import "server-only"
 import { createHash } from "node:crypto"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { getCurrentUserId } from "@/server/queries/current-user"
+import { getCurrentUserId, getSessionUserId } from "@/server/queries/current-user"
 import { MODEL, TASTE_PROFILE_PROMPT_VERSION } from "./service"
 import type { ProfileTag, RatedWorkInput, TasteProfilePayload, TasteProfileRow } from "./types"
 
@@ -133,6 +133,16 @@ function rowToTasteProfile(row: Record<string, unknown>): TasteProfileRow {
  * que devolve o perfil de quem pediu. Mas em código NOVO de background, passe o id na mão: o
  * fallback é uma conveniência, não uma garantia.
  */
+/**
+ * Perfil de gosto de QUEM ESTÁ VENDO a página. Sem sessão, nenhum — nunca o da conta principal pelo fallback de
+ * `loadCurrentTasteProfile()` sem argumento. Telas usam este; o recálculo passa o `userId`.
+ */
+export async function loadViewerTasteProfile(): Promise<TasteProfileRow | null> {
+  const userId = await getSessionUserId()
+  if (!userId) return null
+  return loadCurrentTasteProfile(userId)
+}
+
 export async function loadCurrentTasteProfile(userId?: string): Promise<TasteProfileRow | null> {
   const supabase = createAdminClient()
   const ownerId = userId ?? (await getCurrentUserId())

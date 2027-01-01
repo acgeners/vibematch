@@ -14,10 +14,10 @@ import type { CriterionSlug, WorkWithRelations } from "@/types/domain"
 import { MAX_COMPARE_WORKS } from "@/lib/compare-config"
 import { TAG_GROUP_IDS, TAG_GROUP_LABELS, type TagGroupSlug } from "@/lib/constants/tag-groups"
 import { getAllTags } from "@/server/queries/tags"
-import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
+import { getViewerDeclaredTagPreferences } from "@/server/queries/tag-preferences"
 import { getGroupMembership, type WorkGroupRef } from "@/server/queries/lists"
 import { getSynopsisPredictionsByWorkIds } from "@/server/queries/synopsis-quality"
-import { loadCurrentTasteProfile } from "@/lib/ai-recommendation/taste-profile"
+import { loadViewerTasteProfile } from "@/lib/ai-recommendation/taste-profile"
 import { buildTagStanceLookup, resolveTagStance } from "@/lib/tags/segment"
 import type { TagStanceInfo, TagStanceLookup } from "@/lib/tags/segment"
 
@@ -131,8 +131,8 @@ export async function fetchCompareWorks(
       .eq("status", "completed")
       .order("created_at", { ascending: false }),
     getAllTags(),
-    getDeclaredTagPreferences(supabase),
-    loadCurrentTasteProfile(),
+    getViewerDeclaredTagPreferences(supabase),
+    loadViewerTasteProfile(),
     // Mesma leitura que alimenta a coluna "Grupos" e a ordenação em /favorites — nunca uma
     // contagem própria daqui. Sem sessão volta vazio, e a linha simplesmente não tem o que
     // mostrar.

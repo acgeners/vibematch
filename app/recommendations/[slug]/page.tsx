@@ -14,7 +14,7 @@ import { RunDetailActions } from "@/components/recommendations/run-detail-action
 import { RunDeleteButton } from "@/components/recommendations/run-delete-button"
 import { getRecommendationRun } from "@/server/queries/recommendations"
 import { getWorksByIds } from "@/server/queries/works"
-import { loadCurrentTasteProfile } from "@/lib/ai-recommendation/taste-profile"
+import { loadViewerTasteProfile } from "@/lib/ai-recommendation/taste-profile"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { formatRelativeDate, formatRelativeDateTime } from "@/lib/date-utils"
 import type { RankedCandidate, TasteProfileRow } from "@/lib/ai-recommendation/types"
@@ -102,7 +102,7 @@ export default async function RunDetailPage({ params }: PageProps) {
 
   const [usedProfile, currentProfile, fullWorks] = await Promise.all([
     loadProfileById(run.tasteProfileId),
-    loadCurrentTasteProfile(),
+    loadViewerTasteProfile(),
     validRankedIds.length > 0
       ? getWorksByIds(validRankedIds)
       : Promise.resolve([] as WorkWithRelations[]),

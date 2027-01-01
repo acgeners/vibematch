@@ -1,6 +1,6 @@
 {
-  "snapshotTag": "static@2026-08-22",
-  "fonte": "https://platform.claude.com/docs/en/about-claude/pricing (conferido 2026-08-22)",
+  "snapshotTag": "static@2026-12-31",
+  "fonte": "https://platform.claude.com/docs/en/about-claude/pricing (conferido 2026-08-22; claude-opus-5-5 conferido na mesma página em 2026-12-31: $4 entrada, $5 escrita de cache 5 min, $8 escrita de cache 1 h, $0,20 leitura de cache, $20 saída; Batch API $2 / $10)",
   "nota": "models[<id>] é um ARRAY de janelas, resolvido por lib/ai/pricing-window.js (o MESMO resolvedor do app e dos scripts). validUntil é INCLUSIVO (fim do dia UTC). A ÚLTIMA janela de todo modelo em uso tem que ser ABERTA (validUntil null), senão o preço vence sem sucessora e o custo passa a ser registrado como ZERO. Guardado por tests/unit/ai/pricing-vence-sem-sucessora.test.ts.",
   "models": {
     "claude-sonnet-4-6": [
@@ -42,6 +42,17 @@
         "outputPerMTok": 5,
         "cacheReadPerMTok": 0.1,
         "cacheCreationPerMTok": 1.25
+      }
+    ],
+    "claude-opus-5-5": [
+      {
+        "validFrom": null,
+        "validUntil": null,
+        "inputPerMTok": 4,
+        "outputPerMTok": 20,
+        "cacheReadPerMTok": 0.2,
+        "cacheCreationPerMTok": 5,
+        "nota": "Avaliação dos atributos em níveis (NIVEIS_MODELO). Preço de chamada DIRETA (messages.create), o único que o app faz. Leitura de cache = 0,05× a entrada (não 0,10×, nota de rodapé da página oficial). A escrita registrada é a de 5 minutos (1,25×): o app só usa cache_control ephemeral sem ttl. Cache de 1 hora ($8) e Batch API ($2 / $10, com os descontos de cache somando) não passam por este log: os lotes do avaliador rodam por script. Até 2026-12-31 o modelo faltava aqui e 30 chamadas do app ficaram com custo zero (pricing_source unknown@claude-opus-5-5); scripts/recalcular-custo-sem-preco.ts as recalcula."
       }
     ]
   }

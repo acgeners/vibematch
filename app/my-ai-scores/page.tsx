@@ -30,7 +30,7 @@ import { canConsumeAi } from "@/server/queries/current-user"
 import { getWorkTagReviewCounts } from "@/server/queries/work-card-meta"
 import { fetchAdultScoreFlags } from "@/server/queries/adult-score-flags"
 import { getReadAckSets, getEvalReadSummary } from "@/server/queries/ai-eval-read"
-import { getCurrentUserId } from "@/server/queries/current-user"
+import { getSessionUserId } from "@/server/queries/current-user"
 import type { ReadQueue } from "@/server/queries/ai-eval-read"
 import { filterWorkIdsByInterest } from "@/server/queries/interest-filter"
 import { MarkReadButton } from "@/components/ai-evaluation/mark-read-button"
@@ -333,7 +333,9 @@ async function _getRecomendacaoTabCounts(args: CountArgs): Promise<TabCounts> {
  * `getFavoritesSummary` (server/queries/favorites.ts).
  */
 async function getRecomendacaoTabCounts(args: CountArgs): Promise<TabCounts> {
-  const userId = await getCurrentUserId()
+  // A chave é a conta da SESSÃO: sem sessão não há contagem (a rota também exige login no middleware).
+  const userId = await getSessionUserId()
+  if (!userId) return { iaRk: 0, syn: 0, untracked: 0 }
   return unstable_cache(
     _getRecomendacaoTabCounts,
     ["recomendacao-tab-counts-v2", userId],
@@ -372,7 +374,9 @@ const RECOMENDACAO_QUEUES: readonly ReadQueue[] = ["veredito", "interesse", "unt
  * diferenciação nenhuma por usuário (a chave seria 100% global).
  */
 async function getEvalReadSummaryCached() {
-  const userId = await getCurrentUserId()
+  // Mesma regra de `getRecomendacaoTabCounts`: sem sessão não há resumo, nunca o da conta principal.
+  const userId = await getSessionUserId()
+  if (!userId) return { allRead: false, hasAnyRead: false, totalUnread: 0 }
   return unstable_cache(
     () => getEvalReadSummary(RECOMENDACAO_QUEUES),
     ["ai-eval-read-summary-recomendacao-v1", userId],

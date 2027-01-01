@@ -42,6 +42,13 @@ const DATA = JSON.parse(
 
 const em = (dia: string) => Date.parse(`${dia}T12:00:00.000Z`)
 
+/**
+ * A leitura de cache NÃO é 0,1× a entrada em todo modelo: no Opus 5.5 é 0,05× (US$0,20 sobre US$4; documentação de
+ * preços, conferida em 31/12/2026). Exceção declarada por modelo, com a fonte: afrouxar a régua para todos deixaria
+ * passar o erro de digitação que este caso existe para pegar.
+ */
+const LEITURA_DE_CACHE: Record<string, number> = { "claude-opus-5-5": 0.05 }
+
 describe("pricing: nenhuma faixa vence sem sucessora", () => {
   it("todo modelo tem uma janela ABERTA no fim (validUntil null)", () => {
     // 🔴 INDEPENDENTE DA DATA de hoje: reprova no dia em que alguém ESCREVE uma janela
@@ -105,8 +112,9 @@ describe("pricing: as tarifas conferidas contra a página oficial (2026-08-22)",
     // está modelado — se algum call site passar `ttl: "1h"`, esta tabela subnotifica.
     for (const [modelo, janelas] of Object.entries(DATA.models)) {
       for (const j of janelas) {
+        const leitura = LEITURA_DE_CACHE[modelo] ?? 0.1
         expect(j.cacheCreationPerMTok, `${modelo}: write ≠ 1,25× input`).toBeCloseTo(j.inputPerMTok * 1.25, 6)
-        expect(j.cacheReadPerMTok, `${modelo}: read ≠ 0,1× input`).toBeCloseTo(j.inputPerMTok * 0.1, 6)
+        expect(j.cacheReadPerMTok, `${modelo}: read ≠ ${leitura}× input`).toBeCloseTo(j.inputPerMTok * leitura, 6)
       }
     }
   })

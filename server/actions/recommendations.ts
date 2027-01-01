@@ -327,8 +327,12 @@ export async function generateTasteProfileAction(): Promise<{
   data?: TasteProfileRow
   error?: string
 }> {
+  // Toda action "use server" é um endpoint público: o perfil é sempre o da SESSÃO. A conta vai explícita à leitura
+  // das notas e à gravação, nunca pelo fallback de `getCurrentUserId()` (que sem sessão é a conta principal).
+  const userId = await getSessionUserId()
+  if (!userId) return { error: "Entre na sua conta para gerar o perfil de gosto." }
   try {
-    const ratedWorks = await getRatedWorksForProfile()
+    const ratedWorks = await getRatedWorksForProfile(undefined, userId)
     const inputHash = computeInputHash(ratedWorks)
 
     if (ratedWorks.length < MIN_WORKS_FOR_FULL_PROFILE) {
@@ -342,6 +346,7 @@ export async function generateTasteProfileAction(): Promise<{
         promptVersion: TASTE_PROFILE_PROMPT_VERSION,
         rawResponse: null,
         ratedWorks,
+        userId,
       })
       return { data: saved }
     }
@@ -360,6 +365,7 @@ export async function generateTasteProfileAction(): Promise<{
         promptVersion: "heuristic-v1",
         rawResponse: null,
         ratedWorks,
+        userId,
       })
       return { data: saved }
     }
@@ -374,6 +380,7 @@ export async function generateTasteProfileAction(): Promise<{
       promptVersion: result.promptVersion,
       rawResponse: result.rawResponse,
       ratedWorks,
+      userId,
     })
     return { data: saved }
   } catch (err) {
@@ -599,11 +606,15 @@ export async function deleteRecommendationRunAction(
 export async function rerunRecommendationFromExistingAction(
   id: string,
 ): Promise<{ data?: RunRecommendationResult; error?: string }> {
+  // A execução original é lida com a service role: só a do próprio dono, e só com sessão.
+  const userId = await getSessionUserId()
+  if (!userId) return { error: "Entre na sua conta para repetir a recomendação." }
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from("recommendation_runs")
     .select("mode, user_context")
     .eq("id", id)
+    .eq("user_id", userId)
     .maybeSingle()
   if (error || !data) return { error: error?.message ?? "Run original não encontrada." }
   return runRecommendationAction({

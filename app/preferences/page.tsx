@@ -7,7 +7,7 @@ import { ACCENT_STYLES } from "@/components/console/console-registry"
 import { getCurrentPlan, getHideAdultContent, getHideAvoidedTags, isCurrentUserAdmin } from "@/server/queries/current-user"
 import { getFilterPresets } from "@/server/queries/filter-presets"
 import { getAllTags } from "@/server/queries/tags"
-import { getTagPreferenceRows } from "@/server/queries/tag-preferences"
+import { getViewerTagPreferenceRows } from "@/server/queries/tag-preferences"
 import { getPreferenceRuleRows } from "@/server/queries/preference-rules"
 import { TagPreferencesForm } from "@/components/settings/tag-preferences-form"
 import { PreferenceRulesForm } from "@/components/settings/preference-rules-form"
@@ -135,7 +135,7 @@ async function ItemBody({ section, isAdmin }: { section: SettingsSection; isAdmi
     case "tag-preferences": {
       const [allTags, tagPrefRows, hideAvoided] = await Promise.all([
         getAllTags(),
-        getTagPreferenceRows(),
+        getViewerTagPreferenceRows(),
         getHideAvoidedTags(),
       ])
       return (
