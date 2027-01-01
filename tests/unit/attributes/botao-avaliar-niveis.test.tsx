@@ -7,7 +7,8 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react"
  * teto ou quando ela não tem review. Action, store de tarefas e toast são falsos: nada é chamado de verdade.
  */
 const spies = vi.hoisted(() => ({ action: vi.fn(), runTask: vi.fn() }))
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
+vi.mock("sonner", () => ({ toast: toasts }))
 vi.mock("@/lib/use-refresh", () => ({ useRefresh: () => vi.fn() }))
 vi.mock("@/lib/tasks-store", () => ({ runTask: spies.runTask }))
 vi.mock("@/components/tasks/use-app-tasks", () => ({ useAppTasks: () => [] }))
@@ -19,6 +20,7 @@ import { NIVEIS_TETO_AVULSO_USD, custoAproximadoAvulso } from "@/lib/ai-evaluati
 beforeEach(() => {
   spies.action.mockReset()
   spies.runTask.mockReset()
+  for (const f of Object.values(toasts)) f.mockClear()
 })
 
 const props = { workId: "w1", workTitle: "Obra", approxUsd: 0.22, ceilingUsd: 0.65 }
@@ -99,6 +101,16 @@ describe("botão Avaliar/Reavaliar com IA (níveis): um clique", () => {
     const spec = await rodarTarefa(invalida)
     expect(spec.successToast(invalida)).toBeNull()
     await waitFor(() => expect(screen.getByText(/A avaliação anterior continua em vigor/)).toBeTruthy())
+  })
+
+  it("🔴 salva e em vigor, mas um passo depois falhou: avisa (toast de aviso, não de erro) e mantém o \"atualizados\"", async () => {
+    render(<EvaluateLevelsButton {...props} evaluated={false} label="Avaliar com IA" />)
+    fireEvent.click(screen.getByRole("button", { name: /Avaliar com IA/ }))
+    const aviso = "A avaliação está salva e em vigor, mas a marca 18+ pelo nível não foi gravada (timeout). Avaliar de novo a grava."
+    await rodarTarefa({ kind: "done", evaluationId: "e1", situation: "valida", problems: [], costUsd: 0.2, becameCurrent: true, warning: aviso })
+    await waitFor(() => expect(screen.getByText(/Atributos atualizados.*marca 18\+ pelo nível não foi gravada/)).toBeTruthy())
+    expect(toasts.warning).toHaveBeenCalledWith(aviso)
+    expect(toasts.error).not.toHaveBeenCalled()
   })
 
   it("os dois números vêm do dono do custo: ~US$0,22 (mensagem típica, cache frio) e teto US$0,65, que cobre a maior mensagem medida", () => {
