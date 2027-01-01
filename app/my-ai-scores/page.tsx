@@ -15,7 +15,6 @@ import {
   toParam,
 } from "@/lib/ai-evaluation/queue-filters"
 import { Suspense } from "react"
-import { unstable_cache } from "next/cache"
 import type { ReactNode } from "react"
 import { EvalTabLink } from "@/components/ai-evaluation/eval-tab-link"
 import { StaleRerankPanel } from "@/components/ranking/stale-rerank-panel"
@@ -29,8 +28,9 @@ import type { SynopsisPredictionAccuracy, SynopsisVersionComparison } from "@/se
 import { canConsumeAi } from "@/server/queries/current-user"
 import { getWorkTagReviewCounts } from "@/server/queries/work-card-meta"
 import { fetchAdultScoreFlags } from "@/server/queries/adult-score-flags"
-import { getReadAckSets, getEvalReadSummary } from "@/server/queries/ai-eval-read"
-import { getCurrentUserId } from "@/server/queries/current-user"
+import { getReadAckSets } from "@/server/queries/ai-eval-read"
+import { getEvalReadSummaryCached, getRecomendacaoTabCounts, RECOMENDACAO_QUEUES } from "@/server/queries/my-ai-scores-counts"
+import type { RecomendacaoCountArgs, RecomendacaoTabCounts } from "@/server/queries/my-ai-scores-counts"
 import type { ReadQueue } from "@/server/queries/ai-eval-read"
 import { filterWorkIdsByInterest } from "@/server/queries/interest-filter"
 import { MarkReadButton } from "@/components/ai-evaluation/mark-read-button"
@@ -261,7 +261,7 @@ function EvalTabBar({
 }: {
   activeTab: string
   hrefs: TabHrefs
-  counts: TabCounts | null
+  counts: RecomendacaoTabCounts | null
 }) {
   const n = (v: number | undefined) => (counts ? ` (${v ?? 0})` : " (…)")
   return (
@@ -273,75 +273,7 @@ function EvalTabBar({
   )
 }
 
-interface CountArgs {
-  pubStatusIds: number[]
-  personalStatusIds: number[]
-  synopsisQualities: string[]
-  iaRkStates: IaRkState[]
-  synopsisStates: SynopsisState[]
-  predictionVersions: string[]
-  predictionQualities: string[]
-  predictionDeltas: string[]
-}
-
-interface TabCounts {
-  iaRk: number
-  syn: number
-  untracked: number
-}
-
-async function _getRecomendacaoTabCounts(args: CountArgs): Promise<TabCounts> {
-  const [iaRk, syn, untracked, ackSets] = await Promise.all([
-    getAlignmentQueueWorks({ states: args.iaRkStates, pubStatusIds: args.pubStatusIds, personalStatusIds: args.personalStatusIds }),
-    // MESMO default de status pessoal que a aba Interesse aplica ao abrir (sem escolha
-    // explícita, todos MENOS Completed/Dropped/Stalled). Com `personalStatusIds` vazio
-    // aqui, o "Interesse (N)" visto das outras abas contava também essas três, e o
-    // número mudava ao clicar na aba.
-    getSynopsisQueueWorks({ states: args.synopsisStates, pubStatusIds: args.pubStatusIds, personalStatusIds: args.personalStatusIds.length === 0 ? INTEREST_DEFAULT_PERSONAL_IDS : args.personalStatusIds, synopsisQualities: args.synopsisQualities, predictionVersions: args.predictionVersions, predictionQualities: args.predictionQualities, predictionDeltas: args.predictionDeltas, missingManual: args.synopsisQualities.includes("none"), countOnly: true }),
-    getUntrackedWorks({ pubStatusIds: args.pubStatusIds }),
-    getReadAckSets(),
-  ])
-  const ackVer = ackSets.get("veredito")!
-  const ackInt = ackSets.get("interesse")!
-  const ackUn = ackSets.get("untracked")!
-  const verIds = iaRk.map((w) => w.id)
-  const unIds = untracked.map((w) => w.id)
-  // Interesse (manual + Previsão da IA) filtrado uniformemente pós-fetch nas 2
-  // filas cujas queries não filtram por isso (a aba Interesse já filtra internamente).
-  const [keepVer, keepUn] = await Promise.all([
-    filterWorkIdsByInterest(verIds, args.synopsisQualities, args.predictionQualities),
-    filterWorkIdsByInterest(unIds, args.synopsisQualities, args.predictionQualities),
-  ])
-  return {
-    iaRk: verIds.filter((id) => keepVer.has(id) && !ackVer.has(id)).length,
-    syn: syn.filter((w) => !ackInt.has(w.id)).length,
-    untracked: unIds.filter((id) => keepUn.has(id) && !ackUn.has(id)).length,
-  }
-}
-
-/**
- * Contagens das 3 abas de Fila de Recomendação, cacheadas por combinação de
- * filtros (`unstable_cache`). Metade do que era `getAiEvalTabCounts` antes de
- * /curation/works virar duas páginas — a outra metade (IA Atributos, Tags &
- * Reviews) mora em app/curation/works/page.tsx. Mesma tag de invalidação
- * (`ai-eval-tab-counts`) das duas páginas.
- *
- * ⚠️ `userId` PRECISA entrar na chave. As 3 leituras acima passaram a ser
- * per-usuário (status de leitura vem de `user_work_state`, não mais do dono) —
- * uma chave sem `userId` serviria a contagem de quem abriu a página primeiro
- * pros próximos 60s, pra qualquer um. Mesmo padrão de
- * `getFavoritesSummary` (server/queries/favorites.ts).
- */
-async function getRecomendacaoTabCounts(args: CountArgs): Promise<TabCounts> {
-  const userId = await getCurrentUserId()
-  return unstable_cache(
-    _getRecomendacaoTabCounts,
-    ["recomendacao-tab-counts-v2", userId],
-    { revalidate: 60, tags: ["ai-eval-tab-counts"] },
-  )(args)
-}
-
-const ACTIVE_TAB_COUNT_KEY: Record<string, keyof TabCounts> = {
+const ACTIVE_TAB_COUNT_KEY: Record<string, keyof RecomendacaoTabCounts> = {
   "ia-rk": "iaRk",
   sinopse: "syn",
   untracked: "untracked",
@@ -353,31 +285,10 @@ const ACTIVE_TAB_COUNT_KEY: Record<string, keyof TabCounts> = {
  * ATIVA (a fila já foi buscada no corpo da página) — sobrescreve o valor
  * possivelmente cacheado.
  */
-async function TabCountsBar({ activeTab, hrefs, args, activeCount }: { activeTab: string; hrefs: TabHrefs; args: CountArgs; activeCount: number }) {
+async function TabCountsBar({ activeTab, hrefs, args, activeCount }: { activeTab: string; hrefs: TabHrefs; args: RecomendacaoCountArgs; activeCount: number }) {
   const counts = await getRecomendacaoTabCounts(args)
-  const merged: TabCounts = { ...counts, [ACTIVE_TAB_COUNT_KEY[activeTab] ?? "iaRk"]: activeCount }
+  const merged: RecomendacaoTabCounts = { ...counts, [ACTIVE_TAB_COUNT_KEY[activeTab] ?? "iaRk"]: activeCount }
   return <EvalTabBar activeTab={activeTab} hrefs={hrefs} counts={merged} />
-}
-
-const RECOMENDACAO_QUEUES: readonly ReadQueue[] = ["veredito", "interesse", "untracked"]
-
-/**
- * Estado do toggle "Marcar tudo como lido" das 3 filas de Fila de Recomendação.
- * Cacheado (60s + tag `ai-eval-tab-counts`) pra não re-varrer as filas a cada
- * navegação. Renderiza no slot de ações do Header.
- *
- * ⚠️ `userId` na chave pelo mesmo motivo de `getRecomendacaoTabCounts`: as 3
- * filas que alimentam este resumo já são per-usuário. Aqui é ainda mais crítico
- * — a função não recebe NENHUM argumento, então sem `userId` não haveria
- * diferenciação nenhuma por usuário (a chave seria 100% global).
- */
-async function getEvalReadSummaryCached() {
-  const userId = await getCurrentUserId()
-  return unstable_cache(
-    () => getEvalReadSummary(RECOMENDACAO_QUEUES),
-    ["ai-eval-read-summary-recomendacao-v1", userId],
-    { revalidate: 60, tags: ["ai-eval-tab-counts"] },
-  )()
 }
 
 async function MarkReadControl() {
@@ -643,7 +554,7 @@ export default async function FilaRecomendacaoPage({
   const untrackedHref = `/my-ai-scores?${untrackedParams}`
 
   const hrefs: TabHrefs = { rk: rkHref, syn: synHref, untracked: untrackedHref }
-  const countArgs: CountArgs = {
+  const countArgs: RecomendacaoCountArgs = {
     pubStatusIds,
     personalStatusIds,
     synopsisQualities,

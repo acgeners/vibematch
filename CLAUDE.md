@@ -164,7 +164,7 @@ apagada (`.incompleto`/`.sem-schema` são a família `backup-parcial`, nunca pod
 exige `BACKUP_PODAR=1` — e só ligue isso quando a cópia externa estiver conferida: o iCloud guarda
 só as 5 mais recentes, então a cópia local mais antiga pode ser a única. Custo de não podar: ~50 MB/semana.
 
-⚠️ **São 23 hoje**, e esta linha já disse **7**, **11**, **17**, **21** e **22** — a lista de envs acima cobre 6 delas.
+⚠️ **São 24 hoje**, e esta linha já disse **7**, **11**, **17**, **21** e **22** — a lista de envs acima cobre 6 delas.
 Contagem em prosa não acusa a própria defasagem: **não a repita aqui, leia o `FAMILIAS`.**
 
 🔴 **E essa frase não bastou: a linha defasou de 11 para 14 com o aviso escrito nela mesma.** É a
@@ -353,12 +353,12 @@ código que muda, é o que ele quer dizer.
 GRAVA (catálogo ou o log de custo em `ai_api_calls`). Mandá-los pro local descartável perde o
 trabalho no próximo `db:pull`, falha mais cara que o egress que o `.env.analysis` evita. Hoje
 cada arquivo `.ts`/`.mjs`/`.js` **rastreado pelo git**, fora do `package.json` e que toca o
-banco declara um dos dois (**116 arquivos, remedidos em 2026-12-31**):
+banco declara um dos dois (**117 arquivos, remedidos em 2026-12-31**):
 
 | declaração | quantos | o que significa |
 |---|---|---|
 | `--env-file=.env.analysis` na linha de uso | **45** | só LÊ ⇒ vai pro local, de graça |
-| `ALVO: NUVEM` no cabeçalho | **59** | GRAVA ⇒ tem que ir pra nuvem |
+| `ALVO: NUVEM` no cabeçalho | **60** | GRAVA ⇒ tem que ir pra nuvem |
 | (não tocam o banco) | 9 | fora da régua — entrou o `smoke-browser.mjs`, que só abre rota |
 
 🔴 **A régua tem DOIS rótulos e o mundo tem TRÊS casos — `smoke-logado.mjs` é o terceiro.**
@@ -797,6 +797,14 @@ recalcularia as notas dele **sem a calibração dele** — sem erro, sem log, s�
 `signOutAction`). Quem autoriza é o **papel** (`user_settings.role` → `lib/plans/roles.ts`,
 `ensureAdmin`/`roleAllows`), verificado dentro das actions.
 
+**Tela lê preferência e perfil de QUEM ESTÁ VENDO** (`getViewerDeclaredTagPreferences`, `getViewerTagPreferenceRows`,
+`loadViewerTasteProfile`): sem sessão, nada. As versões sem `userId` caem na conta principal e são do recálculo em
+segundo plano. Action que grava dado pessoal exige `getSessionUserId()` e passa a conta explícita. Testes:
+`visitante-nao-herda-preferencias.test.ts`, `acoes-de-perfil-exigem-sessao.test.ts`.
+**Dentro de `unstable_cache` não há sessão** (o Next proíbe `cookies()` lá e `getSessionUserId()` vira `null`): resolva
+a conta fora e passe `userId` a tudo que roda dentro, pelas leituras `get*ReaderFor(userId)`. Exemplo:
+`server/queries/my-ai-scores-counts.ts`; teste: `contagens-da-my-ai-scores-no-cache.test.ts`.
+
 ### `/my-list` é a lista do LEITOR — e a régua de pertencimento não pode olhar o rótulo
 
 Criada em 2026-08-16. Mesma estrutura de produto do MyAnimeList e do AnimePlanet: catálogo
@@ -969,7 +977,7 @@ toda rota e, só nesses prefixos, decide:
 | Lista | Prefixos | Exigência |
 |---|---|---|
 | `CONSOLE_PREFIXES` | **`/curation`** (um só) | sem sessão → `/login`; logado não-curador → `/` |
-| `SIGNED_IN_PREFIXES` | `/account`, `/dashboard`, `/discover`, `/my-list`, `/rate` | sem sessão → `/login`. **Papel não importa** |
+| `SIGNED_IN_PREFIXES` | `/account`, `/dashboard`, `/discover`, `/my-ai-scores`, `/my-list`, `/rate` | sem sessão → `/login`. **Papel não importa** |
 
 🔴 **A primeira lista tinha CINCO prefixos até 2026-08-16, e virar um só foi o ponto da
 renomeação — não o inglês.** `/curadoria`, `/ai-evaluation`, `/settings`, `/ai-usage` e `/admin`
@@ -2840,6 +2848,13 @@ Guardado por `tests/unit/reviews/digest-view.test.ts` e `tests/unit/work-reviews
 — este último é teste de RENDER de propósito: um teste que lesse o objeto do digest passaria
 verde com o eixo fora da tela, que era exatamente o estado anterior.
 
+## Todo modelo chamado tem preço em `lib/ai/pricing-data.json`
+
+Com os quatro preços por extenso (a leitura de cache varia por modelo: 0,05× no Opus 5.5). Sem preço o custo entra zero
+no log (`unknown@<modelo>`) e o saldo exibido fica otimista. O teste `todo-modelo-usado-tem-preco.test.ts` deriva os
+modelos do código e exige que o preço próprio dos níveis (`NIVEIS_PRECO_POR_MTOK`) seja igual ao da tabela; linha
+antiga gravada sem preço se corrige com `scripts/recalcular-custo-sem-preco.ts` (ensaio por padrão).
+
 ## Dinheiro tem UM dono, e a unidade muda com a escala
 
 Todo valor em USD na interface passa por **`lib/format/money.ts`** — `formatUsd`,
@@ -3992,7 +4007,7 @@ npm run smoke:logado     # build + sobe + verifica + derruba (~2min)
 ```
 
 🔴 **Os outros dois smokes são ANÔNIMOS, e isso deixava metade do app sem instrumento
-nenhum.** Hoje o app tem **41 rotas**, **14 gateadas** (8 em `/curation`, 6 em
+nenhum.** Hoje o app tem **41 rotas**, **15 gateadas** (8 em `/curation`, 7 em
 `SIGNED_IN_PREFIXES`), e o `smoke-browser.mjs` abre **5** — nenhuma logada.
 
 ⚠️ Era **39/12** em 20/08 e a rede do eixo C acusou a defasagem no mesmo PR que a causou —
@@ -4181,14 +4196,14 @@ faz `relatar()` devolver `false`. É o "declara o que esperava achar" do título
 
 ### Onde vale, e a válvula
 
-Aplicado a **22 scripts** de correção: `adult-content-retroactive-bounds` · `normalizar-titulos` · `status-pela-traducao` · `capas-semanal`
+Aplicado a **23 scripts** de correção: `adult-content-retroactive-bounds` · `normalizar-titulos` · `status-pela-traducao` · `capas-semanal`
 · `normalizar-titulos-alternativos` · `reverter-calibracao-auto-aplicada` ·
 `backfill-faixa-citada` · `repick-dead-covers` · `seed-art-signal` · `tag-r19-adult` ·
 `push-opening-structure` · `recalcular-vies-da-dona` · `reconciliar-inferencia-estrutural` ·
 `backup-icloud` (não corrige nada, mas o seu "nada a enviar" também prova que olhou) ·
 `limpar-sufixo-legado-mangaupdates` · `conferir-links-comix` · `carregar-classificacao-etaria` ·
 `restaurar-nota-das-categorias` · `desfazer-descarte-2026-11-22` · `incorporar-revisao-de-notas` ·
-`carregar-prevista-anterior`.
+`carregar-prevista-anterior` · `recalcular-custo-sem-preco`.
 
 ⚠️ **`funil.nadaAFazer("…")` substitui o `console.log` da frase**, e não é estilo: separados,
 volta a ser possível imprimir a conclusão sem a evidência, que é o estado exato que custou o

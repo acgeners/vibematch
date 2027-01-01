@@ -2,15 +2,15 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { cache } from "react"
 import { HIATUS_SELECT_COLUMNS, hiatusFieldsFromRow } from "@/lib/works/hiatus-display"
 import type { HiatusFields } from "@/lib/works/hiatus-display"
-import { getInterestReader } from "@/server/queries/user-interest"
+import { getInterestReader, getInterestReaderFor } from "@/server/queries/user-interest"
 import { fetchAllRows, fetchAllRowsParallel } from "@/lib/supabase/paginate"
 import { coverCandidates, pickPrimaryCover, pickPrimarySynopsis, splitSynopsesFromText } from "@/lib/work-derived"
 import { PERSONAL_STATUSES_BY_ID } from "@/lib/constants/criteria"
 import { TAG_GROUP_ID_TO_NORMALIZED_SLUG } from "@/lib/constants/tag-groups-utils"
 import { getCurrentUserId, getSessionUserId } from "@/server/queries/current-user"
-import { getPersonalStateReader, EMPTY_PERSONAL_STATE } from "@/server/queries/user-work-state"
+import { getPersonalStateReader, getPersonalStateReaderFor, EMPTY_PERSONAL_STATE } from "@/server/queries/user-work-state"
 import type { PersonalStateReader } from "@/server/queries/user-work-state"
-import { getScoresReader } from "@/server/queries/user-scores"
+import { getScoresReader, getScoresReaderFor } from "@/server/queries/user-scores"
 import { defaultMixedEdition, isMixedEditionState } from "@/lib/editions/mixed-edition"
 import { mentionsExplicitSexualContent } from "@/lib/editions/edition-content"
 import { getMixedEditionSettings, loadMixedEditionSettingsFor, visibleTagIdsOnNormal } from "@/server/queries/edition-scores"
@@ -561,10 +561,15 @@ export interface AlignmentQueueWork {
  */
 const SEM_ESTADO_PESSOAL: PersonalStateReader = { userId: null, get: () => EMPTY_PERSONAL_STATE }
 
-function leitorPessoalDaFila(opts: { countOnly?: boolean; personalStatusIds?: number[] }): Promise<PersonalStateReader> {
+function leitorPessoalDaFila(opts: { countOnly?: boolean; personalStatusIds?: number[]; userId?: string }): Promise<PersonalStateReader> {
   const dependeDoEstado = !opts.countOnly || (opts.personalStatusIds?.length ?? 0) > 0
-  return dependeDoEstado ? getPersonalStateReader() : Promise.resolve(SEM_ESTADO_PESSOAL)
+  if (!dependeDoEstado) return Promise.resolve(SEM_ESTADO_PESSOAL)
+  return opts.userId ? getPersonalStateReaderFor(opts.userId) : getPersonalStateReader()
 }
+
+/** As leituras de notas e de Interesse da conta explícita (dentro de cache) ou da sessão. */
+const leitorDeNotas = (userId?: string) => (userId ? getScoresReaderFor(userId) : getScoresReader())
+const leitorDeInteresse = (userId?: string) => (userId ? getInterestReaderFor(userId) : getInterestReader())
 
 /**
  * Fila de Veredito IA pra aba /my-ai-scores?tab=ia-rk. Dois estados:
@@ -583,6 +588,8 @@ export async function getAlignmentQueueWorks(opts: {
   /** Caminho do badge: pula o join de capas/título — só o suficiente pra filtrar
    *  o estado e contar (evita hidratar covers de ~750 obras à toa no fan-out). */
   countOnly?: boolean
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`, onde a sessão não pode ser lida. Sem ela, a sessão. */
+  userId?: string
 }): Promise<AlignmentQueueWork[]> {
   const states: Array<"stale" | "unranked"> = opts.states ?? ["stale", "unranked"]
   const wantStale = states.includes("stale")
@@ -594,7 +601,7 @@ export async function getAlignmentQueueWorks(opts: {
   // último — um assinante veria obras que ELE já rankeou como "não avaliadas".
   // Status de leitura é a mesma história: `works_owner.personal_status_id` é
   // sempre o do DONO — vem de `getPersonalStateReader()` e filtra em JS.
-  const [reader, personalReader] = await Promise.all([getScoresReader(), leitorPessoalDaFila(opts)])
+  const [reader, personalReader] = await Promise.all([leitorDeNotas(opts.userId), leitorPessoalDaFila(opts)])
   // String não-literal (`: string`) de propósito: um ternário de literais no
   // `.select()` faz o parser de tipos do supabase-js estourar (ParserError). As
   // linhas já são lidas via `Record<string, unknown>` abaixo, então o `any` aqui
@@ -693,6 +700,8 @@ export interface UntrackedWork extends HiatusFields {
 export async function getUntrackedWorks(opts: {
   pubStatusIds?: number[]
   synopsisQualities?: string[]
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`, onde a sessão não pode ser lida. Sem ela, a sessão. */
+  userId?: string
 }): Promise<UntrackedWork[]> {
   const supabase = createAdminClient()
   // "Untracked" (10) é per-usuário — `works_owner.personal_status_id` é sempre o
@@ -704,7 +713,10 @@ export async function getUntrackedWorks(opts: {
   // expected_score também é per-usuário (Fatia 2b) — `calculated_scores` não tem
   // `user_id`; sem o overlay a Nota Prevista exibida seria sempre a do dono, como
   // as 3 filas irmãs já corrigiram.
-  const [personalReader, scoresReader] = await Promise.all([getPersonalStateReader(), getScoresReader()])
+  const [personalReader, scoresReader] = await Promise.all([
+    opts.userId ? getPersonalStateReaderFor(opts.userId) : getPersonalStateReader(),
+    leitorDeNotas(opts.userId),
+  ])
   const build = () => {
     let query = supabase
       .from("works_owner")
@@ -965,9 +977,10 @@ function orderedCoverUrls(covers: RawCoverRow[] | undefined): string[] {
  * requisição relê. `getInterestReader` já é `cache()`, então o `.in(taste_profile_id)` é
  * estável dentro do request.
  */
-const lerPrevisoesDoPerfil = cache(async (): Promise<Array<{ work_id: string } & SynopsisPredRow>> => {
+const lerPrevisoesDoPerfil = cache(async (userId?: string): Promise<Array<{ work_id: string } & SynopsisPredRow>> => {
+  // `userId` = conta explícita de quem chama de dentro de `unstable_cache`; a memória segue por requisição, por conta.
   const supabase = createAdminClient()
-  const interest = await getInterestReader()
+  const interest = await leitorDeInteresse(userId)
   return fetchAllRowsParallel<{ work_id: string } & SynopsisPredRow>(
     () =>
       interest.scope(
@@ -1005,6 +1018,8 @@ export async function getSynopsisQueueWorks(opts: {
   /** Fan-out de contadores: só precisa de `.length`, então pula a hidratação de
    *  `justification` (evita transferir o texto que o contador nunca lê). */
   countOnly?: boolean
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`, onde a sessão não pode ser lida. Sem ela, a sessão. */
+  userId?: string
 }): Promise<SynopsisQueueWork[]> {
   const states: Array<"stale" | "unpredicted" | "predicted"> =
     opts.states ?? ["unpredicted"]
@@ -1030,8 +1045,8 @@ export async function getSynopsisQueueWorks(opts: {
   // ~1,2MB de egress por load. O `id` entra pra permitir esse fetch direcionado.
   // `interest` segue necessário aqui: o `hydrateJustifications` reaplica o escopo por
   // defesa em profundidade (justification descreve o GOSTO de alguém).
-  const interest = await getInterestReader()
-  const predRows = await lerPrevisoesDoPerfil()
+  const interest = await leitorDeInteresse(opts.userId)
+  const predRows = await lerPrevisoesDoPerfil(opts.userId)
   // Pode haver VÁRIAS previsões por obra (uma por versão de prompt). Agrupa e
   // escolhe a "ativa" (versão atual, senão a de maior versão) pra exibição.
   const verNum = (v: string | null | undefined) => {

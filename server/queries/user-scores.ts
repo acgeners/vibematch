@@ -144,8 +144,16 @@ export interface ScoresReader {
  * passa a valer para ele também — não foi preciso criar caminho novo, só parar de mentir
  * sobre quem ele é. Sobra o que é FATO da obra: platform_avg, total_votes, ia_eval.
  */
-export const getScoresReader = cache(async (): Promise<ScoresReader> => {
-  const [sessionId, ownerId] = await Promise.all([getSessionUserId(), getOwnerUserId()])
+export const getScoresReader = cache(async (): Promise<ScoresReader> => buildScoresReader(await getSessionUserId()))
+
+/**
+ * O mesmo leitor para uma conta JÁ RESOLVIDA, memoizado por conta e por requisição. Para código que roda onde a
+ * sessão não pode ser lida — dentro de `unstable_cache` — e recebe a conta de fora.
+ */
+export const getScoresReaderFor = cache(async (userId: string): Promise<ScoresReader> => buildScoresReader(userId))
+
+async function buildScoresReader(sessionId: string | null): Promise<ScoresReader> {
+  const ownerId = await getOwnerUserId()
 
   if (!sessionId) {
     return {
@@ -194,7 +202,7 @@ export const getScoresReader = cache(async (): Promise<ScoresReader> => {
       return { ...(calcRow as object), ...EMPTY_PERSONAL_SCORES, ...(mine ?? {}) } as T
     },
   }
-})
+}
 
 async function loadUserScores(userId: string): Promise<Map<string, Record<string, unknown>>> {
   const supabase = createAdminClient()

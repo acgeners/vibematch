@@ -52,8 +52,8 @@ import { TagsExpandAll } from "@/components/titles/tags-expand-all"
 import { getWorkWithAiEvaluations, getWorkBySlug, getWorkTitleByIdOrSlug, getWorkExternalIds, getArchivedCovers } from "@/server/queries/works"
 import { comixWorkUrl } from "@/lib/external/comix"
 import { getAllTags } from "@/server/queries/tags"
-import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
-import { loadCurrentTasteProfile } from "@/lib/ai-recommendation/taste-profile"
+import { getViewerDeclaredTagPreferences } from "@/server/queries/tag-preferences"
+import { loadViewerTasteProfile } from "@/lib/ai-recommendation/taste-profile"
 import { buildTagStanceLookup, resolveTagStance, segmentTags, lowercasedNameSet } from "@/lib/tags/segment"
 import type { TagStance, TagStanceInfo } from "@/lib/tags/segment"
 import { TagStanceMark, tagStanceTitle } from "@/components/ui/tag-stance-mark"
@@ -405,8 +405,8 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
     canConsumeAi(),
     getAllTags(),
     getSynopsisPredictionForWork(work.id as string),
-    getDeclaredTagPreferences(configClient),
-    loadCurrentTasteProfile(),
+    getViewerDeclaredTagPreferences(configClient),
+    loadViewerTasteProfile(),
     getWorkExternalIds(work.id as string),
     getTasteCriteria(),
     getTasteScoresForWork(work.id as string),

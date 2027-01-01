@@ -7,9 +7,10 @@
 // que é o cache de 5 minutos (multiplicador 1.25× input). Se algum dia
 // passarmos a usar cache de 1 hora (2× input), atualize cacheCreationPerMTok.
 //
-// Multiplicadores típicos (confirmados na pricing page):
-//   cache_read  = 0.10 × input
+// Multiplicadores (confirmados na pricing page):
+//   cache_read  = 0.10 × input na maioria dos modelos, mas VARIA (0.05× no Opus 5.5)
 //   cache_write (5min) = 1.25 × input
+// Por isso cada modelo traz os quatro preços por extenso no JSON, nunca derivados do input.
 
 // Fonte ÚNICA dos preços: lib/ai/pricing-data.json. Compartilhada com o adaptador
 // de logger dos scripts (scripts/lib/ai-log.js) — preços NÃO são duplicados

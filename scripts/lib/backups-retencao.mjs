@@ -368,6 +368,18 @@ export const FAMILIAS = [
     keepPadrao: null,
     env: null,
   },
+  {
+    id: "custo-sem-preco",
+    dono: "recalcular-custo-sem-preco.ts",
+    // Datado, um diretório por execução com o estado anterior (custos zero e pricing_source) das linhas de
+    // ai_api_calls que ganharam o custo recalculado pelos tokens. Poucos KB. É o que desfaz a gravação.
+    oQueE: "estado anterior das chamadas de IA gravadas sem preço que tiveram o custo recalculado",
+    casa: (n) => /^custo-sem-preco-\d{4}/.test(n),
+    exemplo: "custo-sem-preco-2026-12-31T23-10-00-000Z",
+    copiaLocal: true, // estado anterior de uma gravação na nuvem
+    keepPadrao: 5,
+    env: "CUSTO_SEM_PRECO_KEEP",
+  },
 ]
 
 /** Quantas guardar nesta família, respeitando a env que o script dela sempre aceitou. */

@@ -22,13 +22,16 @@ export type ReadQueue = (typeof READ_QUEUES)[number]
  * (`ai_eval_read_acks` tem no máximo ~1 linha por obra por fila — barato pro
  * catálogo atual). Retorna um Map fila -> Set<workId> pra lookups O(1).
  */
-export async function getReadAckSets(): Promise<Map<ReadQueue, Set<string>>> {
+export async function getReadAckSets(
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`. Sem ela, a sessão. */
+  contaExplicita?: string,
+): Promise<Map<ReadQueue, Set<string>>> {
   const map = new Map<ReadQueue, Set<string>>()
   for (const q of READ_QUEUES) map.set(q, new Set())
 
   // "Lido" é julgamento PESSOAL (migration 176). Sem sessão ninguém marcou nada:
   // devolve tudo vazio em vez de herdar os acks do dono.
-  const userId = await getSessionUserId()
+  const userId = contaExplicita ?? (await getSessionUserId())
   if (!userId) return map
 
   const supabase = createAdminClient()
@@ -62,19 +65,21 @@ export async function getReadAckSets(): Promise<Map<ReadQueue, Set<string>>> {
  */
 export async function getAllQueueMemberIds(
   queues: readonly ReadQueue[] = READ_QUEUES,
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`. Sem ela, a sessão. */
+  userId?: string,
 ): Promise<Record<ReadQueue, string[]>> {
   const want = (q: ReadQueue) => queues.includes(q)
   const [attr, veredito, interesse, noReviews, noTags, untracked] = await Promise.all([
     want("attr") ? getAttributesMemberIds() : Promise.resolve([]),
     want("veredito")
-      ? getAlignmentQueueWorks({ states: ["stale", "unranked"], countOnly: true })
+      ? getAlignmentQueueWorks({ states: ["stale", "unranked"], countOnly: true, userId })
       : Promise.resolve([]),
     want("interesse")
-      ? getSynopsisQueueWorks({ states: ["unpredicted", "stale"], countOnly: true })
+      ? getSynopsisQueueWorks({ states: ["unpredicted", "stale"], countOnly: true, userId })
       : Promise.resolve([]),
     want("tags_reviews") ? getWorksWithoutReviews({}, { countOnly: true }) : Promise.resolve({ ids: [] as string[] }),
     want("tags_reviews") ? getWorksWithoutTags({}, { countOnly: true }) : Promise.resolve({ ids: [] as string[] }),
-    want("untracked") ? getUntrackedWorks({}) : Promise.resolve([]),
+    want("untracked") ? getUntrackedWorks({ userId }) : Promise.resolve([]),
   ])
   const tagsReviews = new Set<string>([...(noReviews.ids ?? []), ...(noTags.ids ?? [])])
   return {
@@ -94,8 +99,10 @@ export async function getAllQueueMemberIds(
  */
 export async function getEvalReadSummary(
   queues: readonly ReadQueue[] = READ_QUEUES,
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`. Sem ela, a sessão. */
+  userId?: string,
 ): Promise<{ allRead: boolean; hasAnyRead: boolean; totalUnread: number }> {
-  const [members, acks] = await Promise.all([getAllQueueMemberIds(queues), getReadAckSets()])
+  const [members, acks] = await Promise.all([getAllQueueMemberIds(queues, userId), getReadAckSets(userId)])
   let totalUnread = 0
   for (const q of queues) {
     const ack = acks.get(q)!

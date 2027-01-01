@@ -1,6 +1,6 @@
 import "server-only"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { getCurrentUserId } from "@/server/queries/current-user"
+import { getCurrentUserId, getSessionUserId } from "@/server/queries/current-user"
 import { getAllTags, getAllTagsUncached } from "@/server/queries/tags"
 import { tagGroupKeyFromId } from "@/lib/constants/tag-groups-utils"
 
@@ -57,6 +57,24 @@ function rawToRow(r: RawRow): TagPreferenceRow | null {
  * controles 3-estados (amo/neutro/evito) em cada nó da árvore Grupo→Subgrupo→Tag.
  * Não expande nada.
  */
+/**
+ * Preferências de QUEM ESTÁ VENDO a página. Sem sessão não há preferência nenhuma — nunca as da conta principal pelo
+ * fallback de `getCurrentUserId()`, que existe para o recálculo em segundo plano. Telas usam estas; quem roda sem
+ * sessão de propósito passa o `userId` explícito às de baixo.
+ */
+export async function getViewerTagPreferenceRows(admin?: ReturnType<typeof createAdminClient>): Promise<TagPreferenceRow[]> {
+  const userId = await getSessionUserId()
+  if (!userId) return []
+  return getTagPreferenceRows(admin, userId)
+}
+
+/** Ver `getViewerTagPreferenceRows`: a mesma regra para as preferências expandidas por tag. */
+export async function getViewerDeclaredTagPreferences(admin?: ReturnType<typeof createAdminClient>): Promise<DeclaredTagPref[]> {
+  const userId = await getSessionUserId()
+  if (!userId) return []
+  return getDeclaredTagPreferences(admin, { userId })
+}
+
 export async function getTagPreferenceRows(
   admin?: ReturnType<typeof createAdminClient>,
   /**

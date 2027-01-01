@@ -29,7 +29,7 @@ import { getAllTags } from "@/server/queries/tags"
 import { getStatusOptions } from "@/server/queries/status-options"
 import { getFilterPresets } from "@/server/queries/filter-presets"
 import { getCriterionMomentsSafe } from "@/server/queries/criterion-moments"
-import { getDeclaredTagPreferences } from "@/server/queries/tag-preferences"
+import { getViewerDeclaredTagPreferences } from "@/server/queries/tag-preferences"
 import { STRONG_TAG_WEIGHT } from "@/lib/tags/segment"
 import { CRITERION_SLUGS } from "@/types/domain"
 import type { SynopsisQuality } from "@/types/domain"
@@ -177,7 +177,7 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
   const preferHideAvoided = await getHideAvoidedTags()
   const hideMode = resolveHideAvoided(str("hide_avoided"), preferHideAvoided)
   const hideActive = hideMode === "strong" || hideMode === "all"
-  const declaredPrefs = hideActive ? await getDeclaredTagPreferences() : []
+  const declaredPrefs = hideActive ? await getViewerDeclaredTagPreferences() : []
   const avoided = declaredPrefs.filter((p) => p.stance === "avoid")
   const avoidedSlugs =
     hideMode === "all"

@@ -1,8 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { selectByIdsInChunks } from "@/lib/supabase/paginate"
 import { resolveInterestPromptVersion } from "@/lib/ai-evaluation/compiled-preferences"
-import { getPersonalStateReader } from "@/server/queries/user-work-state"
-import { getInterestReader } from "@/server/queries/user-interest"
+import { getPersonalStateReader, getPersonalStateReaderFor } from "@/server/queries/user-work-state"
+import { getInterestReader, getInterestReaderFor } from "@/server/queries/user-interest"
 
 /**
  * Filtro de Interesse na obra (manual + previsão da IA) aplicado como PÓS-FETCH
@@ -23,6 +23,8 @@ export async function filterWorkIdsByInterest(
   ids: string[],
   manualQualities: string[],
   predictedQualities: string[],
+  /** Conta JÁ RESOLVIDA por quem chama de dentro de `unstable_cache`. Sem ela, a sessão. */
+  userId?: string,
 ): Promise<Set<string>> {
   const manualActive = manualQualities.length > 0
   const predActive = predictedQualities.length > 0
@@ -42,7 +44,7 @@ export async function filterWorkIdsByInterest(
     // `works` aqui, e ele só existia pra servir de fallback ao dono. Com o dono lendo o espelho
     // (Fase D) esse select virou uma ida ao banco que não dizia mais nada: o estado já está no
     // reader, memoizado por request.
-    const personal = await getPersonalStateReader()
+    const personal = await (userId ? getPersonalStateReaderFor(userId) : getPersonalStateReader())
     const passing = new Set<string>()
     for (const id of ids) {
       const state = personal.get(id)
@@ -54,7 +56,7 @@ export async function filterWorkIdsByInterest(
   }
 
   if (predActive && keep.size > 0) {
-    const predByWork = await getActivePredictedQuality([...keep], sb)
+    const predByWork = await getActivePredictedQuality([...keep], sb, userId)
     const wanted = new Set(predictedQualities)
     keep = new Set([...keep].filter((id) => {
       const q = predByWork.get(id)
@@ -73,10 +75,11 @@ export async function filterWorkIdsByInterest(
 async function getActivePredictedQuality(
   ids: string[],
   sb: ReturnType<typeof createAdminClient>,
+  userId?: string,
 ): Promise<Map<string, string | null>> {
   // A previsão é DE ALGUÉM (deriva do taste_profile). Sem o escopo, filtrar por "previsão
   // da IA" nesta página filtrava pelo gosto do dono.
-  const interest = await getInterestReader()
+  const interest = await (userId ? getInterestReaderFor(userId) : getInterestReader())
   const { data, error } = await selectByIdsInChunks<{
     work_id: string
     predicted_quality: string | null

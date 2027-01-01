@@ -71,8 +71,15 @@ export interface InterestReader {
  * ⚠️ `getSessionUserId()`, NUNCA `getCurrentUserId()` — o segundo cai no singleton (o dono)
  * quando não há sessão, que é precisamente o vazamento que este módulo existe pra fechar.
  */
-export const getInterestReader = cache(async (): Promise<InterestReader> => {
-  const sessionId = await getSessionUserId()
+export const getInterestReader = cache(async (): Promise<InterestReader> => buildInterestReader(await getSessionUserId()))
+
+/**
+ * O mesmo leitor para uma conta JÁ RESOLVIDA, memoizado por conta e por requisição. Para código que roda onde a
+ * sessão não pode ser lida — dentro de `unstable_cache` — e recebe a conta de fora.
+ */
+export const getInterestReaderFor = cache(async (userId: string): Promise<InterestReader> => buildInterestReader(userId))
+
+async function buildInterestReader(sessionId: string | null): Promise<InterestReader> {
 
   if (!sessionId) {
     return {
@@ -107,4 +114,4 @@ export const getInterestReader = cache(async (): Promise<InterestReader> => {
     hasProfile: profileIds.length > 0,
     scope: (query) => applyIn(query, profileIds),
   }
-})
+}
