@@ -71,7 +71,7 @@ function Faixa({
 }
 
 /**
- * Obra cadastrada e ainda não enriquecida (`ai_eval_status = 'pending'`).
+ * Obra cadastrada e ainda não enriquecida: nunca avaliada, nem na v32 nem em níveis (`isAwaitingFirstEvaluation`).
  *
  * Sem isto, ficha vazia parece obra ruim ou app quebrado — e é o estado mais comum de obra
  * recém-criada. Não tem botão de propósito: `pending` JÁ é a fila do curador (é o que alimenta o
@@ -323,7 +323,7 @@ export function CurationRequestActions({
   workId: string
   pedidosAbertos: PedidoAberto[]
   /**
-   * A obra ainda está `ai_eval_status = 'pending'`.
+   * A obra nunca foi avaliada (`isAwaitingFirstEvaluation`: status antigo `pending` e sem avaliação em níveis).
    *
    * ⚠️ Nesse estado os pedidos SOMEM, e isto não é detalhe estético: `pending` já é a fila
    * do curador — é o que alimenta o badge. Pedir "atualizar os dados" de uma obra que ainda nem

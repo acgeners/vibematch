@@ -30,7 +30,7 @@ import { fetchTagEditionFlags, getEditionScoresForWork, getMixedEditionSettings,
 import type { TagEditionFlags } from "@/server/queries/edition-scores"
 import { AiEvaluationButton } from "@/components/titles/ai-evaluation-button"
 import { isV32EvaluationBlocked } from "@/lib/attributes/v32-retired"
-import { levelsUsable } from "@/lib/attributes/levels"
+import { isAwaitingFirstEvaluation, levelsUsable } from "@/lib/attributes/levels"
 import { isLevelsAppEvaluationEnabled, levelsAppEvaluationCost } from "@/server/attributes/evaluate-levels"
 import { PRE_LEVELS_NOTE, isPreLevelsRanking } from "@/lib/attributes/pre-levels"
 import { ComixResolutionWatcher } from "@/components/titles/comix-resolution-watcher"
@@ -474,7 +474,8 @@ export default async function TitleDetailPage({ params, searchParams }: TitleDet
     // pessoa não tem como saber se o que ela viu já foi contado.
     note: p.note,
   }))
-  const fichaIncompleta = work.ai_eval_status === "pending"
+  // Nunca avaliada: nem a avaliação antiga nem a em níveis (dono: `isAwaitingFirstEvaluation`).
+  const fichaIncompleta = isAwaitingFirstEvaluation(work.ai_eval_status as string | null, workLevels)
   // ⚠️ `!== false` e não `=== true`: obra gravada antes da migration 178, ou por um caminho que
   // não seta a coluna, vem `undefined` aqui — e tratar isso como "não aprovada" encheria a tela
   // de selo em obra que ninguém questionou. O default do BANCO é quem decide (false para linha
