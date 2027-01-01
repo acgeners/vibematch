@@ -100,8 +100,11 @@ export function EvaluateLevelsButton({
         if (perguntar(r)) return
         if (r.kind !== "done") return
         if (r.becameCurrent) {
+          // Salva e em vigor, mas um passo depois dela falhou: avisa sem chamar de erro (a avaliação vale).
+          if (r.warning) toast.warning(r.warning)
           setAviso(
-            `Atributos atualizados (custou ${formatUsd(r.costUsd)}). A Nota Prevista e a Chance mudam no próximo recálculo (“Recalcular notas”, sem custo).`,
+            `Atributos atualizados (custou ${formatUsd(r.costUsd)}). A Nota Prevista e a Chance mudam no próximo recálculo (“Recalcular notas”, sem custo).` +
+              (r.warning ? ` ${r.warning}` : ""),
           )
         } else {
           const msg =

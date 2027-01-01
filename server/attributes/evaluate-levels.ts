@@ -35,6 +35,7 @@ import { adultByLevel } from "@/lib/attributes/levels"
 import { createLoggedMessage, getAnthropicClient } from "@/lib/ai/anthropic-client"
 import { fetchCoverForModelWithStatus } from "@/lib/server/covers/fetch-cover-for-model"
 import { markRecalcPending } from "@/server/recalc/queue"
+import { formatUsd } from "@/lib/format/money"
 
 type Admin = ReturnType<typeof createAdminClient>
 
@@ -67,7 +68,16 @@ export type EvaluateLevelsOutcome =
   | { kind: "error"; error: string }
   | { kind: "needs_review_confirmation"; noReviewsReason: NoReviewsReason | null }
   | { kind: "needs_cost_confirmation"; expectedUsd: number; maxUsd: number; reviewsRead: number }
-  | { kind: "done"; evaluationId: string; situation: "valida" | "valida_convencao_arte" | "invalida"; problems: string[]; costUsd: number; becameCurrent: boolean }
+  | {
+      kind: "done"
+      evaluationId: string
+      situation: "valida" | "valida_convencao_arte" | "invalida"
+      problems: string[]
+      costUsd: number
+      becameCurrent: boolean
+      /** A avaliação está salva e em vigor, mas um passo DEPOIS dela falhou (hoje, só a marca 18+ pelo nível). */
+      warning?: string
+    }
 
 export interface EvaluateLevelsDeps {
   supabase: Admin
@@ -75,6 +85,35 @@ export interface EvaluateLevelsDeps {
   callProvider: (params: ReturnType<typeof parametrosDosNiveis>, workId: string) => Promise<MensagemDaApi>
   loadCover: (url: string) => Promise<CapaAnexada | null>
   now: () => Date
+  /** Pausa entre as tentativas de uma escrita (os testes passam uma que não espera). */
+  sleep: (ms: number) => Promise<void>
+}
+
+// ── Escritas DEPOIS da chamada paga ─────────────────────────────────────────────────────────────────
+// Em 31/12/2026 a curadoria avaliava várias obras em paralelo e o banco gratuito cancelou comandos por tempo (8 s) —
+// inclusive a gravação do `adult_by_level`, que leva 64 ms em média. A avaliação estava salva e em vigor, e a tela
+// disse "erro". Pior caso do mesmo defeito: cancelar entre tirar a anterior de vigor e pôr a nova, deixando a obra sem
+// avaliação em vigor depois de paga. Por isso cada escrita daqui tenta de novo quando o banco cancela por TEMPO (57014:
+// o comando é desfeito, então repetir não duplica nada), e nenhuma outra falha é repetida.
+
+/** Pausas entre as tentativas (3 tentativas no total). */
+export const LEVELS_WRITE_RETRY_DELAYS_MS: readonly number[] = [1000, 3000]
+
+type RespostaDoBanco = { error: { code?: string; message?: string } | null }
+
+/** O banco cancelou o comando por tempo (statement timeout do PostgREST). */
+export function isStatementTimeout(e: RespostaDoBanco["error"]): boolean {
+  return !!e && (e.code === "57014" || /statement timeout/i.test(e.message ?? ""))
+}
+
+async function comNovasTentativas<T extends RespostaDoBanco>(fazer: () => PromiseLike<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+  let r = await fazer()
+  for (const ms of LEVELS_WRITE_RETRY_DELAYS_MS) {
+    if (!isStatementTimeout(r.error)) return r
+    await sleep(ms)
+    r = await fazer()
+  }
+  return r
 }
 
 const defaultDeps = (given: Partial<EvaluateLevelsDeps> = {}): EvaluateLevelsDeps => ({
@@ -92,6 +131,7 @@ const defaultDeps = (given: Partial<EvaluateLevelsDeps> = {}): EvaluateLevelsDep
     return r.image ? { mediaType: r.image.mediaType, data: r.image.data } : null
   }),
   now: given.now ?? (() => new Date()),
+  sleep: given.sleep ?? ((ms) => new Promise((ok) => setTimeout(ok, ms))),
 })
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex")
@@ -191,20 +231,41 @@ export async function evaluateWorkLevels(
     costUsd: custoUsd,
   })
 
+  // Daqui em diante a chamada já foi paga: toda falha diz isso, e diz o que ficou de pé.
+  const pago = `A avaliação foi paga (${formatUsd(custoUsd)})`
+  const anteriorSegue = "A avaliação anterior, se houver, continua em vigor."
+  const tentar = <T extends RespostaDoBanco>(fazer: () => PromiseLike<T>) => comNovasTentativas(fazer, deps.sleep)
+
   // Grava fora de vigor primeiro; a troca da em vigor vem por último (o índice único admite uma por obra).
-  const ins = await supabase.from("attribute_level_evaluations").insert({ ...linhas.evaluation, is_current: false }).select("id")
-  if (ins.error) return { kind: "error", error: `avaliação: ${ins.error.message}` }
+  const ins = await tentar(() => supabase.from("attribute_level_evaluations").insert({ ...linhas.evaluation, is_current: false }).select("id"))
+  if (ins.error) return { kind: "error", error: `${pago}, mas não foi gravada (avaliação: ${ins.error.message}). ${anteriorSegue}` }
+  let warning: string | undefined
   if (valida) {
-    const nv = await supabase.from("work_attribute_levels").insert(linhas.levels).select("work_id")
-    if (nv.error) return { kind: "error", error: `níveis: ${nv.error.message}` }
-    if ((nv.data ?? []).length !== linhas.levels.length) return { kind: "error", error: "níveis: o banco aceitou menos linhas que as enviadas" }
-    const off = await supabase.from("attribute_level_evaluations").update({ is_current: false }).eq("work_id", workId).eq("is_current", true)
-    if (off.error) return { kind: "error", error: `troca da avaliação em vigor: ${off.error.message}` }
-    const on = await supabase.from("attribute_level_evaluations").update({ is_current: true }).eq("id", id)
-    if (on.error) return { kind: "error", error: `troca da avaliação em vigor: ${on.error.message}` }
-    const adulto = await supabase.from("works").update({ adult_by_level: adultByLevel(linhas.workLevels, row.edition_state) }).eq("id", workId)
-    if (adulto.error) return { kind: "error", error: `adult_by_level: ${adulto.error.message}` }
+    const nv = await tentar(() => supabase.from("work_attribute_levels").insert(linhas.levels).select("work_id"))
+    if (nv.error) return { kind: "error", error: `${pago} e registrada, mas os níveis não foram gravados (${nv.error.message}). ${anteriorSegue}` }
+    if ((nv.data ?? []).length !== linhas.levels.length) return { kind: "error", error: `${pago} e registrada, mas o banco aceitou menos níveis que os enviados. ${anteriorSegue}` }
+    // A troca devolve quem saiu de vigor: se pôr a nova falhar, a anterior volta (a obra nunca fica sem avaliação em vigor).
+    const off = await tentar(() => supabase.from("attribute_level_evaluations").update({ is_current: false }).eq("work_id", workId).eq("is_current", true).select("id"))
+    if (off.error) return { kind: "error", error: `${pago} e salva, mas não entrou em vigor (${off.error.message}). ${anteriorSegue}` }
+    const on = await tentar(() => supabase.from("attribute_level_evaluations").update({ is_current: true }).eq("id", id).select("id"))
+    if (on.error) {
+      const anteriores = ((off.data ?? []) as Array<{ id: string }>).map((r) => r.id)
+      if (!anteriores.length) return { kind: "error", error: `${pago} e salva, mas não entrou em vigor (${on.error.message}). A obra segue sem avaliação em vigor.` }
+      const volta = await tentar(() => supabase.from("attribute_level_evaluations").update({ is_current: true }).in("id", anteriores).select("id"))
+      return {
+        kind: "error",
+        error: volta.error
+          ? `${pago} e salva, mas não entrou em vigor (${on.error.message}), e a anterior não pôde voltar (${volta.error.message}): a obra está sem avaliação em vigor até uma nova avaliação.`
+          : `${pago} e salva, mas não entrou em vigor (${on.error.message}). A avaliação anterior voltou a valer.`,
+      }
+    }
+    // Em vigor: o recálculo é marcado mesmo que a marca 18+ falhe abaixo, senão a obra ficaria fora da Nota Prevista.
+    const adulto = await tentar(() => supabase.from("works").update({ adult_by_level: adultByLevel(linhas.workLevels, row.edition_state) }).eq("id", workId))
+    if (adulto.error) {
+      warning = `A avaliação está salva e em vigor, mas a marca 18+ pelo nível não foi gravada (${adulto.error.message}). Avaliar de novo a grava.`
+      console.warn(`[evaluateWorkLevels] ${workId}: ${warning}`)
+    }
     await markRecalcPending("evaluateWorkLevels")
   }
-  return { kind: "done", evaluationId: id, situation: conf.situacao, problems: conf.problemas, costUsd: custoUsd, becameCurrent: valida }
+  return { kind: "done", evaluationId: id, situation: conf.situacao, problems: conf.problemas, costUsd: custoUsd, becameCurrent: valida, ...(warning ? { warning } : {}) }
 }

@@ -25,7 +25,7 @@ vi.mock("@/lib/ai/anthropic-client", () => ({
 }))
 vi.mock("@/lib/server/covers/fetch-cover-for-model", () => ({ fetchCoverForModelWithStatus: vi.fn() }))
 
-import { evaluateWorkLevels, isLevelsAppEvaluationEnabled, LEVELS_APP_FLAG } from "@/server/attributes/evaluate-levels"
+import { evaluateWorkLevels, isLevelsAppEvaluationEnabled, isStatementTimeout, LEVELS_APP_FLAG, LEVELS_WRITE_RETRY_DELAYS_MS } from "@/server/attributes/evaluate-levels"
 import { NIVEIS_ATRIBUTOS } from "@/lib/ai-evaluation/niveis/atributos"
 import { parametrosDosNiveis } from "@/lib/ai-evaluation/niveis/pedido"
 
@@ -57,29 +57,46 @@ function evidencia(over: Record<string, unknown> = {}) {
   return { request, tagNames: ["Kiss"], inferredTagNames: [], effectiveSourcedReviews: request.sourcedReviews, contentRatings: [], coverUrl: request.coverUrl, noReviewsReason: null, ...over }
 }
 
-/** Banco falso: registra cada escrita, na ordem. */
-function banco(editionState: string | null = null) {
-  const escritas: Array<{ tabela: string; op: string; valor?: unknown; filtro?: Record<string, unknown> }> = []
+/** Banco falso: registra cada escrita (cada TENTATIVA), na ordem. `erros` programa a resposta de cada chamada por
+ *  "op:tabela", em fila (null = deu certo); sem entrada, dá certo. A troca de vigor devolve `anteriores` como quem saiu. */
+type ErroDoBanco = { code?: string; message: string } | null
+function banco(editionState: string | null = null, erros: Record<string, ErroDoBanco[]> = {}, anteriores: string[] = ["anterior"]) {
+  const escritas: Array<{ tabela: string; op: string; valor?: unknown; filtro?: Record<string, unknown>; error?: ErroDoBanco }> = []
+  const proximoErro = (k: string): ErroDoBanco => (erros[k]?.length ? erros[k].shift() ?? null : null)
   const from = (tabela: string) => {
     const q: any = {}
     const filtro: Record<string, unknown> = {}
     q.select = () => q
     q.eq = (c: string, v: unknown) => { filtro[c] = v; return q }
     q.single = async () => ({ data: { id: "w1", title: "Obra Fictícia", edition_state: editionState }, error: null })
-    q.insert = (valor: unknown) => {
-      escritas.push({ tabela, op: "insert", valor })
-      return { select: async () => ({ data: Array.isArray(valor) ? valor : [valor], error: null }) }
-    }
-    q.update = (valor: unknown) => {
-      const e = { tabela, op: "update", valor, filtro }
-      escritas.push(e)
-      const u: any = { eq: (c: string, v: unknown) => { filtro[c] = v; return u }, then: (ok: any) => ok({ error: null }) }
+    q.insert = (valor: unknown) => ({
+      select: async () => {
+        const error = proximoErro(`insert:${tabela}`)
+        escritas.push({ tabela, op: "insert", valor, error })
+        return { data: error ? null : Array.isArray(valor) ? valor : [valor], error }
+      },
+    })
+    q.update = (valor: any) => {
+      const f: Record<string, unknown> = {}
+      const resolver = () => {
+        const error = proximoErro(`update:${tabela}`)
+        escritas.push({ tabela, op: "update", valor, filtro: { ...f }, error })
+        const data = error ? null : valor?.is_current === false ? anteriores.map((id) => ({ id })) : [{ id: f.id ?? "x" }]
+        return { data, error }
+      }
+      const u: any = {
+        eq: (c: string, v: unknown) => { f[c] = v; return u },
+        in: (c: string, v: unknown) => { f[c] = v; return u },
+        select: async () => resolver(),
+        then: (ok: any, ko: any) => Promise.resolve(resolver()).then(ok, ko),
+      }
       return u
     }
     return q
   }
   return { supabase: { from } as any, escritas }
 }
+const TEMPO: ErroDoBanco = { code: "57014", message: "canceling statement due to statement timeout" }
 
 beforeEach(() => {
   spies.evidencia.mockReset()
@@ -221,6 +238,64 @@ describe("ligada (provider falso)", () => {
     expect(r.kind === "done" && r.situation).toBe("invalida")
     const ok = await evaluateWorkLevels("w1", { confirmedMaxUsd: 99 }, { ...banco("mixed"), callProvider: vi.fn(async () => mensagemComFerramenta(respostaValida(true)) as any), loadCover: async () => null }, LIGADO)
     expect(ok.kind === "done" && ok.situation).not.toBe("invalida")
+  })
+})
+
+describe("escritas depois da chamada paga: o banco lento não apaga o que foi pago", () => {
+  const rodar = (b: ReturnType<typeof banco>, sleep = vi.fn(async () => {})) =>
+    evaluateWorkLevels("w1", { confirmedMaxUsd: 99 }, { supabase: b.supabase, callProvider: vi.fn(async () => mensagemComFerramenta(respostaValida()) as any), loadCover: async () => null, sleep }, LIGADO)
+  const tentativas = (b: ReturnType<typeof banco>, op: string) => b.escritas.filter((e) => `${e.op}:${e.tabela}` === op)
+
+  it("só o cancelamento por TEMPO conta como repetível", () => {
+    expect(isStatementTimeout(TEMPO)).toBe(true)
+    expect(isStatementTimeout({ message: "canceling statement due to statement timeout" })).toBe(true)
+    expect(isStatementTimeout({ code: "23505", message: "duplicate key" })).toBe(false)
+    expect(isStatementTimeout(null)).toBe(false)
+    expect(LEVELS_WRITE_RETRY_DELAYS_MS).toEqual([1000, 3000])
+  })
+
+  it("🔴 a marca 18+ cancelada por tempo é repetida; passando na 2ª, sai sem aviso", async () => {
+    const b = banco(null, { "update:works": [TEMPO] })
+    const sleep = vi.fn(async () => {})
+    const r = await rodar(b, sleep)
+    expect(r.kind === "done" && r.becameCurrent).toBe(true)
+    expect(r.kind === "done" && r.warning).toBeFalsy()
+    expect(tentativas(b, "update:works")).toHaveLength(2)
+    expect(sleep).toHaveBeenCalledWith(1000)
+  })
+
+  it("🔴 a marca 18+ falha nas 3 tentativas: a avaliação fica em vigor, o aviso diz isso e o recálculo é marcado (o caso de 31/12)", async () => {
+    const b = banco(null, { "update:works": [TEMPO, TEMPO, TEMPO] })
+    const r = await rodar(b)
+    expect(r.kind).toBe("done")
+    if (r.kind !== "done") return
+    expect(r.becameCurrent).toBe(true)
+    expect(r.warning).toMatch(/salva e em vigor/)
+    expect(tentativas(b, "update:works")).toHaveLength(3)
+    expect(spies.recalc).toHaveBeenCalledTimes(1)
+  })
+
+  it("🔴 pôr a nova em vigor falha: a anterior VOLTA (a obra não fica sem avaliação) e o erro diz que foi paga", async () => {
+    // a 1ª troca (tirar a anterior) passa; pôr a nova cancela nas 3 tentativas; devolver a anterior passa
+    const b = banco(null, { "update:attribute_level_evaluations": [null, TEMPO, TEMPO, TEMPO] })
+    const r = await rodar(b)
+    expect(r.kind).toBe("error")
+    if (r.kind !== "error") return
+    expect(r.error).toMatch(/foi paga/)
+    expect(r.error).toMatch(/anterior voltou a valer/)
+    const volta = tentativas(b, "update:attribute_level_evaluations").at(-1)!
+    expect(volta.valor).toEqual({ is_current: true })
+    expect(volta.filtro).toEqual({ id: ["anterior"] })
+    expect(spies.recalc).not.toHaveBeenCalled()
+    expect(tentativas(b, "update:works")).toHaveLength(0)
+  })
+
+  it("falha que NÃO é de tempo não é repetida, e o erro diz que foi paga e que a anterior continua", async () => {
+    const b = banco(null, { "insert:work_attribute_levels": [{ code: "23505", message: "duplicate key" }] })
+    const r = await rodar(b)
+    expect(r.kind === "error" && r.error).toMatch(/foi paga[\s\S]*níveis não foram gravados[\s\S]*anterior, se houver, continua/)
+    expect(tentativas(b, "insert:work_attribute_levels")).toHaveLength(1)
+    expect(tentativas(b, "update:attribute_level_evaluations")).toHaveLength(0)
   })
 })
 
