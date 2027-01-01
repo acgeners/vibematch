@@ -70,17 +70,17 @@ Contadas a partir das tabelas abaixo; cada linha é uma pendência única, com a
 | AVA | · | 5 | 3 | · | · | · | 8 |
 | REC | · | 3 | 9 | · | · | · | 12 |
 | UX | · | 4 | · | 14 | · | · | 18 |
-| OPS | · | 5 | · | · | 1 | · | 6 |
+| OPS | · | 6 | · | · | 1 | · | 7 |
 | NOV | · | · | · | · | 8 | · | 8 |
 | COM | · | · | · | · | · | 9 | 9 |
-| **Total** | **9** | **33** | **12** | **14** | **11** | **9** | **88** |
+| **Total** | **9** | **34** | **12** | **14** | **11** | **9** | **89** |
 
 | Estado | P0 | P1 | P2 | P3 | P4 | P5 | Total |
 |---|---|---|---|---|---|---|---|
 | Parcialmente resolvido | 5 | 2 | · | 1 | · | · | 8 |
-| Pendente confirmado | 3 | 15 | 5 | 3 | · | · | 26 |
+| Pendente confirmado | 4 | 16 | 5 | 3 | · | · | 28 |
 | Precisa verificar | · | 11 | 2 | 1 | · | · | 14 |
-| Depende de decisão | 1 | 5 | 3 | 5 | · | · | 14 |
+| Depende de decisão | · | 5 | 3 | 5 | · | · | 13 |
 | Melhoria futura | · | · | 2 | 4 | 11 | · | 17 |
 | Congelado | · | · | · | · | · | 9 | 9 |
 
@@ -93,10 +93,10 @@ Contadas a partir das tabelas abaixo; cada linha é uma pendência única, com a
 | **SEG-01** | Correção de autorização no perfil de gosto. **Corrigida e testada localmente**; falta publicar. | Parcialmente resolvido | PP-K1 (papeis-planos §3.2); ACHADOS Alto 1; reconferido 31/12 | publicar a branch fix/p0a-custos-e-autorizacao; detalhe em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md | US$0 |
 | **SEG-02** | Privacidade nas telas sem sessão: preferências e perfil de gosto só de quem está vendo. **Corrigido e testado localmente**; falta publicar. | Parcialmente resolvido | PP-K2; reconferido 1 de 4 em 31/12 | publicar a branch fix/p0a-custos-e-autorizacao; detalhe em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md | US$0 |
 | **SEG-03** | "Repetir execução": conferido que sem sessão não há chamada paga. A leitura da execução não conferia o dono; **corrigido e testado localmente**; falta publicar. | Parcialmente resolvido | PP-K5 | publicar a branch fix/p0a-custos-e-autorizacao; detalhe em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md | US$0 |
-| **SEG-04** | Privacidade: "Suas notas de IA" exige login e usa só a conta da sessão, inclusive dentro do cache das contagens (a conta é passada explicitamente). **Corrigido e testado localmente**; falta publicar. | Parcialmente resolvido | P0-A, 31/12 | publicar a branch fix/p0a-custos-e-autorizacao; detalhe em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md | US$0 |
+| **SEG-04** | Privacidade: "Suas notas de IA" exige login e usa só a conta da sessão, inclusive dentro do cache das contagens e da leitura das previsões do perfil (a conta é passada explicitamente). **Corrigido e testado localmente**; falta publicar. | Parcialmente resolvido | P0-A, 31/12 | publicar a branch fix/p0a-custos-e-autorizacao; detalhe em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md | US$0 |
 | **CUS-01** | Preço do Opus 5.5 ausente da tabela: as avaliações em níveis entravam com US$0 no log. **Corrigido e testado localmente** (preço da página oficial, conferido em 31/12; teste que exige preço para todo modelo citado no código e o mesmo preço nas duas tabelas). Falta publicar e, com autorização, regravar o custo das 30 chamadas do app (US$4,61, script em ensaio). Regravar e reinformar o saldo não contam em dobro, em qualquer ordem. | Parcialmente resolvido | CHECKPOINT §3.4; medido na nuvem 31/12 (30 chamadas, US$4,61) | publicar a branch fix/p0a-custos-e-autorizacao; autorizar a gravação na nuvem; detalhe em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md | US$0 |
 | **CUS-02** | Veredito em lote sem confirmação e sem teto para a curadoria, sobrescrevendo sem histórico; o texto "Conta uma execução do limite diário" é falso. | Pendente confirmado | ACHADOS Alto 5; reconferido 31/12 | plano da P0-B em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md; decisões fechadas (DA-21, DA-24, DA-28, DA-29) | US$0 |
-| **CUS-03** | Chamadas pagas disparadas sem aviso (o chat regenera o perfil; review manual força digest; "Atualizar dados" força digest repetível) e confirmação de custo só na interface. Inclui o inventário curto dos gatilhos automáticos. | Depende de decisão | ACHADOS médios (arquivos inalterados desde 28/12); Docs OUTROS | aprovar a lista das automatizações pagas e os padrões (DA-30, Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md §3.1) | US$0 |
+| **CUS-03** | Chamadas pagas disparadas sem aviso (o chat regenera o perfil; review manual força digest; "Atualizar dados" força digest repetível) e confirmação de custo só na interface. Inclui o inventário curto dos gatilhos automáticos. | Pendente confirmado | ACHADOS médios (arquivos inalterados desde 28/12); Docs OUTROS | lista das automatizações pagas A1–A11 aprovada com condições (DA-33, Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md §3.1) | US$0 |
 | **CUS-04** | Implementar a DV-09: preferências de confirmação por conta (individual, acima de um valor, lote com quantidade e custo total), custo visível sem popup, e limites aplicados no servidor com reserva (operações simultâneas, saldo conhecido, cascatas), sem chamada duplicada por clique. | Pendente confirmado | DV-09 (31/12); plano da P0-B | decisões fechadas em 31/12 (DA-18, DA-20 a DA-23, DA-27 a DA-29); plano em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md; exige migration (aplicar só com autorização) | US$0 |
 | **DAD-01** | Ações destrutivas sem informar a consequência: excluir obra; excluir sub-grupo de tags ou mesclar tags (apaga preferências em cascata, e há como preservá-las); desfavoritar pelo coração (sai de todas as pastas, sem volta); arquivar sem desfazer. | Pendente confirmado | ACHADOS Altos 2–4 e médio; 3 reconferidos 31/12 | plano da P0-B em Auditoria/planejamento-2026-12-31/ETAPA-1-P0.md; decisões fechadas (DA-19, DA-25, DA-31, DA-32) | US$0 |
 
@@ -137,6 +137,7 @@ Contadas a partir das tabelas abaixo; cada linha é uma pendência única, com a
 | **OPS-03** | Ferramentas que dependem do banco local paradas desde 04/11 (consistency, contracts, test:db-*, smoke:logado, que já estava vermelho). | Depende de decisão | backlog 23/12 | recriar o stack local ou apontar os scripts de leitura para a nuvem | US$0 |
 | **OPS-04** | Documentação defasada: no CLAUDE.md, a tabela das três listas de critério e as seções da v32 e da Arte da v32 descrevem o que foi aposentado; Auditoria/INDICE.md parado; MAPA-DADOS com cabeçalho antigo. | Pendente confirmado | backlog 23/12; conferido 31/12 (v32 aposentada em lib/attributes/v32-retired.ts) | — | US$0 |
 | **OPS-05** | Proxy de imagens com 502 intermitente (não reproduzido em 03/12). | Precisa verificar | backlog 23/12 | — | US$0 |
+| **OPS-07** | Disco quase cheio (1,6 GB livres em 31/12): o swap do macOS cresce com a pressão de memória e os caches de build dos worktrees mergeados somam ~4,2 GB regeneráveis. Limpeza segura listada, nada apagado. | Pendente confirmado | medição de 31/12 | limpeza autorizada por você; lista em Auditoria/planejamento-2026-12-31/DISCO-2026-12-31.md | US$0 |
 
 ### P2 — Qualidade das recomendações
 
