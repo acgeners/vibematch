@@ -977,9 +977,10 @@ function orderedCoverUrls(covers: RawCoverRow[] | undefined): string[] {
  * requisição relê. `getInterestReader` já é `cache()`, então o `.in(taste_profile_id)` é
  * estável dentro do request.
  */
-const lerPrevisoesDoPerfil = cache(async (): Promise<Array<{ work_id: string } & SynopsisPredRow>> => {
+const lerPrevisoesDoPerfil = cache(async (userId?: string): Promise<Array<{ work_id: string } & SynopsisPredRow>> => {
+  // `userId` = conta explícita de quem chama de dentro de `unstable_cache`; a memória segue por requisição, por conta.
   const supabase = createAdminClient()
-  const interest = await getInterestReader()
+  const interest = await leitorDeInteresse(userId)
   return fetchAllRowsParallel<{ work_id: string } & SynopsisPredRow>(
     () =>
       interest.scope(
@@ -1045,7 +1046,7 @@ export async function getSynopsisQueueWorks(opts: {
   // `interest` segue necessário aqui: o `hydrateJustifications` reaplica o escopo por
   // defesa em profundidade (justification descreve o GOSTO de alguém).
   const interest = await leitorDeInteresse(opts.userId)
-  const predRows = await lerPrevisoesDoPerfil()
+  const predRows = await lerPrevisoesDoPerfil(opts.userId)
   // Pode haver VÁRIAS previsões por obra (uma por versão de prompt). Agrupa e
   // escolhe a "ativa" (versão atual, senão a de maior versão) pra exibição.
   const verNum = (v: string | null | undefined) => {
