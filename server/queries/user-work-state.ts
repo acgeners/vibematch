@@ -264,10 +264,17 @@ export const getPersonalStateReader = cache(async (): Promise<PersonalStateReade
     }
   }
 
-  const byWorkId = await loadUserWorkState(sessionId)
+  return getPersonalStateReaderFor(sessionId)
+})
 
+/**
+ * O mesmo leitor para uma conta JÁ RESOLVIDA, memoizado por conta e por requisição. Para código que roda onde a
+ * sessão não pode ser lida — dentro de `unstable_cache` — e recebe a conta de fora, como manda o Next.
+ */
+export const getPersonalStateReaderFor = cache(async (userId: string): Promise<PersonalStateReader> => {
+  const byWorkId = await loadUserWorkState(userId)
   return {
-    userId: sessionId,
+    userId,
     get: (workId) => byWorkId.get(workId) ?? EMPTY_PERSONAL_STATE,
   }
 })

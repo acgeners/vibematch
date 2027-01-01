@@ -6,14 +6,9 @@ import { computeCostUsd, priceForModel } from "@/lib/ai/pricing"
 import { NIVEIS_MODELO, NIVEIS_PRECO_POR_MTOK } from "@/lib/ai-evaluation/niveis/publico"
 
 /**
- * CUS-01 (31/12/2026): o modelo dos atributos em níveis (`claude-opus-5-5`) não estava em `pricing-data.json`.
- * `computeCostUsd` devolvia zero com `pricing_source: "unknown@claude-opus-5-5"` e as 30 chamadas do app
- * entraram no log com custo zero, sem erro. O saldo exibido (informado − soma do log) ficou otimista e o
- * alerta de saldo negativo, que é o freio de gasto do app, podia não disparar.
- *
- * Nada acusou porque o único acoplamento entre modelo e preço era `ACTIVE_MODELS`, e o modelo dos níveis
- * mora em outro arquivo. Este teste DERIVA do código todo modelo citado, em vez de listar os de hoje:
- * o próximo modelo novo reprova no dia em que entra, não no dia em que alguém olha o saldo.
+ * Todo modelo chamado precisa de preço em `pricing-data.json`: sem ele, `computeCostUsd` registra custo zero
+ * (`unknown@<modelo>`) e o saldo exibido fica otimista. Este teste DERIVA do código todo modelo citado, em vez de
+ * listar os de hoje, e exige que o preço próprio dos níveis seja igual ao da tabela central.
  */
 
 const RAIZ = process.cwd()

@@ -801,6 +801,9 @@ recalcularia as notas dele **sem a calibração dele** — sem erro, sem log, s�
 `loadViewerTasteProfile`): sem sessão, nada. As versões sem `userId` caem na conta principal e são do recálculo em
 segundo plano. Action que grava dado pessoal exige `getSessionUserId()` e passa a conta explícita. Testes:
 `visitante-nao-herda-preferencias.test.ts`, `acoes-de-perfil-exigem-sessao.test.ts`.
+**Dentro de `unstable_cache` não há sessão** (o Next proíbe `cookies()` lá e `getSessionUserId()` vira `null`): resolva
+a conta fora e passe `userId` a tudo que roda dentro, pelas leituras `get*ReaderFor(userId)`. Exemplo:
+`server/queries/my-ai-scores-counts.ts`; teste: `contagens-da-my-ai-scores-no-cache.test.ts`.
 
 ### `/my-list` é a lista do LEITOR — e a régua de pertencimento não pode olhar o rótulo
 

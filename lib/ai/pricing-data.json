@@ -52,7 +52,7 @@
         "outputPerMTok": 20,
         "cacheReadPerMTok": 0.2,
         "cacheCreationPerMTok": 5,
-        "nota": "Avaliação dos atributos em níveis (NIVEIS_MODELO). Preço de chamada DIRETA (messages.create), o único que o app faz. Leitura de cache = 0,05× a entrada (não 0,10×, nota de rodapé da página oficial). A escrita registrada é a de 5 minutos (1,25×): o app só usa cache_control ephemeral sem ttl. Cache de 1 hora ($8) e Batch API ($2 / $10, com os descontos de cache somando) não passam por este log: os lotes do avaliador rodam por script. Até 2026-12-31 o modelo faltava aqui e 30 chamadas do app ficaram com custo zero (pricing_source unknown@claude-opus-5-5); scripts/recalcular-custo-sem-preco.ts as recalcula."
+        "nota": "Avaliação dos atributos em níveis (NIVEIS_MODELO). Preço de chamada DIRETA (messages.create), o único que o app faz. Leitura de cache = 0,05× a entrada (não 0,10×, nota de rodapé da página oficial). A escrita registrada é a de 5 minutos (1,25×): o app só usa cache_control ephemeral sem ttl. Cache de 1 hora ($8) e Batch API ($2 / $10, com os descontos de cache somando) não passam por este log: os lotes do avaliador rodam por script. Linhas antigas gravadas sem preço: scripts/recalcular-custo-sem-preco.ts."
       }
     ]
   }
