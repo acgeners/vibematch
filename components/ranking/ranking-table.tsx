@@ -545,6 +545,23 @@ function renderCell(
       <span className="text-muted-foreground">—</span>
     )
   }
+  // Data de criação: quando a obra entrou no catálogo — mesmo desenho da "Atual." acima.
+  if (col.key === "created_at") {
+    return entry.createdAt ? (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <time className="text-xs text-muted-foreground tabular-nums" dateTime={entry.createdAt}>
+            {formatRelativeDate(entry.createdAt)}
+          </time>
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {formatFullDateTime(entry.createdAt)}
+        </TooltipContent>
+      </Tooltip>
+    ) : (
+      <span className="text-muted-foreground">—</span>
+    )
+  }
   if (col.key === "last_read_at") {
     return entry.lastReadAt ? (
       <Tooltip>

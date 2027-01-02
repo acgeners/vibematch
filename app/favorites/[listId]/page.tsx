@@ -38,6 +38,7 @@ import { readStatusFilter } from "@/lib/status-filter-toggle"
 import { parseArtFilter } from "@/lib/art/url"
 import { getScoresReader } from "@/server/queries/user-scores"
 import { defaultSortForBasis, resolveSortBasis } from "@/lib/ranking/sort-basis"
+import { withPreLevelsExpected } from "@/lib/ranking/pre-levels-expected"
 import { getVerdictScale } from "@/server/queries/verdict-scale"
 
 interface FavoritesListPageProps {
@@ -132,7 +133,7 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
     "title", "year", "synopsis_q", "synopsis_pred",
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
-    "updated_at", "last_read_at",
+    "updated_at", "created_at", "last_read_at",
     // Coluna "Atrib." (avaliação dos atributos em níveis)
     "levels_status",
     ...CRITERION_SLUGS.map((s) => `crit_${s}`),
@@ -269,7 +270,8 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
 
   const [entries, allGenres, allTags, statusOptions, favSummary, scoreThresholds, savedPresets, criterionPrefs, canAi, catalog, recentRecs, allGroups, criterionMoments] =
     await Promise.all([
-      getRanking(filters, { meta: rankingMeta }),
+      // Obra PENDENTE entra com a Prevista ANTERIOR, como no Ranking (decisão da curadora, 01/01/2027).
+      getRanking(filters, { meta: rankingMeta, preLevelsExpected: true }),
       getAllGenres(),
       getAllTags(),
       getStatusOptions(),
@@ -296,7 +298,8 @@ export default async function FavoritesListPage({ params, searchParams }: Favori
   const isPaid = canAi
 
   const entryById = new Map(entries.map((e) => [e.workId, e]))
-  const worksWithPred = works.map((w) => {
+  // A Prevista ANTERIOR das pendentes sai da entry que ordenou, nunca de uma 2ª leitura.
+  const worksWithPred = withPreLevelsExpected(works, entries).map((w) => {
     const e = entryById.get(w.id)
     if (!e) return w
     return {

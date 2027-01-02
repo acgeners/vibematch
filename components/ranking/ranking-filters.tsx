@@ -129,6 +129,7 @@ const SORTABLE_FIELD_GROUPS: Array<{ label: string; fields: Array<{ value: strin
       { value: "publication_status", label: LABELS.publication_status.short },
       { value: "personal_status", label: LABELS.personal_status.short },
       { value: "updated_at", label: LABELS.updated_at.short },
+      { value: "created_at", label: "Data de criação" },
       { value: "last_read_at", label: LABELS.last_read_at.short },
     ],
   },

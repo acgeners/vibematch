@@ -308,6 +308,12 @@ export interface WorkWithRelations extends Work {
   attribute_levels?: ListLevels | null
   /** Data da avaliação em níveis em vigor (coluna "Atrib."); `null` = pendente. Preenchido por `getWorksByIds`. */
   levels_evaluated_at?: string | null
+  /**
+   * Nota Prevista ANTERIOR (foto de 31/12, `pre_levels_expected`) da obra PENDENTE. Não vem do
+   * `getWorksByIds`: o Catálogo e os Favoritos a mesclam das entries do `getRanking` (`withPreLevelsExpected`),
+   * que é o número pelo qual a lista ordenou. Ausente = a obra usa a Prevista viva (ou não tem nenhuma).
+   */
+  expected_pre_levels?: number | null
 }
 
 export interface AiEvaluationScore {

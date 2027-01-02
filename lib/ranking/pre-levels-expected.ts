@@ -31,6 +31,35 @@ export function resolvePreLevelsExpected(input: {
 }
 
 /**
+ * Catálogo e Favoritos (decisão da curadora, 01/01/2027): as linhas da tabela vêm de `getWorksByIds`, e a
+ * Nota Prevista ANTERIOR vem da entry do `getRanking` — o MESMO número que ordenou a lista. Grava-o em
+ * `expected_pre_levels` só nas obras que a regra acima marcou; as demais ficam como estão.
+ */
+export function withPreLevelsExpected<W extends { id: string }>(
+  works: W[],
+  entries: ReadonlyArray<{ workId: string; expectedScore: number | null; expectedPreLevels: boolean }>,
+): Array<W & { expected_pre_levels?: number | null }> {
+  const pre = new Map<string, number>()
+  for (const e of entries) if (e.expectedPreLevels && e.expectedScore != null) pre.set(e.workId, e.expectedScore)
+  if (pre.size === 0) return works
+  return works.map((w) => (pre.has(w.id) ? { ...w, expected_pre_levels: pre.get(w.id)! } : w))
+}
+
+/**
+ * O número da coluna N. Prevista na tabela do Catálogo e dos Favoritos (célula, cards, celular e heatmap).
+ * Com `expected_pre_levels` preenchido é a ANTERIOR, marcada — a regra de cima já garantiu que a obra não
+ * tem avaliação em níveis nem Prevista viva. Sem ele, a Prevista viva (ou nada).
+ */
+export function displayedExpected(work: {
+  calculated_scores?: { expected_score?: number | null } | null
+  expected_pre_levels?: number | null
+}): { score: number | null; preLevels: boolean } {
+  if (work.expected_pre_levels != null) return { score: work.expected_pre_levels, preLevels: true }
+  const live = work.calculated_scores?.expected_score
+  return { score: live == null ? null : Number(live), preLevels: false }
+}
+
+/**
  * Ordenação pela coluna "Atrib.": as avaliadas pela data da avaliação; as pendentes como a menor de
  * todas (no fim em "desc", no começo em "asc"). Devolve o comparador já na direção pedida.
  */

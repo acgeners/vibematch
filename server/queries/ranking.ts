@@ -59,8 +59,8 @@ export interface RankingEntry {
   expectedIsStub: boolean
   /**
    * A `expectedScore` desta linha é a Nota Prevista ANTERIOR à troca para os níveis (foto de 31/12/2026,
-   * `pre_levels_expected`): a obra ainda não tem a avaliação nova dos atributos. Só no Ranking, com
-   * `preLevelsExpected`. Quem mostra o número tem de marcá-lo como anterior; a Prioridade e a Chance
+   * `pre_levels_expected`): a obra ainda não tem a avaliação nova dos atributos. Só com `preLevelsExpected`
+   * (Ranking, Catálogo e Favoritos). Quem mostra o número tem de marcá-lo como anterior; a Prioridade e a Chance
    * dessas obras seguem vazias (decisão da curadora: só a coluna N. Prevista).
    */
   expectedPreLevels: boolean
@@ -153,6 +153,8 @@ export interface RankingEntry {
   observations: string | null
   year: number | null
   updatedAt: string | null
+  /** Quando a obra entrou no catálogo (`works.created_at`) — coluna "Data de criação". */
+  createdAt: string | null
   lastReadAt: string | null
   genres: string[]
   /**
@@ -182,6 +184,8 @@ export type RankingSortBy =
   | "synopsis_q"
   | "synopsis_pred"
   | "updated_at"
+  /** Data de criação da obra no catálogo (`works.created_at`). */
+  | "created_at"
   | "publication_status"
   | "personal_status"
   | "ai_eval_status"
@@ -362,9 +366,9 @@ export interface RankingOptions {
   /** Preenchido por `getRanking`: o que a tela precisa dizer sobre o que ficou de fora. */
   meta?: RankingMeta
   /**
-   * Só o `/ranking` (decisão da curadora, 31/12/2026): obra PENDENTE entra na lista com a Nota Prevista
-   * ANTERIOR (`pre_levels_expected`), marcada em `expectedPreLevels`, e ordena com as demais. Sem isto ela
-   * fica sem Prevista (Catálogo, Favoritos, recomendações).
+   * Ranking, Catálogo e Favoritos (decisões da curadora, 31/12/2026 e 01/01/2027): obra PENDENTE entra na
+   * lista com a Nota Prevista ANTERIOR (`pre_levels_expected`), marcada em `expectedPreLevels`, e ordena com
+   * as demais. Sem isto ela fica sem Prevista (recomendações).
    */
   preLevelsExpected?: boolean
 }
@@ -378,14 +382,18 @@ export interface RankingMeta {
   pendingWithPreLevels?: number
 }
 
-/** O que o modo `"ordering-only"` garante preencher. O resto da entry não é carregado. */
-export type RankingOrderEntry = Pick<RankingEntry, "workId" | "rank">
+/**
+ * O que o modo `"ordering-only"` garante preencher. O resto da entry não é carregado.
+ * A Nota Prevista vem junto porque é ela que ORDENA: o Catálogo mostra a ANTERIOR das pendentes a partir
+ * DESTE número (`expectedPreLevels`), nunca de uma 2ª leitura — a célula e a ordem são o mesmo fato.
+ */
+export type RankingOrderEntry = Pick<RankingEntry, "workId" | "rank" | "expectedScore" | "expectedPreLevels">
 
 const RANKING_WORKS_SELECT = `
   id, title, publication_status_id, ai_eval_status,
   hiatus_kind, hiatus_kind_confidence, publication_status_note,
   total_chapters, is_archived, is_adult, edition_state,
-  canonical_synopsis, year, updated_at,
+  canonical_synopsis, year, updated_at, created_at,
   calculated_scores(expected_score, expected_baseline, expected_quality_adj, expected_is_stub, expected_edition, expected_by_edition, scoring_contract, chance_score, platform_avg, total_votes, personal_fit, personal_fit_percentile, tag_overlap_net, art_percentile, alignment_score, alignment_justification, alignment_payload, alignment_at, alignment_stale),
   work_covers(url, is_primary, position)
 `
@@ -398,7 +406,7 @@ const RANKING_WORKS_SELECT = `
  */
 const RANKING_WORKS_SELECT_ORDERING_ONLY = `
   id, title, publication_status_id, ai_eval_status,
-  total_chapters, is_archived, is_adult, edition_state, year, updated_at,
+  total_chapters, is_archived, is_adult, edition_state, year, updated_at, created_at,
   calculated_scores(expected_score, expected_baseline, expected_quality_adj, expected_is_stub, expected_edition, expected_by_edition, scoring_contract, chance_score, platform_avg, total_votes, personal_fit, personal_fit_percentile, tag_overlap_net, art_percentile, alignment_score, alignment_confidence:alignment_payload->confidence, alignment_stale)
 `
 
@@ -425,7 +433,7 @@ const getRankingStatusRows = unstable_cache(
 export async function getRanking(filters?: RankingFilters): Promise<RankingEntry[]>
 export async function getRanking(
   filters: RankingFilters,
-  opts: { mode: "ordering-only"; meta?: RankingMeta },
+  opts: { mode: "ordering-only"; meta?: RankingMeta; preLevelsExpected?: boolean },
 ): Promise<RankingOrderEntry[]>
 export async function getRanking(
   filters: RankingFilters,
@@ -519,7 +527,7 @@ export async function getRanking(
   // DELES — e, sem modelo, saem NULL: o que sobra é a nota da comunidade, que é um fato.
   // Idem: disparado aqui, aguardado antes do .map() (só usado em overlay/hasModel, pós-query).
   const scoresReaderPromise = getScoresReader()
-  // A Nota Prevista ANTERIOR de quem olha (só o /ranking a pede): uma leitura, em paralelo com o resto.
+  // A Nota Prevista ANTERIOR de quem olha (Ranking, Catálogo e Favoritos a pedem): uma leitura, em paralelo.
   const preLevelsPromise = opts.preLevelsExpected
     ? scoresReaderPromise.then((r) => getPreLevelsExpected(r.userId))
     : Promise.resolve(new Map<string, never>())
@@ -912,7 +920,7 @@ export async function getRanking(
     // ou linha gravada antes da fase 2, sobre a nota misturada — o número some e a obra cai para o fim
     // de quem ordena por ele. Nunca a previsão da outra edição.
     w.calculated_scores = predictionForEdition(w.calculated_scores, isMixed, contextEdition).row
-    // Obra PENDENTE no /ranking: a Nota Prevista ANTERIOR (foto de 31/12), pela mesma régua de edição das
+    // Obra PENDENTE (com `preLevelsExpected`): a Nota Prevista ANTERIOR (foto de 31/12), pela mesma régua de edição das
     // colunas vivas. Só quando a linha viva não tem número — obra avaliada nunca usa a foto.
     const ownExpected: number | null = w.calculated_scores?.expected_score ?? null
     const pre = resolvePreLevelsExpected({
@@ -991,6 +999,7 @@ export async function getRanking(
       observations: state.observations,
       year: w.year ?? null,
       updatedAt: w.updated_at ?? null,
+      createdAt: w.created_at ?? null,
       lastReadAt: state.lastReadAt,
       // Não embutidos no payload (ver SELECT): o filtro por gênero/tag é feito em
       // SQL e nenhum consumidor lê estes campos no client.
@@ -1302,6 +1311,11 @@ export async function getRanking(
     if (field === "updated_at") {
       const av = a.updatedAt ? Date.parse(a.updatedAt) : -Infinity
       const bv = b.updatedAt ? Date.parse(b.updatedAt) : -Infinity
+      return m * (av - bv)
+    }
+    if (field === "created_at") {
+      const av = a.createdAt ? Date.parse(a.createdAt) : -Infinity
+      const bv = b.createdAt ? Date.parse(b.createdAt) : -Infinity
       return m * (av - bv)
     }
     if (field === "last_read_at") {

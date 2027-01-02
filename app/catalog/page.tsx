@@ -5,6 +5,7 @@ import { parseLevelFilters, parseLevelsStatus } from "@/lib/attributes/level-fil
 import { LEVEL_ATTRIBUTES } from "@/lib/attributes/levels"
 import { Plus } from "lucide-react"
 import { getRanking, type RankingFilters, type RankingSortBy, type SortLevel } from "@/server/queries/ranking"
+import { withPreLevelsExpected } from "@/lib/ranking/pre-levels-expected"
 import { getWorksByIds } from "@/server/queries/works"
 import { getScoreColorThresholds } from "@/server/queries/score-thresholds"
 import { getCriterionColorRanges } from "@/server/queries/criterion-prefs"
@@ -70,7 +71,7 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     "title", "year", "synopsis_q", "synopsis_pred",
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
-    "updated_at", "last_read_at",
+    "updated_at", "created_at", "last_read_at",
     // Coluna "Atrib." (avaliação dos atributos em níveis)
     "levels_status",
     // Critérios IA (v32: o getRanking ignora — `scores` é vazio no modo dos níveis)
@@ -169,9 +170,10 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
     criterionPrefs,
     isAdmin,
   ] = await Promise.all([
-    // Daqui só saem o total e a ordem dos ids — a página visível é hidratada por
-    // `getWorksByIds` logo abaixo. Ver `RankingOptions`.
-    getRanking(filters, { mode: "ordering-only", meta: rankingMeta }),
+    // Daqui só saem o total, a ordem dos ids e a Nota Prevista que ordenou — a página visível é
+    // hidratada por `getWorksByIds` logo abaixo. Ver `RankingOptions`.
+    // Obra PENDENTE entra com a Prevista ANTERIOR, como no Ranking (decisão da curadora, 01/01/2027).
+    getRanking(filters, { mode: "ordering-only", meta: rankingMeta, preLevelsExpected: true }),
     getAllGenres(),
     getAllTags(),
     getStatusOptions(),
@@ -182,9 +184,14 @@ export default async function TitlesPage({ searchParams }: TitlesPageProps) {
 
   const total = entries.length
   const offset = (page - 1) * pageSize
-  const pageIds = entries.slice(offset, offset + pageSize).map((e) => e.workId)
+  const pageEntries = entries.slice(offset, offset + pageSize)
+  const pageIds = pageEntries.map((e) => e.workId)
   // A MESMA edição de contexto da ordenação (obra mixed: ?adult=only ⇒ R18, ocultar ⇒ normal).
-  const works = await getWorksByIds(pageIds, { adultFilter: filters.adultFilter ?? null })
+  // A Prevista ANTERIOR das pendentes sai da entry que ordenou, nunca de uma 2ª leitura.
+  const works = withPreLevelsExpected(
+    await getWorksByIds(pageIds, { adultFilter: filters.adultFilter ?? null }),
+    pageEntries,
+  )
   // Régua do Veredito (migration 193) — descreve o catálogo, então vem do servidor.
   const verdictScale = await getVerdictScale()
 

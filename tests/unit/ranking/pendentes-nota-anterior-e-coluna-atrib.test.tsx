@@ -7,7 +7,8 @@ import { join } from "node:path"
 vi.mock("server-only", () => ({}))
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }))
 
-import { compareLevelsStatus, resolvePreLevelsExpected } from "@/lib/ranking/pre-levels-expected"
+import { compareLevelsStatus, displayedExpected, resolvePreLevelsExpected, withPreLevelsExpected } from "@/lib/ranking/pre-levels-expected"
+import { WorkExpectedBadge } from "@/components/titles/work-expected-badge"
 import { isMissingPreLevelsTable } from "@/server/queries/pre-levels-expected"
 import { LEVELS_STATUS_PARAM, parseLevelsStatus } from "@/lib/attributes/level-filters"
 import {
@@ -25,7 +26,8 @@ import { LevelFilterControls } from "@/components/ranking/level-filter-controls"
 /**
  * Obras SEM a avaliação nova dos atributos (decisões da curadora, 31/12/2026; tudo temporário):
  *  · no /ranking elas entram na lista com a Nota Prevista ANTERIOR (foto de 31/12), marcada, e ordenam
- *    com as demais — é por esse número que ela escolhe o que avaliar primeiro;
+ *    com as demais — é por esse número que ela escolhe o que avaliar primeiro; desde 01/01/2027 também no
+ *    Catálogo e nos Favoritos, com o número tirado da entry que ordenou;
  *  · a coluna "Atrib." diz se a obra já foi avaliada (✓) ou não (vazia), no Catálogo, Favoritos e Ranking;
  *  · o filtro "Avaliação dos atributos" (?atrib=) separa as duas;
  *  · a página da obra ganha um chip azul no painel do topo.
@@ -216,16 +218,54 @@ describe("o filtro \"Avaliação dos atributos\" no painel", () => {
 })
 
 describe("quem pede a Nota Prevista anterior", () => {
-  it("só o /ranking — Catálogo e Favoritos seguem sem ela", () => {
+  it("Ranking, Catálogo e Favoritos (decisão de 01/01/2027) — e só eles", () => {
     const arquivos = execSync("git ls-files app server components lib", { encoding: "utf-8" })
       .split("\n")
       .filter((f) => /\.(ts|tsx)$/.test(f))
     const pedem = arquivos.filter((f) => /preLevelsExpected:\s*true/.test(ler(f)))
-    expect(pedem).toEqual(["app/ranking/page.tsx"])
+    expect(pedem.sort()).toEqual(["app/catalog/page.tsx", "app/favorites/[listId]/page.tsx", "app/ranking/page.tsx"])
+  })
+  it("Catálogo e Favoritos mesclam a foto da entry que ORDENOU, nunca de uma 2ª leitura", () => {
+    for (const f of ["app/catalog/page.tsx", "app/favorites/[listId]/page.tsx"]) {
+      const src = ler(f)
+      expect(src, f).toMatch(/withPreLevelsExpected\(/)
+      expect(src, f).not.toMatch(/getPreLevelsExpected/)
+    }
   })
   it("getRanking decide pela regra única (resolvePreLevelsExpected), nunca por uma 2ª cópia", () => {
     const src = ler("server/queries/ranking.ts")
     expect(src).toMatch(/resolvePreLevelsExpected\(/)
     expect(src).toMatch(/expectedScore: pre\.expected/)
+  })
+})
+
+describe("Catálogo e Favoritos: a nota anterior na tabela", () => {
+  const live = (expected_score: number | null) => ({ expected_score, expected_is_stub: false }) as never
+  it("mescla só nas obras que a regra marcou, com o número da entry", () => {
+    const works = [{ id: "a" }, { id: "b" }, { id: "c" }]
+    const out = withPreLevelsExpected(works, [
+      { workId: "a", expectedScore: 7.4, expectedPreLevels: true },
+      { workId: "b", expectedScore: 8.1, expectedPreLevels: false },
+    ])
+    expect(out.map((w) => w.expected_pre_levels ?? null)).toEqual([7.4, null, null])
+  })
+  it("sem nenhuma marcada, devolve as mesmas linhas", () => {
+    const works = [{ id: "a" }]
+    expect(withPreLevelsExpected(works, [{ workId: "a", expectedScore: 8, expectedPreLevels: false }])).toBe(works)
+  })
+  it("o número exibido: a anterior marcada; senão a viva; senão nada", () => {
+    expect(displayedExpected({ calculated_scores: live(null), expected_pre_levels: 7.4 })).toEqual({ score: 7.4, preLevels: true })
+    expect(displayedExpected({ calculated_scores: live(8.2) })).toEqual({ score: 8.2, preLevels: false })
+    expect(displayedExpected({ calculated_scores: null })).toEqual({ score: null, preLevels: false })
+  })
+  it("a célula desenha a anterior com a moldura tracejada e a explicação", () => {
+    const { container } = render(<WorkExpectedBadge work={{ calculated_scores: live(null), expected_pre_levels: 7.4 }} thresholds={null} />)
+    expect(screen.getByTitle(/Nota Prevista anterior \(de 31\/12/)).toBeTruthy()
+    expect(container.textContent).toContain("7.4")
+  })
+  it("a Prevista viva sai sem moldura", () => {
+    const { container } = render(<WorkExpectedBadge work={{ calculated_scores: live(8.2) }} thresholds={null} />)
+    expect(screen.queryByTitle(/Nota Prevista anterior/)).toBeNull()
+    expect(container.textContent).toContain("8.2")
   })
 })

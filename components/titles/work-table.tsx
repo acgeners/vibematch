@@ -113,6 +113,8 @@ import {
 } from "@/components/titles/work-table-config"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
 import { LevelsStatusCell } from "@/components/ranking/levels-status-cell"
+import { WorkExpectedBadge } from "@/components/titles/work-expected-badge"
+import { displayedExpected } from "@/lib/ranking/pre-levels-expected"
 
 type ViewMode = "list" | "cards" | "heatmap"
 
@@ -897,7 +899,8 @@ function WorkCardsView({
         // Candidatas, não a primária: `work_covers` já vem inteiro para o cliente
         // nesta tabela, então o fallback custa ZERO payload aqui.
         const coverUrls = coverCandidates(work.work_covers)
-        const expectedScore = work.calculated_scores?.expected_score ?? null
+        // A Prevista viva ou, na obra pendente, a ANTERIOR (marcada) — `displayedExpected` decide.
+        const expectedScore = displayedExpected(work).score
         const isSelected = selectedIds.has(work.id)
 
         return (
@@ -976,12 +979,7 @@ function WorkCardsView({
                 )}
                 {expectedScore != null && (
                   <div className="absolute right-1.5 top-1.5">
-                    <ScoreBadge
-                      score={expectedScore}
-                      size="sm"
-                      showStub={work.calculated_scores?.expected_is_stub ?? false}
-                      thresholds={scoreThresholds?.expected}
-                    />
+                    <WorkExpectedBadge work={work} thresholds={scoreThresholds?.expected} />
                   </div>
                 )}
                 {/* Card estreito (2 col no celular, 7 col no 2xl) não comporta os 3 chips por
@@ -1142,6 +1140,7 @@ function WorkListView({
     alignment_score: { field: "alignment_score", label: LABELS.alignment_score.full },
     levels_status: { field: "levels_status", label: "Avaliação dos atributos" },
     updated_at: { field: "updated_at", label: "Atualizado" },
+    created_at: { field: "created_at", label: "Data de criação" },
     last_read_at: { field: "last_read_at", label: "Última leitura" },
     ...Object.fromEntries(
       CRITERION_SLUGS.map((slug) => [
@@ -1280,14 +1279,8 @@ function WorkListView({
       )
     },
     art: (work) => <ArtCell percentile={work.calculated_scores?.art_percentile ?? null} />,
-    expected_score: (work) => (
-      <ScoreBadge
-        score={work.calculated_scores?.expected_score ?? null}
-        size="sm"
-        showStub={work.calculated_scores?.expected_is_stub ?? false}
-        thresholds={scoreThresholds?.expected}
-      />
-    ),
+    // Obra pendente: a Prevista ANTERIOR, com a moldura tracejada do Ranking (decisão de 01/01/2027).
+    expected_score: (work) => <WorkExpectedBadge work={work} thresholds={scoreThresholds?.expected} />,
     // Sua nota (Real) — MESMA badge sem `thresholds` que a prévia de hover e o card da
     // fila usam pra este número. Passar `scoreThresholds?.expected` aqui coloriria a nota
     // pela distribuição da PREVISTA: duas grandezas, uma régua só.
@@ -1327,6 +1320,20 @@ function WorkListView({
     updated_at: (work) => {
       if (!work.updated_at) return <span className="text-muted-foreground">—</span>
       const d = new Date(work.updated_at)
+      if (Number.isNaN(d.getTime())) return <span className="text-muted-foreground">—</span>
+      return (
+        <span
+          className="text-xs tabular-nums text-muted-foreground"
+          title={formatFullDateTime(d)}
+        >
+          {formatRelativeDate(d)}
+        </span>
+      )
+    },
+    // Data de criação: quando a obra entrou no catálogo. Mesmo formato da "Atual." ao lado.
+    created_at: (work) => {
+      if (!work.created_at) return <span className="text-muted-foreground">—</span>
+      const d = new Date(work.created_at)
       if (Number.isNaN(d.getTime())) return <span className="text-muted-foreground">—</span>
       return (
         <span
@@ -1636,6 +1643,7 @@ function WorkListView({
     key === "alignment_score" ||
     key === "levels_status" ||
     key === "updated_at" ||
+    key === "created_at" ||
     key === "last_read_at" ||
     key === "actions" ||
     key.startsWith("crit_") ||
@@ -1791,12 +1799,7 @@ function WorkListView({
                     />
                   </span>
                 </div>
-                <ScoreBadge
-                  score={work.calculated_scores?.expected_score ?? null}
-                  size="sm"
-                  showStub={work.calculated_scores?.expected_is_stub ?? false}
-                  thresholds={scoreThresholds?.expected}
-                />
+                <WorkExpectedBadge work={work} thresholds={scoreThresholds?.expected} />
               </div>
               <div className="flex flex-wrap gap-1">
                 <PublicationStatusBadge statusId={work.publication_status_id} hiatusKind={work.hiatus_kind ?? null} hiatusKindConfidence={work.hiatus_kind_confidence ?? null} publicationStatusNote={work.publication_status_note ?? null} />
