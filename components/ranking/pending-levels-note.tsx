@@ -4,7 +4,7 @@ import type { RankingMeta } from "@/server/queries/ranking"
  * O que a lista precisa dizer sobre as obras com avaliação PENDENTE (alternativa B, 30/12/2026):
  *   · filtro por nível ativo ⇒ quantas pendentes ficaram de fora (elas não têm nível para comparar);
  *   · na lista ⇒ quantas estão sem Nota Prevista e sem Chance (e por isso vão para o fim de quem ordena por elas);
- *     no /ranking, quantas aparecem com a Nota Prevista ANTERIOR (foto de 31/12), marcada na célula.
+ *     com a Nota Prevista ANTERIOR (Ranking, Catálogo e Favoritos), quantas aparecem com ela, marcada na célula.
  * Discreto: uma linha de texto, sem cor de estado. Some quando não há o que dizer.
  */
 export function PendingLevelsNote({ meta, ordersByPrediction }: { meta: RankingMeta; ordersByPrediction: boolean }) {
@@ -15,7 +15,7 @@ export function PendingLevelsNote({ meta, ordersByPrediction }: { meta: RankingM
   const partes: string[] = []
   if (fora) partes.push(`${fora} ${fora === 1 ? "obra com avaliação pendente ficou" : "obras com avaliação pendente ficaram"} de fora do filtro por atributo (ainda não têm os níveis).`)
   if (naLista && comAnterior)
-    // Só no /ranking: a Prevista das pendentes é a ANTERIOR (foto de 31/12), marcada na célula.
+    // Com a Prevista ANTERIOR (Ranking, Catálogo, Favoritos): a das pendentes é a foto de 31/12, marcada na célula.
     partes.push(
       `${naLista} ${naLista === 1 ? "obra da lista está" : "obras da lista estão"} com a avaliação dos atributos pendente: ${
         comAnterior === naLista ? "a N. Prevista delas" : `em ${comAnterior}, a N. Prevista`

@@ -168,7 +168,7 @@ export default async function RankingPage({ searchParams }: RankingPageProps) {
     "title", "year", "synopsis_q", "synopsis_pred",
     "chapters", "chapters_total", "chapters_read",
     "publication_status", "personal_status", "ai_eval_status",
-    "updated_at", "last_read_at",
+    "updated_at", "created_at", "last_read_at",
     // Coluna "Atrib." (avaliação dos atributos em níveis)
     "levels_status",
     // Critérios IA

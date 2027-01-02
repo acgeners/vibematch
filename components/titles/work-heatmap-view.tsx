@@ -38,6 +38,8 @@ import {
 } from "@/components/titles/work-table-config"
 import type { WorkWithRelations, CategoryScore } from "@/types/domain"
 import { isMixedEditionState } from "@/lib/editions/mixed-edition"
+import { displayedExpected } from "@/lib/ranking/pre-levels-expected"
+import { PRE_LEVELS_EXPECTED_HINT } from "@/components/ranking/levels-status-cell"
 
 interface WorkHeatmapViewProps {
   works: WorkWithRelations[]
@@ -217,10 +219,8 @@ function getCriterionColor(
 }
 
 function getValueForKey(work: WorkWithRelations, key: string): number | null {
-  if (key === "expected_score") {
-    const v = work.calculated_scores?.expected_score
-    return v == null ? null : Number(v)
-  }
+  // A Prevista viva ou, na obra pendente, a ANTERIOR — o mesmo número da Lista (cor e ordem).
+  if (key === "expected_score") return displayedExpected(work).score
   if (key === "platform_avg") {
     const v = work.calculated_scores?.platform_avg
     return v == null ? null : Number(v)
@@ -703,13 +703,16 @@ function ScoreCell({
   // Criterion / personal scores get a colored block.
   const colorSlug = col.key.startsWith("crit_") ? col.key.slice("crit_".length) : "positive"
   const range = criterionPrefs?.[colorSlug] ?? null
+  // Obra pendente: a Prevista é a ANTERIOR — contorno tracejado, como na Lista e no Ranking.
+  const preLevels = col.key === "expected_score" && displayedExpected(work).preLevels
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           className={cn(
             "mx-auto inline-grid h-9 w-full min-w-0 max-w-[96px] place-items-center rounded-md font-mono text-sm font-bold",
-            getCriterionColor(score, colorSlug, colorMode, range)
+            getCriterionColor(score, colorSlug, colorMode, range),
+            preLevels && "outline-1 outline-offset-2 outline-dashed outline-foreground/55",
           )}
         >
           {score.toFixed(1)}
@@ -717,6 +720,7 @@ function ScoreCell({
       </TooltipTrigger>
       <TooltipContent side="top" className="text-xs">
         {tooltipLabel}: {score.toFixed(1)}
+        {preLevels && <span className="mt-1 block max-w-64">{PRE_LEVELS_EXPECTED_HINT}</span>}
       </TooltipContent>
     </Tooltip>
   )

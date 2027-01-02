@@ -26,7 +26,7 @@ export const PRE_LEVELS_EXPECTED_HINT =
   "Nota Prevista anterior (de 31/12, do modelo antigo): esta obra ainda não tem a avaliação nova dos atributos. Quando for avaliada, entra a nota nova."
 
 /**
- * Moldura tracejada da Nota Prevista ANTERIOR (só no Ranking, obra pendente). A cor da nota fica — ela
+ * Moldura tracejada da Nota Prevista ANTERIOR (obra pendente, no Ranking, no Catálogo e nos Favoritos). A cor da nota fica — ela
  * diz a faixa; o tracejado diz que o número não é o do modelo de hoje. Mesma convenção da Prioridade
  * refinada pelo mood: borda tracejada = "este número não é o calculado agora".
  */

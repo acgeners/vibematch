@@ -72,6 +72,10 @@ const SORTABLE_FIELDS: Array<{ value: string; label: string }> = [
   { value: "total_votes", label: LABELS.total_votes.short },
   { value: "title", label: LABELS.title.short },
   { value: "chapters", label: LABELS.chapters_total.short },
+  // As duas colunas de data ordenam pelo cabeçalho; sem elas aqui, o painel lia "N. Prevista" sobre a lista
+  // ordenada por data (campo fora desta lista vira `expected_score`).
+  { value: "updated_at", label: LABELS.updated_at.short },
+  { value: "created_at", label: "Data de criação" },
 ]
 
 /**

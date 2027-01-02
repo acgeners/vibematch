@@ -232,6 +232,20 @@ export const WORK_TABLE_COLUMNS: WorkColumnDef[] = [
     group: "notas",
   },
   { key: "updated_at", label: LABELS.updated_at.abbrev, configLabel: LABELS.updated_at.full, description: LABELS.updated_at.tooltip_full, align: "center", group: "basico" },
+  // Data de criação (pedido da curadora, 01/01/2027): quando a obra entrou no catálogo (`works.created_at`).
+  // Ao lado da "Atual.", no mesmo formato. Visível por padrão só no Catálogo; nas outras telas fica no
+  // seletor — coluna nova nasce com a visibilidade padrão da tela também em config salva (`readWorkColumnConfig`).
+  // Rótulo literal (como `user_score`): sem linha em `ui_labels`.
+  {
+    key: "created_at",
+    label: "Criada",
+    // "CRIADA" (47px) + a seta cabem na célula de ~96px do Catálogo a 1588px; "CRIAÇÃO" (56px) saía "CRIAÇ…".
+    headerForms: { full: "Data de criação", short: "Criada em", abbrev: "Criada" },
+    configLabel: "Data de criação",
+    description: "Quando a obra entrou no catálogo.",
+    align: "center",
+    group: "basico",
+  },
   { key: "last_read_at", label: LABELS.last_read_at.abbrev, configLabel: LABELS.last_read_at.full, description: LABELS.last_read_at.tooltip_full, align: "center", group: "basico" },
   // 🔴 Modo dos níveis (mig 233): as colunas de ATRIBUTO são os níveis da avaliação em vigor — a v32
   // (`crit_*`) saiu da tabela. Sem os atributos sob lacre. Obra pendente mostra "—" com o motivo.
@@ -294,6 +308,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "chapters_progress",
     "synopsis_pred",
     "updated_at",
+    "created_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
     ...LEVEL_COLUMNS_HIDDEN_BY_DEFAULT,
@@ -311,6 +326,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "chapters_progress",
     "synopsis_pred",
     "updated_at",
+    "created_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
     ...LEVEL_COLUMNS_HIDDEN_BY_DEFAULT,
@@ -333,6 +349,7 @@ const NAMESPACE_HIDDEN: Record<WorkColumnNamespace, string[]> = {
     "chapters_progress",
     "total_votes",
     "updated_at",
+    "created_at",
     "last_read_at",
     ...LEGACY_HIDDEN,
     ...LEVEL_COLUMNS_HIDDEN_BY_DEFAULT,
@@ -464,6 +481,8 @@ export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   // do Catálogo a 1500px, 76 de largura natural é o que entrega isso (medido no mockup de 31/12/2026).
   levels_status: 76,
   updated_at: 110,
+  // A mesma da "Atual." ao lado: com 96 o cabeçalho saía "CRIA…" no Catálogo a 1500px (medido em 01/01/2027).
+  created_at: 110,
   last_read_at: 110,
   actions: 60,
   // 🔴 Os 9 critérios herdavam o `?? 100` — e aqui ele não deixava a coluna ESTREITA, deixava

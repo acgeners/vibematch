@@ -229,6 +229,8 @@ function semear() {
       total_chapters: 20 + Math.floor(r() * 200),
       year: 2010 + Math.floor(r() * 15),
       updated_at: new Date(Date.UTC(2026, 0, 1 + Math.floor(r() * 200))).toISOString(),
+      // Uma data distinta por obra (53 é primo com N) e fora da ordem de id, título e `updated_at`.
+      created_at: new Date(Date.UTC(2025, 0, 1 + ((i * 53) % N))).toISOString(),
       canonical_synopsis: r() < 0.6 ? `Sinopse canônica ${i} `.repeat(40) : null,
       calculated_scores: {
         // Notas numa grade curta: muitas empatam na nota EXIBIDA, então os desempates trabalham.
@@ -271,6 +273,19 @@ function semear() {
   }
   estado.tabelas = {
     works,
+    // A Nota Prevista ANTERIOR (mig 235) da dona, nas obras sem Prevista viva. Alta de propósito: com ela a
+    // ordem pela Prevista MUDA, então os casos abaixo não passam por vacuidade. Só vale com `preLevelsExpected`.
+    pre_levels_expected: works
+      .filter((w) => (w.calculated_scores as Row).expected_score == null)
+      .map((w, k) => ({
+        user_id: "dona",
+        work_id: w.id,
+        expected_score: 9.5 - k / 10,
+        expected_edition: null,
+        expected_by_edition: null,
+        scoring_contract: null,
+        captured_at: "2026-12-31T00:00:00Z",
+      })),
     work_synopses: works.map((w) => ({ id: `s-${w.id}`, work_id: w.id, text: `primária de ${w.id}`, is_primary: true })),
     work_genres: works.map((w, i) => ({ work_id: w.id, genre_id: i % 2 ? "g-rom" : "g-fan", genres: { name: i % 2 ? "Romance" : "Fantasy" } })),
     work_tags: [],
@@ -299,6 +314,7 @@ const CASOS: Array<[string, RankingFilters]> = [
   ["Interesse previsto", { ...CATALOGO, sortLevels: [L("synopsis_pred")] }],
   ["sua nota", { ...CATALOGO, sortLevels: [L("user_score")] }],
   ["atualizada em", { ...CATALOGO, sortLevels: [L("updated_at")] }],
+  ["criada em", { ...CATALOGO, sortLevels: [L("created_at")] }],
   ["capítulos", { ...CATALOGO, sortLevels: [L("chapters_total", "asc")] }],
   ["filtro: Veredito mínimo", { ...CATALOGO, minAlignment: 50, sortLevels: [L("decision")] }],
   ["filtro: critério mínimo", { ...CATALOGO, criterionMin: { [SLUG]: 5 } }],
@@ -443,5 +459,58 @@ describe("sem modelo e com tags declaradas (quem acabou de passar pelas boas-vin
     estado.leitor = "nova"
     const nova = ids(await getRanking(PADRAO_FREE))
     expect(nova).not.toEqual(anon)
+  })
+})
+
+describe("o /catalog também mostra a Nota Prevista ANTERIOR das pendentes (decisão de 01/01/2027)", () => {
+  beforeEach(semear)
+  const porPrevista = { ...CATALOGO, sortLevels: [L("expected_score")] }
+  const previstas = (es: Array<{ workId: string; expectedScore: number | null; expectedPreLevels: boolean }>) =>
+    es.map((e) => [e.workId, e.expectedScore, e.expectedPreLevels])
+
+  it("contraprova: neste catálogo a foto MUDA a ordem pela Prevista", async () => {
+    estado.leitor = "dona"
+    expect((estado.tabelas.pre_levels_expected ?? []).length).toBeGreaterThan(0)
+    const sem = ids(await getRanking(porPrevista, { mode: "ordering-only" }))
+    const com = ids(await getRanking(porPrevista, { mode: "ordering-only", preLevelsExpected: true }))
+    expect(com).not.toEqual(sem)
+  })
+
+  it("modo 'ordering-only' entrega a MESMA ordem, a mesma Prevista e a mesma marca do modo completo", async () => {
+    estado.leitor = "dona"
+    const completo = await getRanking(porPrevista, { meta: {}, preLevelsExpected: true })
+    const soOrdem = await getRanking(porPrevista, { mode: "ordering-only", preLevelsExpected: true })
+    expect(soOrdem.some((e) => e.expectedPreLevels)).toBe(true)
+    expect(previstas(soOrdem)).toEqual(previstas(completo))
+  })
+
+  it("a marca só vai onde a Prevista viva falta, e o número é o da foto", async () => {
+    estado.leitor = "dona"
+    const foto = new Map((estado.tabelas.pre_levels_expected ?? []).map((r) => [r.work_id as string, r.expected_score as number]))
+    const soOrdem = await getRanking(porPrevista, { mode: "ordering-only", preLevelsExpected: true })
+    for (const e of soOrdem) {
+      if (e.expectedPreLevels) expect(e.expectedScore).toBe(foto.get(e.workId))
+      else expect(foto.has(e.workId)).toBe(false)
+    }
+  })
+
+  it("sem sessão não há foto (a Prevista é pessoal)", async () => {
+    estado.leitor = "anon"
+    const soOrdem = await getRanking(porPrevista, { mode: "ordering-only", preLevelsExpected: true })
+    expect(soOrdem.some((e) => e.expectedPreLevels)).toBe(false)
+  })
+})
+
+describe("ordenar pela data de criação", () => {
+  beforeEach(semear)
+  it("nos dois modos, a mais recente primeiro (e a mais antiga em 'asc')", async () => {
+    estado.leitor = "dona"
+    const ativas = estado.tabelas.works.filter((w) => !w.is_archived)
+    const esperado = [...ativas].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((w) => w.id)
+    const filtros = { ...CATALOGO, sortLevels: [L("created_at")] }
+    expect(ids(await getRanking(filtros))).toEqual(esperado)
+    expect(ids(await getRanking(filtros, { mode: "ordering-only" }))).toEqual(esperado)
+    const asc = ids(await getRanking({ ...CATALOGO, sortLevels: [L("created_at", "asc")] }, { mode: "ordering-only" }))
+    expect(asc).toEqual([...esperado].reverse())
   })
 })
