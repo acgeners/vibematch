@@ -4802,6 +4802,10 @@ e gravadas é informação, não ruído: imprima-a.
 ⚠️ É a mesma família do `backup-db.mjs`, que FALHA em vez de gravar backup truncado: operação em
 lote precisa conferir o que o banco aceitou, não o que ela mandou.
 
+### RPC com filtro opcional (`x IS NULL OR col = ANY (x)`) vai em plpgsql com `force_custom_plan`
+
+**Em `language sql` o PostgREST embute a função e passa o argumento sem valor conhecido: o índice não é usado e a tabela é lida inteira, até para um id** (`work_card_counts` fez isso da 122 à 236). Em plpgsql sem `set plan_cache_mode = force_custom_plan` o plano genérico em cache volta a varrer. Ao medir uma RPC, some as colunas do resultado: com `count(*)` o banco pula o cálculo da função embutida e o tempo sai falso. Teste: `tests/unit/orchestration/contagem-por-obra-usa-indice.test.ts`.
+
 ## Texto vindo de FORA quebra a escrita inteira — e o caractere é invisível
 
 🔴 Medido em 2026-08-18 na nuvem: duas escritas da MESMA avaliação voltaram **400**.
